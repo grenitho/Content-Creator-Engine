@@ -1,0 +1,135 @@
+# src/db.py
+import os
+from datetime import date
+from typing import List, Dict, Any, Optional
+from supabase import create_client, Client
+from dotenv import load_dotenv
+
+# Memuat variabel dari file .env (Hanya berfungsi saat testing di laptop/lokal).
+# Saat berjalan di GitHub Actions, ini akan diabaikan dan membaca dari GitHub Secrets.
+load_dotenv()
+
+
+def get_supabase_client() -> Client:
+    """
+    Menginisialisasi dan mengembalikan client Supabase.
+    Menggunakan SERVICE_ROLE_KEY untuk hak akses penuh (bypass RLS)
+    karena ini adalah backend automation.
+    """
+    url: str = os.environ.get("SUPABASE_URL")
+    key: str = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+
+    if not url or not key:
+        raise ValueError(
+            "❌ Error: SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib diset di environment variables!"
+        )
+
+    return create_client(url, key)
+
+
+# Inisialisasi client secara global agar koneksi dibuat hanya sekali saat script dimulai
+supabase: Client = get_supabase_client()
+
+
+# ==========================================
+# FUNGSI UNTUK WORKFLOW A: WEEKLY PLANNER
+# ==========================================
+
+
+def get_active_brands() -> List[Dict[str, Any]]:
+    """
+    Mengambil semua brand yang aktif (is_active = true).
+    Digunakan oleh Planner untuk melakukan looping pembuatan konten.
+    """
+    response = supabase.table("brands").select("*").eq("is_active", True).execute()
+    return response.data
+
+
+def insert_content_plans(brand_id: str, plans: List[Dict[str, Any]]) -> None:
+    """
+    Menyimpan daftar rencana konten (biasanya 7 hari) ke database.
+    Input 'plans' adalah list of dictionary berisi: tanggal_rencana, topik, caption, image_prompts.
+    """
+    # Menambahkan brand_id ke setiap dictionary di dalam list
+    for plan in plans:
+        plan["brand_id"] = brand_id
+        plan["status"] = "draft"  # Default status saat pertama kali dibuat
+
+    # Insert data ke Supabase
+    response = supabase.table("content_plans").insert(plans).execute()
+
+    if not response.data:
+        raise Exception(
+            f"❌ Gagal memasukkan rencana konten untuk brand_id: {brand_id}"
+        )
+
+
+# ==========================================
+# FUNGSI UNTUK WORKFLOW B: REGENERATE DAY
+# ==========================================
+
+
+def update_specific_day_plan(
+    brand_id: str,
+    target_date: date,
+    new_topik: str,
+    new_caption: str,
+    new_prompts: List[str],
+) -> None:
+    """
+    Menimpa (overwrite) rencana konten untuk satu hari spesifik dari brand tertentu.
+    Digunakan saat admin melakukan regenerate manual via GitHub Actions.
+    """
+    response = (
+        supabase.table("content_plans")
+        .update(
+            {
+                "topik": new_topik,
+                "caption": new_caption,
+                "image_prompts": new_prompts,
+                "status": "draft",  # Reset ke draft agar bisa direview ulang
+                "updated_at": "now()",
+            }
+        )
+        .eq("brand_id", brand_id)
+        .eq("tanggal_rencana", target_date.isoformat())
+        .execute()
+    )
+
+    if response.count == 0:
+        print(
+            f"⚠️ Peringatan: Tidak ada data yang diupdate. Pastikan tanggal {target_date} sudah ada di database untuk brand ini."
+        )
+
+
+# ==========================================
+# FUNGSI UNTUK WORKFLOW C: DAILY EXECUTOR
+# ==========================================
+
+
+def get_today_plans() -> List[Dict[str, Any]]:
+    """
+    Mengambil rencana konten untuk HARI INI yang berstatus 'draft' atau 'approved'.
+    Digunakan oleh Executor untuk diproses dan diposting.
+    """
+    today_str = date.today().isoformat()
+
+    # Kita gunakan filter .in_ untuk mengambil status draft atau approved
+    response = (
+        supabase.table("content_plans")
+        .select("*, brands(brand_name, tg_bot_token, tg_chat_id)")
+        .eq("tanggal_rencana", today_str)
+        .in_("status", ["draft", "approved"])
+        .execute()
+    )
+
+    return response.data
+
+
+def mark_plan_as_done(plan_id: str) -> None:
+    """
+    Mengubah status rencana konten menjadi 'done' setelah berhasil diposting ke Telegram.
+    """
+    supabase.table("content_plans").update(
+        {"status": "done", "updated_at": "now()"}
+    ).eq("id", plan_id).execute()

@@ -1,0 +1,52 @@
+# .github/workflows/regenerate-day.yml
+name: B. Regenerate Specific Day
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_brand:
+        description: 'Nama Brand (persis seperti di database Supabase)'
+        required: true
+        type: string
+      target_day:
+        description: 'Pilih Hari yang ingin di-regenerate'
+        required: true
+        type: choice
+        options:
+          - Senin
+          - Selasa
+          - Rabu
+          - Kamis
+          - Jumat
+          - Sabtu
+          - Minggu
+      specific_topic:
+        description: 'Topik Baru (Kosongkan jika ingin AI yang memilih topik)'
+        required: false
+        type: string
+
+jobs:
+  run-regenerate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Regenerate Script
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # Mengirim input dari form GitHub ke Environment Variables Python
+          TARGET_BRAND: ${{ github.event.inputs.target_brand }}
+          TARGET_DAY: ${{ github.event.inputs.target_day }}
+          SPECIFIC_TOPIC: ${{ github.event.inputs.specific_topic }}
+        run: python scripts/run_regenerate.py
