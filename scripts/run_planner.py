@@ -12,9 +12,21 @@ from src import db, llm, tg_bot
 def get_next_monday() -> date:
     """Menghitung tanggal Senin minggu depan."""
     today = date.today()
-    # weekday(): Monday is 0, Sunday is 6.
     days_ahead = 7 - today.weekday()
     return today + timedelta(days=days_ahead)
+
+
+def _normalize_plan_keys(plan: dict) -> dict:
+    """
+    Menerjemahkan key JSON dari Gemini agar sesuai dengan nama kolom di database Supabase.
+    Gemini mengembalikan 'tanggal', tapi database kita menggunakan 'tanggal_rencana'.
+    """
+    return {
+        "tanggal_rencana": plan.get("tanggal"),
+        "topik": plan.get("topik"),
+        "caption": plan.get("caption"),
+        "image_prompts": plan.get("image_prompts"),
+    }
 
 
 def main():
@@ -43,17 +55,24 @@ def main():
         try:
             # A. Minta Gemini membuat rencana 7 hari
             print("🧠 Memanggil Gemini untuk generate ide...")
-            plans = llm.generate_weekly_plan(
+            raw_plans = llm.generate_weekly_plan(
                 brand_name, persona, start_date, num_days=7
             )
 
-            # B. Simpan ke Database
-            print("💾 Menyimpan rencana ke Supabase...")
-            db.insert_content_plans(brand_id, plans)
+            # B. Normalisasi key JSON dari Gemini agar cocok dengan database
+            normalized_plans = [_normalize_plan_keys(p) for p in raw_plans]
 
-            # C. Kirim Notifikasi ke Telegram
+            # C. Simpan ke Database
+            print("💾 Menyimpan rencana ke Supabase...")
+            db.insert_content_plans(brand_id, normalized_plans)
+
+            # D. Kirim Notifikasi ke Telegram
             summary_text = f"<b>📋 Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
-            for plan in plans:
+            for (
+                plan
+            ) in (
+                raw_plans
+            ):  # Kita pakai raw_plans untuk notifikasi karena masih ada key 'tanggal'
                 summary_text += f"📅 <b>{plan['tanggal']}</b>\n{plan['topik']}\n\n"
             summary_text += "Silakan review. Jika ada yang mau diganti, gunakan workflow <b>Regenerate Day</b> di GitHub."
 
