@@ -6,7 +6,7 @@ from datetime import date, timedelta
 # Menambahkan root folder ke sys.path agar bisa import dari folder 'src'
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from src import db, llm, tg_bot
+from src import db, llm, tg_bot, telegraph
 
 
 def get_next_monday() -> date:
@@ -27,12 +27,12 @@ def _normalize_plan_keys(plan: dict) -> dict:
         "topik": plan.get("topik"),
         "caption": plan.get("caption"),
         "image_prompts": plan.get("image_prompts"),
-        "slide_texts": plan.get("slide_texts", []),  # <-- TAMBAHKAN INI
+        "slide_texts": plan.get("slide_texts", []),
     }
 
 
 def main():
-    print("🚀 [PLANNER] Memulai proses perencanaan mingguan...")
+    print(" [PLANNER] Memulai proses perencanaan mingguan...")
     start_date = get_next_monday()
     print(f"📅 Tanggal mulai: {start_date.isoformat()}")
 
@@ -55,40 +55,47 @@ def main():
         print(f"\n--- Memproses Brand: {brand_name} ---")
 
         try:
-            # A. Ambil histori konten sebelumnya, supaya Gemini tidak mengulang topik/objek visual
-            print("📚 Mengambil histori konten sebelumnya...")
-            history = db.get_recent_content_history(brand_id, limit=20)
-
-            # B. Minta Gemini membuat rencana 7 hari
+            # A. Minta Gemini membuat rencana 7 hari
             print("🧠 Memanggil Gemini untuk generate ide...")
             raw_plans = llm.generate_weekly_plan(
-                brand_name,
-                persona,
-                start_date,
-                num_days=7,
-                previous_topics=history["topics"],
-                previous_visual_objects=history["visual_objects"],
+                brand_name, persona, start_date, num_days=7
             )
 
-            # C. Normalisasi key JSON dari Gemini agar cocok dengan database
+            # B. Normalisasi key JSON dari Gemini agar cocok dengan database
             normalized_plans = [_normalize_plan_keys(p) for p in raw_plans]
 
-            # D. Simpan ke Database
-            print("💾 Menyimpan rencana ke Supabase...")
+            # C. Simpan ke Database
+            print(" Menyimpan rencana ke Supabase...")
             db.insert_content_plans(brand_id, normalized_plans)
 
-            # E. Kirim Notifikasi ke Telegram
-            summary_text = f"<b>📋 Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
-            for (
-                plan
-            ) in (
-                raw_plans
-            ):  # Kita pakai raw_plans untuk notifikasi karena masih ada key 'tanggal'
-                summary_text += f"📅 <b>{plan['tanggal']}</b>\n{plan['topik']}\n\n"
-            summary_text += "Silakan review. Jika ada yang mau diganti, gunakan workflow <b>Regenerate Day</b> di GitHub."
+            # D. Buat Artikel Telegraph
+            print("📰 Membuat artikel Telegraph...")
+            article_url = telegraph.create_telegraph_article(
+                brand_name=brand_name,
+                start_date=start_date,
+                plans=raw_plans,  # Gunakan raw_plans (masih ada key 'tanggal')
+            )
 
-            print("📤 Mengirim notifikasi ke Telegram...")
-            tg_bot.send_text_message(tg_token, tg_chat, summary_text)
+            # E. Kirim Notifikasi ke Telegram (dengan link Telegraph)
+            if article_url:
+                print("📤 Mengirim notifikasi Telegraph ke Telegram...")
+                telegraph.send_telegraph_notification(
+                    tg_bot_token=tg_token,
+                    tg_chat_id=tg_chat,
+                    article_url=article_url,
+                    brand_name=brand_name,
+                    num_days=7,
+                )
+            else:
+                # Fallback: Kirim ringkasan teks biasa jika Telegraph gagal
+                print("️ Telegraph gagal, kirim ringkasan teks biasa...")
+                summary_text = f"<b> Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
+                for plan in raw_plans:
+                    summary_text += f"📅 <b>{plan['tanggal']}</b>\n{plan['topik']}\n\n"
+                summary_text += "Silakan review. Jika ada yang mau diganti, gunakan workflow <b>Regenerate Day</b> di GitHub."
+
+                tg_bot.send_text_message(tg_token, tg_chat, summary_text)
+
             print(f"✅ Brand {brand_name} selesai diproses!")
 
         except Exception as e:
