@@ -1,11 +1,7 @@
-# .github/workflows/daily-executor.yml
 name: C. Daily Content Executor
 
 on:
-  schedule:
-    # Berjalan otomatis setiap hari pukul 08:00 WIB (01:00 UTC)
-    - cron: '0 1 * * *'
-  workflow_dispatch: # Memungkinkan trigger manual dari tab Actions di GitHub
+  workflow_dispatch: # Hanya bisa dipicu manual atau via API (cron-job.org)
 
 jobs:
   run-executor:
