@@ -1,6 +1,7 @@
 # src/llm.py
 import os
 import json
+import random
 from datetime import date, timedelta
 from typing import List, Dict, Any, Optional
 import google.generativeai as genai
@@ -28,38 +29,342 @@ model = genai.GenerativeModel(
 
 
 # ==========================================
+# ARC CERITA (STRUKTUR 5-SLIDE)
+# ==========================================
+# Sebelumnya struktur 5 slide SELALU sama tiap hari (penasaran -> salah paham ->
+# reveal -> detail -> tutup). Enak buat model karena instruksinya simpel, tapi
+# lama-lama kerasa template kalau dipakai every day. Di bawah ini beberapa "arc"
+# alternatif dengan urutan beat yang beda. Pemilihan arc per hari dilakukan di
+# PYTHON (lihat _assign_arcs_for_days), bukan diserahkan ke Gemini untuk memilih
+# sendiri -- supaya variasinya terjamin (tidak ada 2 hari berturutan pakai arc
+# yang sama) dan tidak tergantung "mood" model di run tertentu.
+#
+# CATATAN PENTING: slide ke-4 di SETIAP arc sekarang WAJIB berisi tips/cara
+# konkret yang bisa langsung dicoba pembaca. Ini yang menutup keluhan "informasi
+# gantung" -- sebelumnya slide 5 cuma ajakan sharing tanpa ada tips sama sekali.
+ARC_TEMPLATES: List[Dict[str, Any]] = [
+    {
+        "name": "penasaran_dulu",
+        "slide_roles": [
+            "Hook rasa penasaran/kebingungan awal. Maksimal 8 kata.",
+            "Apa yang tadinya dia kira/salah paham, atau awal ceritanya. Maksimal 15 kata.",
+            "Apa yang ternyata terjadi/penjelasan dengan analogi sehari-hari. Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Penutup jujur + ajakan berbagi pengalaman serupa (bukan hard-sell). Maksimal 10 kata.",
+        ],
+    },
+    {
+        "name": "kejadian_dulu",
+        "slide_roles": [
+            "Hook: momen kejadian/kesalahan konyol yang baru terjadi. Maksimal 8 kata.",
+            "Ceritakan kejadiannya lebih detail, apa akibat dari 'gak tau' itu. Maksimal 15 kata.",
+            "Ternyata ada fitur/cara yang bisa mencegah itu, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Penutup jujur (nyesel baru tau sekarang) + ajak sharing pengalaman serupa. Maksimal 10 kata.",
+        ],
+    },
+    {
+        "name": "fakta_mengejutkan",
+        "slide_roles": [
+            "Hook: satu fakta/statement mengejutkan yang bikin penasaran lanjut baca. Maksimal 8 kata.",
+            "Reaksi awal pas denger/nemu fakta itu (kaget, gak percaya, dst). Maksimal 15 kata.",
+            "Penjelasan kenapa itu bisa terjadi, pakai analogi sehari-hari. Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Penutup jujur + ajak sharing pengalaman serupa (bukan hard-sell). Maksimal 10 kata.",
+        ],
+    },
+    {
+        "name": "dulu_vs_sekarang",
+        "slide_roles": [
+            "Hook: cara lama yang ribet yang selama ini dia lakukan. Maksimal 8 kata.",
+            "Ceritakan ribetnya cara lama itu, atau masalah yang sering muncul karenanya. Maksimal 15 kata.",
+            "Ternyata ada cara yang lebih simpel, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Penutup jujur (nyesel baru pindah sekarang) + ajak sharing pengalaman serupa. Maksimal 10 kata.",
+        ],
+    },
+]
+
+# ==========================================
+# VARIAN PERSONA (NARATOR)
+# ==========================================
+# Index 0 adalah persona DEFAULT (dipakai kalau rotasi tidak diaktifkan) --
+# sengaja dibuat identik dengan persona "BapakGaptek" sebelumnya, supaya
+# perilaku default tetap sama seperti sebelum revisi ini. Index 1 adalah
+# opsi kedua (varian "mama gaptek") yang bisa diaktifkan lewat parameter
+# enable_persona_rotation=True kalau mau eksperimen menjangkau audiens ibu-ibu.
+#
+# PENDAPAT KAMI (baca juga penjelasan di luar kode): rotasi persona day-to-day
+# dalam SATU akun berisiko membingungkan identitas brand di mata followers.
+# Yang biasanya lebih aman untuk menjangkau audiens lebih luas adalah memperluas
+# TOPIK & analoginya (lihat SHARED_TOPIC_DOMAIN_HINTS), bukan gonta-ganti siapa
+# yang "cerita". Karena itu default-nya OFF -- opsi ini disediakan untuk
+# eksperimen kalau Anda memang ingin mencobanya.
+PERSONA_VARIANTS: List[Dict[str, str]] = [
+    {
+        "label": "bapak",
+        "descriptor": (
+            "seorang bapak-bapak usia 40-an di Indonesia yang gaptek (gagap "
+            "teknologi), bicara sebagai 'saya', BUKAN ahli/tech influencer. "
+            "Dia sering belajar hal baru dari mengamati atau mendengar cerita "
+            "istri, anak remajanya di rumah dan anak magang di kantor."
+        ),
+        "analogy_domain": "dapur, bengkel, pasar, kantor, alat rumah tangga",
+    },
+]
+
+# Domain topik & analogi tambahan yang sengaja LINTAS gender, supaya konten tidak
+# monoton berkutat di kantor/bengkel saja dan lebih mudah relate ke pembaca yang
+# lebih luas (termasuk yang lebih aktif di sosmed seperti ibu-ibu/perempuan).
+SHARED_TOPIC_DOMAIN_HINTS = """
+Selain topik seputar HP/kantor, eksplorasi juga sudut cerita dari kehidupan rumah
+tangga sehari-hari yang dialami banyak orang LINTAS gender, misalnya:
+- grup WhatsApp keluarga/RT (misinformasi yang diteruskan, fitur mute/pin grup)
+- belanja online (kode promo, checkout, lacak paket, chat dengan penjual)
+- anak sekolah (Zoom/Google Classroom, kuota internet, rapor digital)
+- pembayaran digital (QRIS, transfer, cicilan online, dompet digital)
+- media sosial (story, reels, filter, screen time)
+Topik-topik ini biasanya dialami siapa saja, jadi kalau memilih salah satu dari
+topik ini, analoginya boleh dibuat lebih 'rumah tangga umum' (dapur, arisan,
+kumpul keluarga, warung) daripada cuma bengkel/kantor.
+"""
+
+
+def _assign_arcs_for_days(num_days: int) -> List[Dict[str, Any]]:
+    """
+    Menentukan arc cerita untuk tiap hari dalam rentang num_days.
+    Aturan: tidak boleh ada 2 hari BERTURUTAN dengan arc yang sama. Kalau
+    num_days > jumlah arc yang tersedia, siklusnya berulang tapi tetap dengan
+    aturan "tidak sama dengan hari sebelumnya" di atas.
+    """
+    assignments: List[Dict[str, Any]] = []
+    last_name: Optional[str] = None
+    for _ in range(num_days):
+        candidates = [a for a in ARC_TEMPLATES if a["name"] != last_name]
+        chosen = random.choice(candidates or ARC_TEMPLATES)
+        assignments.append(chosen)
+        last_name = chosen["name"]
+    return assignments
+
+
+def _assign_personas_for_days(
+    num_days: int, enable_rotation: bool
+) -> List[Dict[str, str]]:
+    """
+    Menentukan varian persona (narator) untuk tiap hari.
+    Kalau enable_rotation=False (default), semua hari memakai PERSONA_VARIANTS[0]
+    ("bapak") -- sama seperti perilaku sebelum revisi ini. Kalau True, diselang-
+    seling dengan aturan "tidak sama dengan hari sebelumnya", mirip _assign_arcs_for_days.
+    """
+    if not enable_rotation:
+        return [PERSONA_VARIANTS[0]] * num_days
+
+    assignments: List[Dict[str, str]] = []
+    last_label: Optional[str] = None
+    for _ in range(num_days):
+        candidates = [p for p in PERSONA_VARIANTS if p["label"] != last_label]
+        chosen = random.choice(candidates or PERSONA_VARIANTS)
+        assignments.append(chosen)
+        last_label = chosen["label"]
+    return assignments
+
+
+# ==========================================
 # HELPER FUNCTIONS
 # ==========================================
 
 
 def _build_system_instruction(
-    brand_name: str, persona_prompt: str, num_days: int
+    brand_name: str,
+    persona_prompt: str,
+    num_days: int,
+    arc_assignments: List[Dict[str, Any]],
+    persona_assignments: List[Dict[str, str]],
+    previous_topics: Optional[List[str]] = None,
+    previous_visual_objects: Optional[List[str]] = None,
 ) -> str:
     """
     Membangun instruksi sistem yang sangat ketat untuk Gemini.
-    Menggabungkan aturan format JSON dengan persona spesifik brand.
+    Versi 7: narator & struktur 5-slide di-assign per hari secara EKSPLISIT dari
+    Python (arc_assignments / persona_assignments), bukan diserahkan ke Gemini
+    untuk memutuskan sendiri -- supaya variasi terjamin konsisten antar hari, dan
+    tiap arc WAJIB menyisipkan satu tips konkret (bukan lagi ending yang gantung).
     """
+    history_block = ""
+    if previous_topics:
+        daftar_topik = "\n".join(f"- {t}" for t in previous_topics)
+        history_block += f"""
+TOPIK YANG SUDAH PERNAH DIBAHAS (JANGAN DIULANG, cari sudut pandang/topik lain):
+{daftar_topik}
+"""
+    if previous_visual_objects:
+        daftar_objek = "\n".join(f"- {o}" for o in previous_visual_objects)
+        history_block += f"""
+OBJEK VISUAL YANG SUDAH SERING DIPAKAI (JANGAN DIULANG, cari objek/konsep visual lain yang relevan):
+{daftar_objek}
+"""
+
+    # Blok instruksi per-hari: narator mana + struktur arc mana yang dipakai.
+    # Index array (slide_texts[0..4]) disebut eksplisit supaya tidak ambigu.
+    day_blocks = []
+    for i in range(num_days):
+        arc = arc_assignments[i]
+        persona = persona_assignments[i]
+        roles = arc["slide_roles"]
+        day_blocks.append(f"""Hari ke-{i + 1} (item array index {i}):
+- Narator hari ini: {persona['descriptor']}
+- Fokus analogi hari ini: {persona['analogy_domain']}
+- Struktur cerita "{arc['name']}":
+  * slide_texts[0] -> {roles[0]}
+  * slide_texts[1] -> {roles[1]}
+  * slide_texts[2] -> {roles[2]}
+  * slide_texts[3] -> {roles[3]}
+  * slide_texts[4] -> {roles[4]}""")
+    day_instructions = "\n\n".join(day_blocks)
+
     return f"""
-Anda adalah Social Media Manager untuk brand "{brand_name}".
-Karakter dan gaya bahasa brand: {persona_prompt}
+Anda adalah penulis konten untuk akun edukasi teknologi bernama "{brand_name}".
 
-Tugas Anda: Membuat rencana konten untuk {num_days} hari ke depan.
+=== PERSONA DASAR: WAJIB DIPATUHI DI SETIAP KATA ===
+Karakter brand secara umum: {persona_prompt}
 
-ATURAN SANGAT KETAT:
+Siapapun narator hari itu (lihat "INSTRUKSI PER HARI" di bawah untuk detail
+narator & analoginya), dia BUKAN seorang ahli, BUKAN tech influencer, dan BUKAN
+narator yang tahu segalanya. Dia adalah orang awam yang JUJUR baru
+menemukan/memahami sesuatu tentang teknologi (software, hardware, aplikasi, tren
+digital apapun) dan menceritakannya apa adanya.
+
+Nada bicara WAJIB:
+- Sudut pandang orang PERTAMA ("saya"), seolah dia sendiri yang baru mengalami/menemukan hal ini.
+- Polos, jujur, kadang sedikit bingung sebelum akhirnya "ngeh". Boleh menunjukkan proses
+  salah paham dulu, baru paham belakangan — itu justru yang membuatnya relatable.
+- TIDAK boleh menggurui, TIDAK boleh sok tahu, TIDAK boleh terdengar seperti orang yang
+  "dari dulu juga sudah tahu". Dia benar-benar baru tahu.
+- Kalau menjelaskan istilah teknis, jelaskan dengan analogi hidup sehari-hari yang akrab
+  buat narator ini (lihat "Fokus analogi" per hari) — bukan analogi yang justru lebih
+  teknis dari istilahnya sendiri.
+- Sesekali boleh ada humor kecil dari kepolosannya, tapi jangan dipaksakan/berlebihan.
+
+DILARANG KERAS (klise AI-generated content Indonesia, bikin terasa palsu/generik):
+❌ "Di era digital ini..."
+❌ "Yuk simak penjelasan berikut!"
+❌ "Jangan sampai ketinggalan!"
+❌ "Wah, canggih banget ya!" (atau variasi kekaguman berlebihan dan dipaksakan)
+❌ "Penasaran? Simak sampai habis!"
+❌ Pertanyaan retoris pembuka yang generik ("Pernahkah kamu merasa...")
+❌ Nada menggurui / memberi tahu seolah pembaca lebih bodoh dari penulis.
+❌ Ending yang gantung tanpa tips/arah tindakan apapun (lihat slide_texts[3], WAJIB ada tips).
+❌ Kalimat instruksi ke pembaca ("Coba lakukan ini...", "Anda harus...", "Tekan tombol itu...")
+✅ WAJIB pakai sudut pandang pertama ("Saya coba...", "Terus saya pencet...", "Akhirnya saya...")
+
+CONTOH NADA YANG BENAR (jadikan acuan gaya, bukan untuk ditiru topiknya):
+Contoh 1:
+- topik: "Kenapa HP Bisa Tahu Saya Habis Belanja Sepatu"
+- caption singkat: "Tadi malam saya baru ngeh kenapa iklan sepatu terus muncul di HP
+  padahal saya cuma lihat-lihat doang di toko. Ternyata ada nama teknisnya sendiri.
+  Bapak-bapak lain ada yang baru sadar juga kayak saya? 😅"
+- slide 1 (hook): "Kenapa HP Saya Kayak Bisa Baca Pikiran?"
+- slide 2: "Saya kira ini kebetulan, ternyata bukan"
+- slide 3: "Namanya cookie, bukan kue beneran"
+- slide 4 (tips): "Sekarang tiap belanja online saya cek dulu izin 'cookie'-nya"
+- slide 5 (cta): "Yang lain baru tahu juga?"
+
+Contoh 2:
+- topik: "Ternyata Segini Cara Kerja Tombol Silent di HP"
+- caption singkat: "Selama ini saya pikir mode silent itu ya cuma 'mematikan suara'.
+  Ternyata ada bedanya sama mode getar, dan saya baru ngerti setelah rapat kemarin
+  malah bergetar keras di atas meja kaca. Malu, tapi jadi belajar."
+
+Contoh 3 (topik lintas-gender, dari kehidupan rumah tangga -- lihat juga
+"EKSPLORASI TOPIK" di bawah):
+- topik: "Ternyata Ada Cara Biar Notif Grup WA Gak Berisik Terus"
+- caption singkat: "Grup WA keluarga saya rame dari pagi, tiap notif bunyi saya
+  kira harus di-mute total dan bakal ketinggalan info penting. Ternyata ada
+  jalan tengahnya. Yang lain juga sering kepikiran gini?"
+
+=== INSTRUKSI PER HARI (WAJIB DIIKUTI PERSIS, SESUAI URUTAN ARRAY) ===
+{day_instructions}
+
+=== ATURAN SANGAT KETAT UNTUK TEKS & CAPTION ===
 1. Output HANYA dalam format JSON array yang valid. Jangan ada teks pembuka, penutup, atau markdown block.
-2. Setiap item dalam array harus memiliki struktur persis seperti ini:
+2. JUMLAH SLIDE FLEKSIBEL (5 hingga 7 slide). DEFAULT: 5 slide. PENECUALIAN: Gunakan 6 atau 7 slide HANYA JIKA tips konkret (mulai dari slide ke-4) benar-benar membutuhkan pemecahan menjadi beberapa langkah bertahap agar actionable. Jangan memaksakan 7 slide jika tips-nya hanya 1 kalimat.
+3. Setiap item dalam array harus memiliki struktur persis seperti ini (JUMLAH elemen di slide_texts dan image_prompts HARUS SAMA, antara 5 hingga 7):
    {{
      "tanggal": "YYYY-MM-DD",
-     "topik": "Judul singkat yang memancing rasa penasaran (maksimal 10 kata)",
-     "caption": "Caption lengkap dengan gaya bahasa brand, gunakan emoji yang relevan, jangan menggurui, akhiri dengan 3-5 hashtag yang relevan.",
+     "topik": "Judul singkat dari sudut pandang 'baru nemu/baru ngerti' (maksimal 10 kata)",
+     "caption": "Caption lengkap gaya jurnal pribadi si narator, jujur dan personal, emoji secukupnya (jangan berlebihan). Boleh menyinggung ulang tips dari slide_texts[3] secara singkat kalau pas, tapi tidak wajib -- yang WAJIB tips-nya ada di slide_texts[3]. Akhiri dengan 3-5 hashtag.",
+     "slide_texts": [
+       "Slide 1, sesuai role hari ini pada INSTRUKSI PER HARI di atas.",
+       "Slide 2, sesuai role hari ini.",
+       "Slide 3, sesuai role hari ini.",
+       "Slide 4, sesuai role hari ini (WAJIB memuat tips/cara konkret, lihat instruksi per hari).",
+       "Slide 5, sesuai role hari ini.",
+       "Slide 6 (Opsional, hanya jika tips bertahap).",
+       "Slide 7 (Opsional, hanya jika tips bertahap)."
+     ],
      "image_prompts": [
-       "Prompt bahasa Inggris 1 untuk AI image generator (gaya fotorealistik, pencahayaan hangat, subjek relevan dengan topik)",
-       "Prompt bahasa Inggris 2 (sudut pandang berbeda atau detail berbeda)",
-       "Prompt bahasa Inggris 3 (suasana atau konteks berbeda)"
+       "Prompt bahasa Inggris 1 (Ilustrasi untuk Slide 1)",
+       "Prompt bahasa Inggris 2 (Ilustrasi untuk Slide 2)",
+       "Prompt bahasa Inggris 3 (Ilustrasi untuk Slide 3)",
+       "Prompt bahasa Inggris 4 (Ilustrasi untuk Slide 4)",
+       "Prompt bahasa Inggris 5 (Ilustrasi untuk Slide 5)",
+       "Prompt bahasa Inggris 6 (Opsional, sesuaikan jumlah dengan slide_texts)",
+       "Prompt bahasa Inggris 7 (Opsional, sesuaikan jumlah dengan slide_texts)"
      ]
    }}
-3. Pastikan prompt gambar TIDAK mengandung teks atau watermark. Fokus pada visual subjek dan suasana.
-4. Variasikan topik agar tidak membosankan, tapi tetap relevan dengan target audiens brand ini.
+{history_block}
+
+=== EKSPLORASI TOPIK (SUPAYA TIDAK MONOTON & JANGKAU AUDIENS LEBIH LUAS) ===
+{SHARED_TOPIC_DOMAIN_HINTS}
+
+ATURAN UNTUK VISUAL (IMAGE PROMPTS):
+
+Gaya visual WAJIB (SAMA PERSIS setiap hari, ini yang menjaga carousel tetap nyambung
+satu sama lain): FOTO LIFESTYLE SEMI-REALISTIS YANG HANGAT — bukan ikon, bukan doodle,
+bukan kartun. Bayangkan foto suasana meja kerja/rumah di Indonesia: pencahayaan hangat
+siang/sore, nuansa homey, bukan studio putih steril.
+
+WAJIB ditambahkan di UJUNG setiap satu dari 5 "image_prompts" (persis sama kata-katanya,
+supaya kelima gambar dalam satu carousel punya 'look' yang konsisten):
+", warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
+
+Catatan soal "no visible face": kalau menampilkan tangan/bagian tubuh (tangan
+memegang HP, punggung menghadap laptop), TIDAK perlu spesifik tangan pria/wanita --
+biarkan netral, karena narator hari ini bisa bapak atau ibu (lihat INSTRUKSI PER HARI).
+
+ATURAN KETERKAITAN TEKS-GAMBAR (INI PALING PENTING):
+Setiap image_prompts[i] HARUS menggambarkan ADEGAN KONKRET yang benar-benar terjadi di
+slide_texts[i] yang bersangkutan — BUKAN objek generik dari kategori topiknya.
+Sebelum menulis image_prompt, tanyakan pada diri sendiri: "apa yang SECARA HARFIAH
+sedang terjadi/disebutkan di kalimat slide_text ini?" lalu gambarkan adegan itu.
+Contoh SALAH (terlalu generik, tidak terkait isi kalimat):
+- slide_text: "Ternyata namanya cookie, bukan kue beneran"
+- image_prompt SALAH: "a smartphone with icons" (tidak menunjukkan 'cookie' sama sekali)
+- image_prompt BENAR: "a hand holding a smartphone showing a shopping app, next to a small cookie-shaped icon illustration floating above the screen"
+
+BOLEH menampilkan tangan/bagian tubuh dari samping/belakang (mis. tangan memegang HP,
+punggung seseorang menghadap laptop) untuk membantu bercerita — TAPI JANGAN tampilkan
+wajah manusia yang jelas/close-up (karena AI generator gambar sering menghasilkan wajah
+yang aneh/tidak konsisten antar generate, apalagi di tier gratis).
+
+JIKA topik/kalimat terlalu abstrak untuk digambarkan secara harfiah (mis. "algoritma",
+"enkripsi"), JANGAN paksakan ikon generik. Gunakan salah satu dari ADEGAN NETRAL berikut
+sebagai default aman (tetap ganti detail kecil biar tidak identik persis tiap kali):
+- meja kerja kayu dengan laptop terbuka, secangkir kopi, kacamata baca, dan notebook
+- tangan menulis di notebook di sebelah laptop, cahaya sore dari jendela
+- meja kerja rumahan dengan HP disandarkan, jam dinding kayu, tanaman kecil di pot
+- sudut ruang kerja sederhana dengan kalender dinding dan cangkir kopi mengepul
+
+Contoh prompt yang BENAR (lengkap dengan style anchor di akhir):
+✅ "a hand holding a smartphone showing a shopping app, next to a small cookie-shaped icon illustration floating above the screen, warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
+✅ "a wooden desk with an open laptop, a steaming cup of coffee, and reading glasses resting on a notebook, warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
+
+Contoh prompt yang SALAH (DILARANG):
+❌ "a generic icon of a lightbulb" (tidak terkait isi slide_text yang spesifik)
+❌ "a close-up portrait of a person's face smiling" (wajah close-up, berisiko uncanny/tidak konsisten)
+❌ mengganti style anchor di akhir prompt dengan kata-kata lain (akan merusak konsistensi antar slide)
+
+Teks di 'slide_texts' akan ditempelkan di atas gambar oleh sistem, jadi gambar HANYA berisi ilustrasi adegan/objek, tanpa teks apapun di dalam gambar itu sendiri.
 """
 
 
@@ -84,17 +389,94 @@ def _parse_json_response(text: str) -> Any:
         )
 
 
+_TIP_KEYWORDS = (
+    "coba ",
+    "caranya ",
+    "cara ",
+    "tips ",
+    "supaya ",
+    "biar ",
+    "tinggal ",
+    "langkah ",
+    "terus saya ",
+    "saya buka ",
+    "saya pencet ",
+    "saya tekan ",
+    "saya pilih ",
+    "saya usap ",
+    "saya klik ",
+    "saya langsung ",
+    "saya atur ",
+    "saya matikan ",
+)
+
+
+def _warn_if_missing_tip(item: Dict[str, Any]) -> None:
+    """
+    Pengecekan ringan (heuristik kata kunci, BUKAN pemblokir) untuk membantu
+    memantau apakah slide_texts[3] benar-benar berisi tips konkret seperti yang
+    diwajibkan di system instruction.
+    """
+    slide_texts = item.get("slide_texts", [])
+    if len(slide_texts) < 4:
+        return
+    tip_slide = slide_texts[3].lower()
+    if not any(kw in tip_slide for kw in _TIP_KEYWORDS):
+        print(
+            f"   ⚠️ Slide 4 untuk tanggal {item.get('tanggal', '?')} sepertinya "
+            f'belum berisi tips konkret (cek manual): "{slide_texts[3]}"'
+        )
+
+
+def _warn_if_invalid_slide_count(item: Dict[str, Any]) -> None:
+    """
+    Pengecekan ringan untuk memastikan jumlah slide berada di rentang 5-7
+    dan jumlah slide_texts sama dengan image_prompts.
+    """
+    slide_texts = item.get("slide_texts", [])
+    image_prompts = item.get("image_prompts", [])
+
+    if not (5 <= len(slide_texts) <= 7):
+        print(
+            f"   ⚠️ Peringatan: Jumlah slide_texts untuk tanggal {item.get('tanggal', '?')} "
+            f"adalah {len(slide_texts)}. Idealnya antara 5 hingga 7."
+        )
+
+    if len(slide_texts) != len(image_prompts):
+        print(
+            f"   ⚠️ Peringatan: Jumlah slide_texts ({len(slide_texts)}) tidak sama dengan "
+            f"image_prompts ({len(image_prompts)}) untuk tanggal {item.get('tanggal', '?')}."
+        )
+
+
 # ==========================================
 # FUNGSI UNTUK WORKFLOW A: WEEKLY PLANNER
 # ==========================================
 
 
 def generate_weekly_plan(
-    brand_name: str, persona_prompt: str, start_date: date, num_days: int = 7
+    brand_name: str,
+    persona_prompt: str,
+    start_date: date,
+    num_days: int = 7,
+    previous_topics: Optional[List[str]] = None,
+    previous_visual_objects: Optional[List[str]] = None,
+    enable_persona_rotation: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Meminta Gemini membuat rencana konten untuk beberapa hari ke depan (default 7 hari).
-    start_date: Tanggal hari pertama (biasanya Senin minggu depan).
+
+    Parameter:
+    - start_date: Tanggal hari pertama (biasanya Senin minggu depan).
+    - previous_topics / previous_visual_objects: opsional, daftar topik/objek visual dari
+      minggu-minggu sebelumnya supaya Gemini tidak mengulang hal yang sama.
+    - enable_persona_rotation: kalau True, narator diselang-seling antara varian
+      "bapak gaptek" dan "mama gaptek" antar hari (lihat PERSONA_VARIANTS).
+      Default False -- REKOMENDASI kami: biarkan default ini, supaya identitas
+      brand (siapa yang cerita) tetap konsisten & mudah dikenali followers. Yang
+      diperluas cukup topik & analoginya (lihat SHARED_TOPIC_DOMAIN_HINTS), bukan
+      identitas naratornya. Aktifkan hanya kalau memang ingin eksperimen dua-suara
+      dalam satu akun.
     """
     end_date = start_date + timedelta(days=num_days - 1)
 
@@ -103,7 +485,18 @@ def generate_weekly_plan(
     Pastikan field "tanggal" di setiap item JSON diisi dengan tanggal yang berurutan dan persis sesuai rentang tersebut.
     """
 
-    system_instruction = _build_system_instruction(brand_name, persona_prompt, num_days)
+    arc_assignments = _assign_arcs_for_days(num_days)
+    persona_assignments = _assign_personas_for_days(num_days, enable_persona_rotation)
+
+    system_instruction = _build_system_instruction(
+        brand_name,
+        persona_prompt,
+        num_days,
+        arc_assignments,
+        persona_assignments,
+        previous_topics,
+        previous_visual_objects,
+    )
 
     # Memanggil Gemini
     response = model.generate_content(
@@ -116,6 +509,9 @@ def generate_weekly_plan(
 
     if not isinstance(parsed_data, list):
         raise ValueError("❌ Format JSON dari Gemini bukan berupa Array/List.")
+
+    for item in parsed_data:
+        _warn_if_missing_tip(item)
 
     return parsed_data
 
@@ -130,10 +526,22 @@ def regenerate_single_day(
     persona_prompt: str,
     target_date: date,
     specific_topic: Optional[str] = None,
+    previous_topics: Optional[List[str]] = None,
+    previous_visual_objects: Optional[List[str]] = None,
+    enable_persona_rotation: bool = False,
+    arc_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Meminta Gemini membuat ulang rencana konten untuk SATU hari spesifik.
-    Jika specific_topic diisi, Gemini akan menggunakan topik tersebut. Jika kosong, Gemini yang memilih.
+
+    Parameter tambahan:
+    - arc_name: opsional, pilih struktur cerita spesifik dari ARC_TEMPLATES
+      (mis. "dulu_vs_sekarang") kalau mau kontrol manual saat regenerate.
+      Kalau None, arc dipilih acak (tanpa perlu aturan "beda dari hari
+      sebelumnya" karena ini cuma 1 hari berdiri sendiri).
+    - enable_persona_rotation: sama seperti di generate_weekly_plan, tapi untuk
+      1 hari ini saja efeknya cuma menentukan apakah dipakai varian default
+      ("bapak") atau dipilih acak dari semua varian.
     """
     topik_instruksi = (
         f"Gunakan topik spesifik ini: '{specific_topic}'."
@@ -147,7 +555,28 @@ def regenerate_single_day(
     Pastikan field "tanggal" di JSON diisi persis dengan {target_date.isoformat()}.
     """
 
-    system_instruction = _build_system_instruction(brand_name, persona_prompt, 1)
+    if arc_name:
+        matched = [a for a in ARC_TEMPLATES if a["name"] == arc_name]
+        if not matched:
+            available = [a["name"] for a in ARC_TEMPLATES]
+            raise ValueError(
+                f"❌ Arc '{arc_name}' tidak ditemukan. Pilihan yang tersedia: {available}"
+            )
+        arc_assignments = [matched[0]]
+    else:
+        arc_assignments = _assign_arcs_for_days(1)
+
+    persona_assignments = _assign_personas_for_days(1, enable_persona_rotation)
+
+    system_instruction = _build_system_instruction(
+        brand_name,
+        persona_prompt,
+        1,
+        arc_assignments,
+        persona_assignments,
+        previous_topics,
+        previous_visual_objects,
+    )
 
     # Memanggil Gemini
     response = model.generate_content(
@@ -160,8 +589,12 @@ def regenerate_single_day(
 
     # Karena kita minta 1 hari, pastikan hasilnya adalah list yang berisi 1 dictionary
     if isinstance(parsed_data, list) and len(parsed_data) > 0:
-        return parsed_data[0]
+        result = parsed_data[0]
     elif isinstance(parsed_data, dict):
-        return parsed_data
+        result = parsed_data
     else:
         raise ValueError("❌ Format JSON dari Gemini untuk single day tidak valid.")
+
+    _warn_if_missing_tip(result)
+    _warn_if_invalid_slide_count(result)
+    return result

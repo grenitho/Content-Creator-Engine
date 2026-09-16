@@ -20,12 +20,14 @@ def _normalize_plan_keys(plan: dict) -> dict:
     """
     Menerjemahkan key JSON dari Gemini agar sesuai dengan nama kolom di database Supabase.
     Gemini mengembalikan 'tanggal', tapi database kita menggunakan 'tanggal_rencana'.
+    Juga memastikan slide_texts dipetakan dengan benar.
     """
     return {
         "tanggal_rencana": plan.get("tanggal"),
         "topik": plan.get("topik"),
         "caption": plan.get("caption"),
         "image_prompts": plan.get("image_prompts"),
+        "slide_texts": plan.get("slide_texts", []),  # <-- TAMBAHKAN INI
     }
 
 
@@ -53,20 +55,29 @@ def main():
         print(f"\n--- Memproses Brand: {brand_name} ---")
 
         try:
-            # A. Minta Gemini membuat rencana 7 hari
+            # A. Ambil histori konten sebelumnya, supaya Gemini tidak mengulang topik/objek visual
+            print("📚 Mengambil histori konten sebelumnya...")
+            history = db.get_recent_content_history(brand_id, limit=20)
+
+            # B. Minta Gemini membuat rencana 7 hari
             print("🧠 Memanggil Gemini untuk generate ide...")
             raw_plans = llm.generate_weekly_plan(
-                brand_name, persona, start_date, num_days=7
+                brand_name,
+                persona,
+                start_date,
+                num_days=7,
+                previous_topics=history["topics"],
+                previous_visual_objects=history["visual_objects"],
             )
 
-            # B. Normalisasi key JSON dari Gemini agar cocok dengan database
+            # C. Normalisasi key JSON dari Gemini agar cocok dengan database
             normalized_plans = [_normalize_plan_keys(p) for p in raw_plans]
 
-            # C. Simpan ke Database
+            # D. Simpan ke Database
             print("💾 Menyimpan rencana ke Supabase...")
             db.insert_content_plans(brand_id, normalized_plans)
 
-            # D. Kirim Notifikasi ke Telegram
+            # E. Kirim Notifikasi ke Telegram
             summary_text = f"<b>📋 Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
             for (
                 plan

@@ -27,19 +27,28 @@ def main():
         tg_chat = plan["brands"]["tg_chat_id"]
         caption = plan["caption"]
         prompts = plan["image_prompts"]
+        slide_texts = plan.get("slide_texts") or []  # Ambil slide_texts dari database
 
         print(f"\n--- Memposting untuk Brand: {brand_name} (ID: {plan_id}) ---")
 
         downloaded_images = []
 
         try:
-            # A. Generate Gambar dari Pollinations
-            print("🖼️  Memulai generate gambar...")
-            downloaded_images = image_gen.generate_images(prompts, brand_name, plan_id)
+            # Validasi: Pastikan slide_texts ada dan jumlahnya sama dengan prompts
+            if not slide_texts or len(slide_texts) != len(prompts):
+                raise Exception(
+                    f"Jumlah slide_texts ({len(slide_texts)}) tidak sama dengan image_prompts ({len(prompts)}). Data tidak valid."
+                )
+
+            # A. Generate Gambar dengan Text Overlay dari Pollinations
+            print("🖼️  Memulai generate gambar dengan text overlay...")
+            downloaded_images = image_gen.generate_images(
+                prompts, slide_texts, brand_name, plan_id
+            )
 
             if len(downloaded_images) < 2:
                 raise Exception(
-                    "Jumlah gambar yang berhasil diunduh kurang dari 2. Tidak bisa membuat carousel."
+                    "Jumlah gambar yang berhasil dibuat kurang dari 2. Tidak bisa membuat carousel."
                 )
 
             # B. Kirim Carousel ke Telegram
@@ -62,7 +71,7 @@ def main():
             except:
                 pass
         finally:
-            # D. Cleanup file gambar (SELALU dijalankan, baik sukses maupun gagal)
+            # D. Cleanup file gambar
             if downloaded_images:
                 print("🧹 Membersihkan file gambar sementara...")
                 image_gen.cleanup_images(downloaded_images)

@@ -45,6 +45,32 @@ def get_active_brands() -> List[Dict[str, Any]]:
     return response.data
 
 
+def get_recent_content_history(brand_id: str, limit: int = 20) -> Dict[str, List[str]]:
+    """
+    Mengambil topik & image_prompts dari konten-konten terakhir suatu brand
+    (diurutkan dari yang paling baru), untuk dikirim ke Gemini sebagai konteks
+    "jangan ulangi ini" saat membuat rencana baru.
+    """
+    response = (
+        supabase.table("content_plans")
+        .select("topik, image_prompts")
+        .eq("brand_id", brand_id)
+        .order("tanggal_rencana", desc=True)
+        .limit(limit)
+        .execute()
+    )
+
+    rows = response.data or []
+    topics = [r["topik"] for r in rows if r.get("topik")]
+    # image_prompts adalah list per row; ratakan jadi satu list string
+    visual_objects: List[str] = []
+    for r in rows:
+        prompts = r.get("image_prompts") or []
+        visual_objects.extend(prompts)
+
+    return {"topics": topics, "visual_objects": visual_objects}
+
+
 def insert_content_plans(brand_id: str, plans: List[Dict[str, Any]]) -> None:
     """
     Menyimpan daftar rencana konten (biasanya 7 hari) ke database.
