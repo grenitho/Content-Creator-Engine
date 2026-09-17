@@ -365,59 +365,74 @@ siang/sore, nuansa homey, bukan studio putih steril.
 
 WAJIB ditambahkan di UJUNG setiap satu dari 5 "image_prompts" (persis sama kata-katanya,
 supaya kelima gambar dalam satu carousel punya 'look' yang konsisten):
-", warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
+", warm semi-realistic photography, main subject in sharp crisp focus, background only softly out of focus, bright natural daylight, generous empty negative space in the lower third of frame for text overlay, no humans, no hands, no text in image"
 
-ATURAN PENTING: DILARANG KERAS MENAMPILKAN TANGAN ATAU JARI!
-AI image generator sangat buruk dalam menggambar tangan/jari (sering berantakan, 
-jumlah jari salah, posisi tidak natural). 
+CATATAN: frasa "main subject in sharp crisp focus, background only softly out of focus"
+itu WAJIB ada persis seperti itu — JANGAN diganti dengan "shallow depth of field" saja,
+karena istilah itu sering membuat AI generator gambar mengaburkan SELURUH foto (termasuk
+objek utamanya), bukan cuma latar belakangnya. Foto yang buram total itu masalah kualitas,
+bukan gaya yang kita mau.
+
+ATURAN PENTING: DILARANG KERAS MENAMPILKAN TANGAN ATAU JARI, DI SELURUH BAGIAN PROMPT
+(termasuk di contoh/adegan netral)! AI image generator sangat buruk dalam menggambar
+tangan/jari (sering berantakan, jumlah jari salah, posisi tidak natural).
 
 SEBAGAI GANTI:
-- Tampilkan objek APUNG/TERLETAK di permukaan (HP tergeletak di meja, laptop terbuka, 
+- Tampilkan objek APUNG/TERLETAK di permukaan (HP tergeletak di meja, laptop terbuka,
   cangkir kopi di atas meja)
 - JANGAN tampilkan tangan yang memegang HP, mengetik di keyboard, atau menyentuh layar
-- Jika perlu menunjukkan interaksi, gunakan sudut pandang dari atas (top-down view) 
+- Jika perlu menunjukkan interaksi, gunakan sudut pandang dari atas (top-down view)
   yang hanya menampilkan objek di meja, tanpa tangan masuk frame
+- KALAU topiknya soal AKSI (mencolok kabel, mengetuk layar, menekan tombol) tapi tidak
+  boleh pakai tangan: gambarkan HASIL/KEADAAN setelah aksi itu terjadi, bukan gerakannya.
+  Contoh: bukan "tangan mencolok kabel USB ke laptop", tapi "kabel USB yang SUDAH
+  tercolok ke port laptop, close-up pada sambungannya". Bukan "jari mengetuk layar HP",
+  tapi "layar HP yang menampilkan notifikasi/tampilan hasil setelah ditekan".
 
 Contoh prompt yang BENAR:
-✅ "a smartphone lying flat on a wooden desk next to a coffee cup, screen showing a chat app, warm semi-realistic lifestyle photography..."
-✅ "an open laptop on a desk with a notebook and pen beside it, warm semi-realistic lifestyle photography..."
+✅ "a smartphone lying flat on a wooden desk next to a coffee cup, screen showing a chat app, warm semi-realistic photography..."
+✅ "an open laptop on a desk with a USB cable already plugged into its side port, notebook and pen beside it, warm semi-realistic photography..."
 
 Contoh prompt yang SALAH (DILARANG):
 ❌ "a hand holding a smartphone showing..." (ADA TANGAN)
 ❌ "fingers typing on a laptop keyboard..." (ADA JARI)
 ❌ "a person's hand touching the screen..." (ADA TANGAN)
+❌ "shallow depth of field" tanpa embel-embel "main subject in sharp crisp focus" (berisiko foto buram total)
 
 ATURAN KETERKAITAN TEKS-GAMBAR (INI PALING PENTING):
 Setiap image_prompts[i] HARUS menggambarkan ADEGAN KONKRET yang benar-benar terjadi di
-slide_texts[i] yang bersangkutan — BUKAN objek generik dari kategori topiknya.
-Sebelum menulis image_prompt, tanyakan pada diri sendiri: "apa yang SECARA HARFIAH
-sedang terjadi/disebutkan di kalimat slide_text ini?" lalu gambarkan adegan itu.
+slide_texts[i] yang bersangkutan — BUKAN objek generik dari kategori topiknya, dan BUKAN
+selalu "laptop di meja" secara default. Sebelum menulis image_prompt, tanyakan pada diri
+sendiri: "apa yang SECARA HARFIAH sedang terjadi/disebutkan di kalimat slide_text ini,
+dan objek/keadaan APA yang paling spesifik menggambarkannya (bukan objek paling umum)?"
 Contoh SALAH (terlalu generik, tidak terkait isi kalimat):
 - slide_text: "Ternyata namanya cookie, bukan kue beneran"
 - image_prompt SALAH: "a smartphone with icons" (tidak menunjukkan 'cookie' sama sekali)
-- image_prompt BENAR: "a hand holding a smartphone showing a shopping app, next to a small cookie-shaped icon illustration floating above the screen"
-
-DILARANG menampilkan tangan, jari, atau bagian tubuh manusia apapun. 
-HANYA tampilkan objek (HP, laptop, cangkir, buku, tanaman) yang tergeletak/terpasang 
-di permukaan (meja, rak, jendela). Ini untuk menghindari jari berantakan yang sering 
-dihasilkan AI image generator.
+- image_prompt BENAR: "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen"
 
 JIKA topik/kalimat terlalu abstrak untuk digambarkan secara harfiah (mis. "algoritma",
-"enkripsi"), JANGAN paksakan ikon generik. Gunakan salah satu dari ADEGAN NETRAL berikut
-sebagai default aman (tetap ganti detail kecil biar tidak identik persis tiap kali):
+"enkripsi"), JANGAN paksakan ikon generik, dan JANGAN selalu jatuh ke "laptop di meja
+kayu" (itu sudah terlalu sering dipakai, jadi terasa monoton). Variasikan dari daftar
+ADEGAN NETRAL berikut (pilih yang PALING BEDA dari objek yang sudah dipakai di
+image_prompts hari ini maupun di histori objek visual di atas):
 - meja kerja kayu dengan laptop terbuka, secangkir kopi, kacamata baca, dan notebook
-- tangan menulis di notebook di sebelah laptop, cahaya sore dari jendela
+- notebook terbuka dengan tulisan tangan di sebelah laptop, cahaya sore dari jendela
 - meja kerja rumahan dengan HP disandarkan, jam dinding kayu, tanaman kecil di pot
 - sudut ruang kerja sederhana dengan kalender dinding dan cangkir kopi mengepul
+- router wifi dengan lampu indikator menyala di atas rak
+- dompet dan beberapa kartu tersusun rapi di atas meja
+- kabel data tergulung rapi di sebelah powerbank dan earphone
+- kalkulator dan tumpukan struk/nota di atas meja kerja
 
 Contoh prompt yang BENAR (lengkap dengan style anchor di akhir):
-✅ "a hand holding a smartphone showing a shopping app, next to a small cookie-shaped icon illustration floating above the screen, warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
-✅ "a wooden desk with an open laptop, a steaming cup of coffee, and reading glasses resting on a notebook, warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
+✅ "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen, warm semi-realistic photography, main subject in sharp crisp focus, background only softly out of focus, bright natural daylight, generous empty negative space in the lower third of frame for text overlay, no humans, no hands, no text in image"
+✅ "a wifi router with glowing indicator lights on a wooden shelf, warm semi-realistic photography, main subject in sharp crisp focus, background only softly out of focus, bright natural daylight, generous empty negative space in the lower third of frame for text overlay, no humans, no hands, no text in image"
 
 Contoh prompt yang SALAH (DILARANG):
 ❌ "a generic icon of a lightbulb" (tidak terkait isi slide_text yang spesifik)
 ❌ "a close-up portrait of a person's face smiling" (wajah close-up, berisiko uncanny/tidak konsisten)
 ❌ mengganti style anchor di akhir prompt dengan kata-kata lain (akan merusak konsistensi antar slide)
+❌ memakai "laptop di meja kayu" di lebih dari 2 dari 5 image_prompts pada hari yang sama (terlalu monoton, variasikan)
 
 Teks di 'slide_texts' akan ditempelkan di atas gambar oleh sistem, jadi gambar HANYA berisi ilustrasi adegan/objek, tanpa teks apapun di dalam gambar itu sendiri.
 """
