@@ -238,34 +238,35 @@ def _overlay_text_on_image(
 
     img = _draw_bottom_gradient_band(img, band_height)
 
-    # === BLOK PENOMORAN SLIDE (DIPERBAIKI POSISINYA) ===
+    # === BLOK PENOMORAN SLIDE - POJOK KANAN ATAS GAMBAR ===
     draw_temp = ImageDraw.Draw(img)
     slide_number_text = f"{slide_number}/{total_slides}"
-    number_font_size = int(height * 0.035)  # Ukuran font nomor
+
+    # Font nomor: 3% dari tinggi gambar
+    number_font_size = int(height * 0.03)
     number_font = ImageFont.truetype(FONT_BOLD_PATH, number_font_size)
 
-    # Hitung lebar teks nomor
+    # Hitung dimensi teks nomor
     number_bbox = draw_temp.textbbox((0, 0), slide_number_text, font=number_font)
     number_width = number_bbox[2] - number_bbox[0]
+    number_height = number_bbox[3] - number_bbox[1]
 
-    # Posisi: Pojok kanan atas band gradient
-    padding_right = int(width * 0.04)  # Jarak 4% dari tepi kanan
-    padding_top_in_band = int(
-        band_height * 0.10
-    )  # Jarak 10% dari ATAS band (bukan dari atas gambar)
+    # Posisi: Pojok Kanan Atas GAMBAR (bukan band)
+    # Padding kanan: 4% dari lebar gambar
+    # Padding atas: 3% dari tinggi gambar
+    padding_right = int(width * 0.04)
+    padding_top = int(height * 0.03)
 
     number_x = width - padding_right - number_width
-    number_y = (
-        height - band_height
-    ) + padding_top_in_band  # KUNCI: (height - band_height) adalah titik awal band
+    number_y = padding_top  # <-- KUNCI: Langsung dari atas gambar, bukan dari band
 
-    # Gambar nomor
+    # Gambar nomor dengan stroke hitam tebal agar kontras maksimal di foto apapun
     draw_temp.text(
         (number_x, number_y),
         slide_number_text,
         font=number_font,
         fill=(255, 255, 255),
-        stroke_width=2,
+        stroke_width=3,  # Stroke lebih tebal untuk visibilitas di area foto
         stroke_fill=(0, 0, 0),
     )
     # === AKHIR BLOK PENOMORAN ===

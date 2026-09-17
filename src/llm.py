@@ -367,9 +367,25 @@ WAJIB ditambahkan di UJUNG setiap satu dari 5 "image_prompts" (persis sama kata-
 supaya kelima gambar dalam satu carousel punya 'look' yang konsisten):
 ", warm semi-realistic lifestyle photography, soft natural daylight, cozy home atmosphere, shallow depth of field, generous empty negative space in the lower third of frame, no visible face, no text"
 
-Catatan soal "no visible face": kalau menampilkan tangan/bagian tubuh (tangan
-memegang HP, punggung menghadap laptop), TIDAK perlu spesifik tangan pria/wanita --
-biarkan netral, karena narator hari ini bisa bapak atau ibu (lihat INSTRUKSI PER HARI).
+ATURAN PENTING: DILARANG KERAS MENAMPILKAN TANGAN ATAU JARI!
+AI image generator sangat buruk dalam menggambar tangan/jari (sering berantakan, 
+jumlah jari salah, posisi tidak natural). 
+
+SEBAGAI GANTI:
+- Tampilkan objek APUNG/TERLETAK di permukaan (HP tergeletak di meja, laptop terbuka, 
+  cangkir kopi di atas meja)
+- JANGAN tampilkan tangan yang memegang HP, mengetik di keyboard, atau menyentuh layar
+- Jika perlu menunjukkan interaksi, gunakan sudut pandang dari atas (top-down view) 
+  yang hanya menampilkan objek di meja, tanpa tangan masuk frame
+
+Contoh prompt yang BENAR:
+✅ "a smartphone lying flat on a wooden desk next to a coffee cup, screen showing a chat app, warm semi-realistic lifestyle photography..."
+✅ "an open laptop on a desk with a notebook and pen beside it, warm semi-realistic lifestyle photography..."
+
+Contoh prompt yang SALAH (DILARANG):
+❌ "a hand holding a smartphone showing..." (ADA TANGAN)
+❌ "fingers typing on a laptop keyboard..." (ADA JARI)
+❌ "a person's hand touching the screen..." (ADA TANGAN)
 
 ATURAN KETERKAITAN TEKS-GAMBAR (INI PALING PENTING):
 Setiap image_prompts[i] HARUS menggambarkan ADEGAN KONKRET yang benar-benar terjadi di
@@ -381,10 +397,10 @@ Contoh SALAH (terlalu generik, tidak terkait isi kalimat):
 - image_prompt SALAH: "a smartphone with icons" (tidak menunjukkan 'cookie' sama sekali)
 - image_prompt BENAR: "a hand holding a smartphone showing a shopping app, next to a small cookie-shaped icon illustration floating above the screen"
 
-BOLEH menampilkan tangan/bagian tubuh dari samping/belakang (mis. tangan memegang HP,
-punggung seseorang menghadap laptop) untuk membantu bercerita — TAPI JANGAN tampilkan
-wajah manusia yang jelas/close-up (karena AI generator gambar sering menghasilkan wajah
-yang aneh/tidak konsisten antar generate, apalagi di tier gratis).
+DILARANG menampilkan tangan, jari, atau bagian tubuh manusia apapun. 
+HANYA tampilkan objek (HP, laptop, cangkir, buku, tanaman) yang tergeletak/terpasang 
+di permukaan (meja, rak, jendela). Ini untuk menghindari jari berantakan yang sering 
+dihasilkan AI image generator.
 
 JIKA topik/kalimat terlalu abstrak untuk digambarkan secara harfiah (mis. "algoritma",
 "enkripsi"), JANGAN paksakan ikon generik. Gunakan salah satu dari ADEGAN NETRAL berikut
