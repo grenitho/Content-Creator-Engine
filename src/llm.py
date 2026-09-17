@@ -51,7 +51,12 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Apa yang tadinya dia kira/salah paham, atau awal ceritanya. Maksimal 15 kata.",
             "Apa yang ternyata terjadi/penjelasan dengan analogi sehari-hari. Maksimal 15 kata.",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
-            "Penutup jujur + ajakan berbagi pengalaman serupa (bukan hard-sell). Maksimal 10 kata.",
+            "Penutup dengan sentuhan humor yang menertawakan diri sendiri atau membuat pembaca merasa 'tidak sendirian'. VARIASIKAN gaya penutup - JANGAN selalu pakai 'nyesel baru tahu'. Contoh gaya yang bisa dipakai (pilih salah satu yang paling pas):"
+            "- Self-deprecating: 'Jangan follow saya ya, nanti ketularan gapteknya' / 'Kayaknya cuma saya yang baru ngeh sekarang'"
+            "- Solidaritas: 'Yang juga baru tahu, kita satu frekuensi!' / 'Bapak-bapak lain pasti juga baru sadar kayak saya'"
+            "- Lega polos: 'Akhirnya tidur saya nyenyak, nggak penasaran lagi' / 'Hati jadi tenang, nggak merasa ketinggalan lagi'"
+            "- Undangan sharing: 'Ada yang punya cerita serupa? Cerita dong di kolom komentar' / 'Kalian pernah ngalamin juga nggak sih?'"
+            "Maksimal 10 kata. WAJIB terdengar natural, bukan seperti template.",
         ],
     },
     {
@@ -61,7 +66,12 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Ceritakan kejadiannya lebih detail, apa akibat dari 'gak tau' itu. Maksimal 15 kata.",
             "Ternyata ada fitur/cara yang bisa mencegah itu, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
-            "Penutup jujur (nyesel baru tau sekarang) + ajak sharing pengalaman serupa. Maksimal 10 kata.",
+            "Penutup dengan sentuhan humor yang menertawakan diri sendiri atau membuat pembaca merasa 'tidak sendirian'. VARIASIKAN gaya penutup - JANGAN selalu pakai 'nyesel baru tahu'. Contoh gaya yang bisa dipakai (pilih salah satu yang paling pas):"
+            "- Self-deprecating: 'Jangan follow saya ya, nanti ketularan gapteknya' / 'Kayaknya cuma saya yang baru ngeh sekarang'"
+            "- Solidaritas: 'Yang juga baru tahu, kita satu frekuensi!' / 'Bapak-bapak lain pasti juga baru sadar kayak saya'"
+            "- Lega polos: 'Akhirnya tidur saya nyenyak, nggak penasaran lagi' / 'Hati jadi tenang, nggak merasa ketinggalan lagi'"
+            "- Undangan sharing: 'Ada yang punya cerita serupa? Cerita dong di kolom komentar' / 'Kalian pernah ngalamin juga nggak sih?'"
+            "Maksimal 10 kata. WAJIB terdengar natural, bukan seperti template.",
         ],
     },
     {
@@ -71,7 +81,12 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Reaksi awal pas denger/nemu fakta itu (kaget, gak percaya, dst). Maksimal 15 kata.",
             "Penjelasan kenapa itu bisa terjadi, pakai analogi sehari-hari. Maksimal 15 kata.",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
-            "Penutup jujur + ajak sharing pengalaman serupa (bukan hard-sell). Maksimal 10 kata.",
+            "Penutup dengan sentuhan humor yang menertawakan diri sendiri atau membuat pembaca merasa 'tidak sendirian'. VARIASIKAN gaya penutup - JANGAN selalu pakai 'nyesel baru tahu'. Contoh gaya yang bisa dipakai (pilih salah satu yang paling pas):"
+            "- Self-deprecating: 'Jangan follow saya ya, nanti ketularan gapteknya' / 'Kayaknya cuma saya yang baru ngeh sekarang'"
+            "- Solidaritas: 'Yang juga baru tahu, kita satu frekuensi!' / 'Bapak-bapak lain pasti juga baru sadar kayak saya'"
+            "- Lega polos: 'Akhirnya tidur saya nyenyak, nggak penasaran lagi' / 'Hati jadi tenang, nggak merasa ketinggalan lagi'"
+            "- Undangan sharing: 'Ada yang punya cerita serupa? Cerita dong di kolom komentar' / 'Kalian pernah ngalamin juga nggak sih?'"
+            "Maksimal 10 kata. WAJIB terdengar natural, bukan seperti template.",
         ],
     },
     {
@@ -81,7 +96,12 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Ceritakan ribetnya cara lama itu, atau masalah yang sering muncul karenanya. Maksimal 15 kata.",
             "Ternyata ada cara yang lebih simpel, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
-            "Penutup jujur (nyesel baru pindah sekarang) + ajak sharing pengalaman serupa. Maksimal 10 kata.",
+            "Penutup dengan sentuhan humor yang menertawakan diri sendiri atau membuat pembaca merasa 'tidak sendirian'. VARIASIKAN gaya penutup - JANGAN selalu pakai 'nyesel baru tahu'. Contoh gaya yang bisa dipakai (pilih salah satu yang paling pas):"
+            "- Self-deprecating: 'Jangan follow saya ya, nanti ketularan gapteknya' / 'Kayaknya cuma saya yang baru ngeh sekarang'"
+            "- Solidaritas: 'Yang juga baru tahu, kita satu frekuensi!' / 'Bapak-bapak lain pasti juga baru sadar kayak saya'"
+            "- Lega polos: 'Akhirnya tidur saya nyenyak, nggak penasaran lagi' / 'Hati jadi tenang, nggak merasa ketinggalan lagi'"
+            "- Undangan sharing: 'Ada yang punya cerita serupa? Cerita dong di kolom komentar' / 'Kalian pernah ngalamin juga nggak sih?'"
+            "Maksimal 10 kata. WAJIB terdengar natural, bukan seperti template.",
         ],
     },
 ]
