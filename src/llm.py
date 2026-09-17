@@ -30,6 +30,21 @@ model = genai.GenerativeModel(
 
 
 # ==========================================
+# TAGLINE KHAS BRAND (SIGNATURE SIGN-OFF, ROTASI)
+# ==========================================
+# Muncul identik di ujung SETIAP caption (sebelum hashtag), supaya jadi ciri khas
+# yang langsung dikenali walau tanpa lihat nama akun. Nada: merendah, seolah gak
+# niat "menginfokan" apa-apa, murni cerita pribadi. Rotasinya DIPAKSAKAN oleh kode
+# Python (lihat _apply_rotating_tagline), bukan diserahkan ke Gemini untuk memilih
+# sendiri -- supaya benar-benar gantian dan konsisten, bukan random tanpa pola atau
+# malah selalu pilih yang sama. Tinggal tambah/ubah item di list ini kalau mau
+# nambah varian lain, tidak perlu ubah bagian lain dari kode.
+BRAND_TAGLINES: List[str] = [
+    "Jangan follow, nanti ikutan gaptek.",
+    "Bukan admin pinter, cuma bapak yang baru ngerti.",
+]
+
+# ==========================================
 # ARC CERITA (STRUKTUR 5-SLIDE)
 # ==========================================
 # Sebelumnya struktur 5 slide SELALU sama tiap hari (penasaran -> salah paham ->
@@ -50,7 +65,7 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Hook rasa penasaran/kebingungan awal. Maksimal 8 kata.",
             "Apa yang tadinya dia kira/salah paham, atau awal ceritanya. Maksimal 15 kata.",
             "Apa yang ternyata terjadi/penjelasan dengan analogi sehari-hari. Maksimal 15 kata.",
-            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
     },
@@ -60,7 +75,7 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Hook: momen kejadian/kesalahan konyol yang baru terjadi. Maksimal 8 kata.",
             "Ceritakan kejadiannya lebih detail, apa akibat dari 'gak tau' itu. Maksimal 15 kata.",
             "Ternyata ada fitur/cara yang bisa mencegah itu, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
-            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
     },
@@ -70,7 +85,7 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Hook: satu fakta/statement mengejutkan yang bikin penasaran lanjut baca. Maksimal 8 kata.",
             "Reaksi awal pas denger/nemu fakta itu (kaget, gak percaya, dst). Maksimal 15 kata.",
             "Penjelasan kenapa itu bisa terjadi, pakai analogi sehari-hari. Maksimal 15 kata.",
-            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
     },
@@ -80,7 +95,7 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
             "Hook: cara lama yang ribet yang selama ini dia lakukan. Maksimal 8 kata.",
             "Ceritakan ribetnya cara lama itu, atau masalah yang sering muncul karenanya. Maksimal 15 kata.",
             "Ternyata ada cara yang lebih simpel, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
-            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). Maksimal 15 kata.",
+            "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
     },
@@ -326,12 +341,12 @@ Contoh 3 (topik lintas-gender, dari kehidupan rumah tangga -- lihat juga
 
 === ATURAN SANGAT KETAT UNTUK TEKS & CAPTION ===
 1. Output HANYA dalam format JSON array yang valid. Jangan ada teks pembuka, penutup, atau markdown block.
-2. JUMLAH SLIDE FLEKSIBEL (5 hingga 7 slide). DEFAULT: 5 slide. PENECUALIAN: Gunakan 6 atau 7 slide HANYA JIKA tips konkret (mulai dari slide ke-4) benar-benar membutuhkan pemecahan menjadi beberapa langkah bertahap agar actionable. Jangan memaksakan 7 slide jika tips-nya hanya 1 kalimat.
+2. JUMLAH SLIDE FLEKSIBEL (5 hingga 7 slide). DEFAULT: 5 slide. PENGECUALIAN: Gunakan 6 atau 7 slide HANYA JIKA tips konkret (mulai dari slide ke-4) benar-benar membutuhkan pemecahan menjadi beberapa langkah bertahap agar actionable. JANGAN memaksakan 5 slide kalau itu artinya tips jadi kepotong/gak jelas -- lebih baik pakai 6-7 slide dengan tips yang benar-benar bisa diikuti. Contoh kapan WAJIB nambah slide: tips yang perlu >2 langkah navigasi berbeda (mis. "buka galeri" -> "masuk ke menu tertentu" -> "pilih opsi tertentu" -> "konfirmasi" itu 4 langkah terpisah, JANGAN dipaksa jadi 1 kalimat 20 kata yang keburu generik seperti "kosongkan foldernya" -- pecah jadi 2 slide tips berurutan supaya tiap langkah tetap konkret dan menyebut nama menu/tombol yang jelas).
 3. Setiap item dalam array harus memiliki struktur persis seperti ini (JUMLAH elemen di slide_texts dan image_prompts HARUS SAMA, antara 5 hingga 7):
    {{
      "tanggal": "YYYY-MM-DD",
      "topik": "Judul singkat dari sudut pandang 'baru nemu/baru ngerti' (maksimal 10 kata)",
-     "caption": "Caption lengkap gaya jurnal pribadi si narator, jujur dan personal, emoji secukupnya (jangan berlebihan). Boleh menyinggung ulang tips dari slide_texts[3] secara singkat kalau pas, tapi tidak wajib -- yang WAJIB tips-nya ada di slide_texts[3]. Akhiri dengan 3-5 hashtag.",
+     "caption": "Caption lengkap gaya jurnal pribadi si narator, jujur dan personal, emoji secukupnya (jangan berlebihan). WAJIB jabarkan ULANG tips dari slide_texts secara LEBIH DETAIL di sini (caption tidak punya batas kata seketat slide) -- kalau tipsnya lebih dari 1 langkah, tulis berurutan (mis. '1) buka galeri, 2) masuk ke menu X, 3) pilih Y, 4) Z'), sebutkan nama menu/tombol persis, JANGAN cuma mengulang kalimat singkat yang sama dengan slide_texts[3]. Setelah cerita & tips detail, tulis SALAH SATU dari tagline berikut persis (sistem akan otomatis merapikan rotasinya, jadi tulis salah satu saja, jangan diparafrase): {BRAND_TAGLINES} -- baru setelah itu tulis 3-5 hashtag.",
      "slide_texts": [
        "Slide 1, sesuai role hari ini pada INSTRUKSI PER HARI di atas.",
        "Slide 2, sesuai role hari ini.",
@@ -463,6 +478,40 @@ def _strip_emoji_from_slide_texts(item: Dict[str, Any]) -> Dict[str, Any]:
             _EMOJI_PATTERN.sub("", t).strip() if isinstance(t, str) else t
             for t in item["slide_texts"]
         ]
+    return item
+
+
+def _apply_rotating_tagline(
+    item: Dict[str, Any], rotation_index: int
+) -> Dict[str, Any]:
+    """
+    Memaksa tagline yang benar (sesuai rotasi) di ujung caption, SEBELUM hashtag.
+    Ini dilakukan di kode (bukan cuma diandalkan dari prompt) supaya rotasinya pasti
+    benar dan konsisten -- kalau Gemini menulis tagline yang salah/beda kata, atau
+    lupa nulis tagline sama sekali, fungsi ini yang membetulkan/menyisipkannya.
+    'rotation_index' menentukan tagline mana yang dipakai (index % jumlah tagline).
+    """
+    if "caption" not in item or not isinstance(item["caption"], str):
+        return item
+
+    caption = item["caption"]
+    # Buang dulu tagline manapun yang mungkin sudah ditulis Gemini, biar tidak dobel
+    # atau salah rotasi.
+    for tagline in BRAND_TAGLINES:
+        caption = caption.replace(tagline, "")
+    caption = re.sub(r"\n{3,}", "\n\n", caption).strip()
+
+    chosen_tagline = BRAND_TAGLINES[rotation_index % len(BRAND_TAGLINES)]
+
+    # Sisipkan tagline SEBELUM hashtag pertama (kalau ada), supaya urutannya:
+    # cerita -> tagline -> hashtag. Kalau tidak ada hashtag, taruh di akhir saja.
+    hashtag_pos = caption.find("#")
+    if hashtag_pos != -1:
+        before, after = caption[:hashtag_pos].rstrip(), caption[hashtag_pos:].strip()
+        item["caption"] = f"{before}\n\n{chosen_tagline}\n\n{after}"
+    else:
+        item["caption"] = f"{caption}\n\n{chosen_tagline}"
+
     return item
 
 
@@ -627,9 +676,10 @@ def generate_weekly_plan(
     if not isinstance(parsed_data, list):
         raise ValueError("❌ Format JSON dari Gemini bukan berupa Array/List.")
 
-    for item in parsed_data:
+    for i, item in enumerate(parsed_data):
         _warn_if_missing_tip(item)
         _strip_emoji_from_slide_texts(item)
+        _apply_rotating_tagline(item, i)
 
     return parsed_data
 
@@ -716,4 +766,5 @@ def regenerate_single_day(
     _warn_if_missing_tip(result)
     _warn_if_invalid_slide_count(result)
     _strip_emoji_from_slide_texts(result)
+    _apply_rotating_tagline(result, target_date.toordinal())
     return result
