@@ -2,6 +2,7 @@
 import os
 import json
 import random
+import re
 from datetime import date, timedelta
 from typing import List, Dict, Any, Optional
 import google.generativeai as genai
@@ -84,6 +85,12 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
         ],
     },
 ]
+
+# CATATAN TAMBAHAN SOAL KRONOLOGI: "slide_roles" di atas SENGAJA ditulis berurutan
+# sesuai URUTAN WAKTU kejadian nyata (dari yang terjadi paling awal ke paling akhir).
+# Ini instruksinya harus ditegaskan ULANG ke Gemini di system prompt (lihat
+# _build_system_instruction) karena LLM cenderung "membocorkan" resolusi di slide
+# awal kalau tidak diingatkan eksplisit soal urutan waktu.
 
 # ==========================================
 # VARIAN PERSONA (NARATOR)
@@ -257,6 +264,36 @@ DILARANG KERAS (klise AI-generated content Indonesia, bikin terasa palsu/generik
 ❌ Kalimat instruksi ke pembaca ("Coba lakukan ini...", "Anda harus...", "Tekan tombol itu...")
 ✅ WAJIB pakai sudut pandang pertama ("Saya coba...", "Terus saya pencet...", "Akhirnya saya...")
 
+ATURAN KRONOLOGI (PALING SERING DILANGGAR, WAJIB DIPERHATIKAN):
+slide_roles pada "INSTRUKSI PER HARI" di bawah SUDAH diurutkan sesuai URUTAN WAKTU
+kejadian asli, dari yang paling awal terjadi (slide_texts[0]) sampai paling akhir
+(slide_texts terakhir). SEBELUM menulis slide_texts, susun dulu di kepala Anda
+urutan kejadian nyata cerita ini dari awal ke akhir, BARU petakan satu-persatu ke
+slide_roles sesuai urutannya. DILARANG KERAS:
+❌ Menaruh hasil akhir/kesimpulan/resolusi cerita di slide_texts[0] atau [1]
+   (harusnya baru muncul di slide sesuai role "penjelasan"/"reveal"/"tips").
+❌ Menaruh kejadian pemicu/awal cerita (mis. "tetangga cerita duluan", "pesan itu
+   viral duluan") di slide TENGAH/AKHIR — itu harus di slide_texts[0] atau [1]
+   karena itu yang terjadi PALING AWAL secara waktu.
+Test sederhana: baca ulang slide_texts[0] sampai terakhir berurutan seperti membaca
+cerita dari awal — kalau ada bagian yang terasa "kok ini duluan ceritanya, bukan di
+belakang", berarti urutannya salah dan HARUS ditukar sebelum dijadikan output final.
+
+ATURAN ANALOGI (JANGAN DIPAKSAKAN):
+Analogi/perumpamaan HANYA boleh dipakai kalau benar-benar membuat penjelasan LEBIH
+gampang dipahami dibanding penjelasan langsung. Kalau analoginya sendiri butuh
+dijelaskan lagi supaya nyambung (pembaca malah bingung dengan analoginya), itu
+artinya analoginya GAGAL — ganti dengan kalimat penjelasan langsung tanpa analogi.
+Analogi yang baik: sesuatu yang sudah sangat familiar dan langsung "klik" tanpa
+mikir dua kali (contoh: "cookie, bukan kue beneran" — langsung jelas). Analogi yang
+buruk: perumpamaan berbelit yang butuh dibayangkan dulu prosesnya (mis. "kayak
+adonan kue diputar-putar bolak-balik" untuk menjelaskan pesan yang di-forward
+berulang — ini malah bikin bingung, JANGAN dipakai jenis analogi seperti ini).
+
+ATURAN EMOJI: JANGAN taruh emoji di dalam "slide_texts" (teks ini akan ditempel
+sebagai gambar oleh sistem, dan font yang dipakai TIDAK bisa menampilkan emoji —
+hasilnya jadi kotak putih rusak). Emoji HANYA boleh dipakai di field "caption".
+
 CONTOH NADA YANG BENAR (jadikan acuan gaya, bukan untuk ditiru topiknya):
 Contoh 1:
 - topik: "Kenapa HP Bisa Tahu Saya Habis Belanja Sepatu"
@@ -366,6 +403,34 @@ Contoh prompt yang SALAH (DILARANG):
 
 Teks di 'slide_texts' akan ditempelkan di atas gambar oleh sistem, jadi gambar HANYA berisi ilustrasi adegan/objek, tanpa teks apapun di dalam gambar itu sendiri.
 """
+
+
+_EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001f300-\U0001faff"  # simbol & pictograf (termasuk emoticon, transport, dst)
+    "\U00002600-\U000027bf"  # simbol misc & dingbats (mis. ☕ ✨ ❤ dst)
+    "\U0001f1e6-\U0001f1ff"  # bendera
+    "\U00002190-\U000021ff"  # panah (kadang ikut dianggap 'emoji' oleh model)
+    "\U0000fe0f"  # variation selector yang sering nempel di emoji
+    "]+",
+    flags=re.UNICODE,
+)
+
+
+def _strip_emoji_from_slide_texts(item: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Jaring pengaman: buang emoji dari 'slide_texts' (JANGAN dari 'caption', emoji
+    di caption tetap boleh). Ini perlu ada di level KODE, bukan cuma diandalkan
+    dari instruksi prompt, karena font yang dipakai untuk overlay gambar tidak
+    bisa render emoji (hasilnya kotak putih rusak) -- kalau model sesekali masih
+    lolos menaruh emoji walau sudah dilarang di prompt, ini tetap membersihkannya.
+    """
+    if "slide_texts" in item and isinstance(item["slide_texts"], list):
+        item["slide_texts"] = [
+            _EMOJI_PATTERN.sub("", t).strip() if isinstance(t, str) else t
+            for t in item["slide_texts"]
+        ]
+    return item
 
 
 def _parse_json_response(text: str) -> Any:
@@ -531,6 +596,7 @@ def generate_weekly_plan(
 
     for item in parsed_data:
         _warn_if_missing_tip(item)
+        _strip_emoji_from_slide_texts(item)
 
     return parsed_data
 
@@ -616,4 +682,5 @@ def regenerate_single_day(
 
     _warn_if_missing_tip(result)
     _warn_if_invalid_slide_count(result)
+    _strip_emoji_from_slide_texts(result)
     return result
