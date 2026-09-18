@@ -119,7 +119,7 @@ ARC_TEMPLATES: List[Dict[str, Any]] = [
 # PENDAPAT KAMI (baca juga penjelasan di luar kode): rotasi persona day-to-day
 # dalam SATU akun berisiko membingungkan identitas brand di mata followers.
 # Yang biasanya lebih aman untuk menjangkau audiens lebih luas adalah memperluas
-# TOPIK & analoginya (lihat SHARED_TOPIC_DOMAIN_HINTS), bukan gonta-ganti siapa
+# TOPIK & analoginya (lihat SHARED_TOPIC_DOMAIN_BANK), bukan gonta-ganti siapa
 # yang "cerita". Karena itu default-nya OFF -- opsi ini disediakan untuk
 # eksperimen kalau Anda memang ingin mencobanya.
 PERSONA_VARIANTS: List[Dict[str, str]] = [
@@ -138,17 +138,69 @@ PERSONA_VARIANTS: List[Dict[str, str]] = [
 # Domain topik & analogi tambahan yang sengaja LINTAS gender, supaya konten tidak
 # monoton berkutat di kantor/bengkel saja dan lebih mudah relate ke pembaca yang
 # lebih luas (termasuk yang lebih aktif di sosmed seperti ibu-ibu/perempuan).
-SHARED_TOPIC_DOMAIN_HINTS = """
-Selain topik seputar HP/kantor, eksplorasi juga sudut cerita dari kehidupan rumah
-tangga sehari-hari yang dialami banyak orang LINTAS gender, misalnya:
-- grup WhatsApp keluarga/RT (misinformasi yang diteruskan, fitur mute/pin grup)
-- belanja online (kode promo, checkout, lacak paket, chat dengan penjual)
-- anak sekolah (Zoom/Google Classroom, kuota internet, rapor digital)
-- pembayaran digital (QRIS, transfer, cicilan online, dompet digital)
-- media sosial (story, reels, filter, screen time)
-Topik-topik ini biasanya dialami siapa saja, jadi kalau memilih salah satu dari
-topik ini, analoginya boleh dibuat lebih 'rumah tangga umum' (dapur, arisan,
-kumpul keluarga, warung) daripada cuma bengkel/kantor.
+# Bank domain topik & analogi yang JAUH lebih luas dari sebelumnya, sengaja LINTAS
+# gender/usia, supaya konten tidak monoton berkutat di kantor/bengkel saja dan lebih
+# mudah relate ke pembaca yang lebih luas. PENTING: daftar ini di-SAMPLE & DIACAK
+# urutannya tiap kali generate (lihat _sample_topic_domain_hints) -- bukan ditampilkan
+# utuh dan selalu di urutan yang sama. Ini untuk menghindari bias "topik pertama di
+# daftar selalu jadi topik pertama yang dipilih Gemini", yang sebelumnya membuat
+# "notifikasi grup WA keluarga" selalu muncul duluan setiap generate dari nol
+# (histori kosong = tidak ada pengekang, jadi Gemini jatuh ke contoh paling awal/
+# paling umum yang dia lihat).
+SHARED_TOPIC_DOMAIN_BANK: List[str] = [
+    "grup WhatsApp keluarga/RT (misinformasi yang diteruskan, fitur mute/pin grup)",
+    "belanja online (kode promo, checkout, lacak paket, chat dengan penjual, retur barang)",
+    "anak sekolah (Zoom/Google Classroom, kuota internet, rapor digital, grup wali murid)",
+    "pembayaran digital (QRIS, transfer, cicilan online, dompet digital, autodebet)",
+    "media sosial (story, reels, filter, screen time, algoritma FYP)",
+    "ojek online (estimasi harga, rating, chat driver, promo, GPS meleset)",
+    "layanan pemerintah online (perpanjang SIM/STNK online, cek NIK, antrean rumah sakit online)",
+    "streaming & hiburan (subscription bulanan lupa dibatalkan, rekomendasi tontonan, subtitle)",
+    "keamanan akun (OTP, autentikasi 2 langkah, phishing, password manager)",
+    "email & pekerjaan (rapat online, dokumen bersama/Google Docs, tanda tangan digital)",
+    "smart home sederhana (lampu pintar, colokan wifi, CCTV rumah murah)",
+    "kesehatan digital (booking dokter online, aplikasi BPJS, pengingat minum obat)",
+    "kamera & foto HP (mode malam, cloud backup foto, scan dokumen pakai kamera HP)",
+    "transportasi & jalan (e-toll, parkir digital, aplikasi peta, isi bensin non-tunai)",
+    "hiburan anak/cucu (kontrol orang tua di YouTube Kids, screen time anak, game edukasi)",
+    "keuangan pribadi (cek mutasi rekening online, investasi reksadana app, budgeting app)",
+    "fitur HP yang jarang disadari (mode hemat baterai, split screen, scan QR bawaan kamera)",
+]
+
+# Topik yang SUDAH SANGAT SERING dibahas oleh hampir semua akun tips di Indonesia --
+# bukan berarti terlarang total, tapi HARUS dihindari sebagai pilihan pertama/default
+# kalau tidak ada sudut pandang baru yang benar-benar segar.
+OVERUSED_TOPIC_WARNING = """
+TOPIK YANG SUDAH SANGAT SERING DIBAHAS DI MANA-MANA (hindari sebagai topik utama
+kecuali Anda punya sudut cerita/insight yang benar-benar baru & spesifik, bukan
+cuma "cara mute notifikasi" generik lagi): notifikasi grup WA yang berisik, HP lemot,
+baterai boros/cepat habis, memori HP penuh. Kalaupun mau menyentuh tema ini, cari
+SUDUT PANDANG SPESIFIK yang jarang diangkat (bukan solusi paling dasar/paling umum).
+"""
+
+
+def _sample_topic_domain_hints(k: int = 6) -> str:
+    """
+    Mengambil k domain topik SECARA ACAK dari SHARED_TOPIC_DOMAIN_BANK dan
+    mengacak urutannya, supaya tidak ada bias "item pertama di daftar selalu
+    jadi topik pertama yang dipilih Gemini" -- ini akar masalah kenapa generate
+    dari histori kosong selalu jatuh ke topik yang sama.
+    """
+    k = min(k, len(SHARED_TOPIC_DOMAIN_BANK))
+    sampled = random.sample(SHARED_TOPIC_DOMAIN_BANK, k=k)
+    daftar = "\n".join(f"- {d}" for d in sampled)
+    return f"""
+Selain topik seputar HP/kantor, eksplorasi juga sudut cerita dari kehidupan sehari-hari
+yang dialami banyak orang LINTAS gender, misalnya (urutan di bawah ini TIDAK menunjukkan
+prioritas -- pilih bebas, jangan selalu ambil yang pertama):
+{daftar}
+Topik-topik ini biasanya dialami siapa saja, jadi analoginya boleh dibuat lebih 'rumah
+tangga umum' (dapur, arisan, kumpul keluarga, warung) daripada cuma bengkel/kantor.
+{OVERUSED_TOPIC_WARNING}
+KADAR "WOW/SEMANGAT": topik yang bagus itu bikin pembaca merasa "wah, baru tahu ini!"
+atau "untung ada yang kasih tahu, jadi lega!" -- bukan sekadar tips remedial standar.
+Kalau topiknya kedengaran seperti sudah pernah dibaca di 100 akun tips lain dengan
+framing yang sama persis, cari framing/detail spesifik lain yang bikin lebih segar.
 """
 
 
@@ -369,7 +421,7 @@ Contoh 3 (topik lintas-gender, dari kehidupan rumah tangga -- lihat juga
 {history_block}
 
 === EKSPLORASI TOPIK (SUPAYA TIDAK MONOTON & JANGKAU AUDIENS LEBIH LUAS) ===
-{SHARED_TOPIC_DOMAIN_HINTS}
+{_sample_topic_domain_hints()}
 
 ATURAN UNTUK VISUAL (IMAGE PROMPTS):
 
@@ -640,7 +692,7 @@ def generate_weekly_plan(
       "bapak gaptek" dan "mama gaptek" antar hari (lihat PERSONA_VARIANTS).
       Default False -- REKOMENDASI kami: biarkan default ini, supaya identitas
       brand (siapa yang cerita) tetap konsisten & mudah dikenali followers. Yang
-      diperluas cukup topik & analoginya (lihat SHARED_TOPIC_DOMAIN_HINTS), bukan
+      diperluas cukup topik & analoginya (lihat SHARED_TOPIC_DOMAIN_BANK), bukan
       identitas naratornya. Aktifkan hanya kalau memang ingin eksperimen dua-suara
       dalam satu akun.
     """

@@ -45,26 +45,41 @@ def get_active_brands() -> List[Dict[str, Any]]:
     return response.data
 
 
-def get_recent_content_history(brand_id: str, limit: int = 20) -> Dict[str, List[str]]:
+def get_recent_content_history(
+    brand_id: str, topic_limit: int = 365, visual_object_limit: int = 25
+) -> Dict[str, List[str]]:
     """
     Mengambil topik & image_prompts dari konten-konten terakhir suatu brand
     (diurutkan dari yang paling baru), untuk dikirim ke Gemini sebagai konteks
     "jangan ulangi ini" saat membuat rencana baru.
+
+    'topic_limit' (default 365, ~1 tahun kalau posting harian) SENGAJA jauh lebih
+    besar dari 'visual_object_limit' (default 25, ~beberapa minggu terakhir):
+    - topik itu teks PENDEK (beberapa kata), jadi aman diambil sampai 1 tahun
+      tanpa bikin prompt ke Gemini membengkak.
+    - image_prompts itu teks PANJANG (kalimat deskripsi visual bahasa Inggris x
+      5-7 slide), kalau ikut diambil sampai 1 tahun, prompt ke Gemini bisa jadi
+      sangat panjang dan justru menurunkan kepatuhan terhadap instruksi lain
+      (lihat catatan soal "instruction overload" di llm.py). Jadi utuk objek
+      visual, cukup histori yang beneran masih relevan/baru saja.
     """
+    fetch_limit = max(topic_limit, visual_object_limit)
     response = (
         supabase.table("content_plans")
         .select("topik, image_prompts")
         .eq("brand_id", brand_id)
         .order("tanggal_rencana", desc=True)
-        .limit(limit)
+        .limit(fetch_limit)
         .execute()
     )
 
     rows = response.data or []
-    topics = [r["topik"] for r in rows if r.get("topik")]
-    # image_prompts adalah list per row; ratakan jadi satu list string
+    topics = [r["topik"] for r in rows[:topic_limit] if r.get("topik")]
+
+    # image_prompts adalah list per row; ratakan jadi satu list string, HANYA dari
+    # baris-baris terbaru (visual_object_limit), bukan dari semua 'rows'.
     visual_objects: List[str] = []
-    for r in rows:
+    for r in rows[:visual_object_limit]:
         prompts = r.get("image_prompts") or []
         visual_objects.extend(prompts)
 
