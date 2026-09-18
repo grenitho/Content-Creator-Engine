@@ -9,11 +9,10 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from src import db, llm, tg_bot
 
 
-def get_next_monday() -> date:
-    """Menghitung tanggal Senin minggu depan."""
-    today = date.today()
-    days_ahead = 7 - today.weekday()
-    return today + timedelta(days=days_ahead)
+def get_start_date() -> date:
+    """Menghitung tanggal mulai. Untuk testing hari ini, kita set ke besok (Sabtu)."""
+    # Nanti akan kita ubah lagi ke date.today() untuk produksi
+    return date.today() + timedelta(days=1)
 
 
 def _normalize_plan_keys(plan: dict) -> dict:
@@ -33,7 +32,7 @@ def _normalize_plan_keys(plan: dict) -> dict:
 
 def main():
     print("🚀 [PLANNER] Memulai proses perencanaan mingguan...")
-    start_date = get_next_monday()
+    start_date = get_start_date()
     print(f"📅 Tanggal mulai: {start_date.isoformat()}")
 
     # 1. Ambil semua brand aktif
