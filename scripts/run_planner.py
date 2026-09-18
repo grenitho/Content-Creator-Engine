@@ -6,13 +6,14 @@ from datetime import date, timedelta
 # Menambahkan root folder ke sys.path agar bisa import dari folder 'src'
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from src import db, llm, tg_bot
+from src import db, llm, tg_bot, telegraph
 
 
-def get_start_date() -> date:
-    """Menghitung tanggal mulai. Untuk testing hari ini, kita set ke besok (Sabtu)."""
-    # Nanti akan kita ubah lagi ke date.today() untuk produksi
-    return date.today() + timedelta(days=1)
+def get_next_monday() -> date:
+    """Menghitung tanggal Senin minggu depan."""
+    today = date.today()
+    days_ahead = 7 - today.weekday()
+    return today + timedelta(days=days_ahead)
 
 
 def _normalize_plan_keys(plan: dict) -> dict:
@@ -32,7 +33,7 @@ def _normalize_plan_keys(plan: dict) -> dict:
 
 def main():
     print("🚀 [PLANNER] Memulai proses perencanaan mingguan...")
-    start_date = get_start_date()
+    start_date = get_next_monday()
     print(f"📅 Tanggal mulai: {start_date.isoformat()}")
 
     # 1. Ambil semua brand aktif
@@ -76,18 +77,30 @@ def main():
             print("💾 Menyimpan rencana ke Supabase...")
             db.insert_content_plans(brand_id, normalized_plans)
 
-            # E. Kirim Notifikasi ke Telegram
-            summary_text = f"<b>📋 Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
-            for (
-                plan
-            ) in (
-                raw_plans
-            ):  # Kita pakai raw_plans untuk notifikasi karena masih ada key 'tanggal'
-                summary_text += f"📅 <b>{plan['tanggal']}</b>\n{plan['topik']}\n\n"
-            summary_text += "Silakan review. Jika ada yang mau diganti, gunakan workflow <b>Regenerate Day</b> di GitHub."
+            # E. Buat Artikel Telegraph
+            print("📰 Membuat artikel Telegraph...")
+            article_url = telegraph.create_telegraph_article(
+                brand_name=brand_name,
+                start_date=start_date,
+                plans=raw_plans,
+            )
 
-            print("📤 Mengirim notifikasi ke Telegram...")
-            tg_bot.send_text_message(tg_token, tg_chat, summary_text)
+            # F. Kirim Notifikasi ke Telegram
+            if article_url:
+                print("📤 Mengirim notifikasi Telegraph ke Telegram...")
+                telegraph.send_telegraph_notification(
+                    tg_bot_token=tg_token,
+                    tg_chat_id=tg_chat,
+                    article_url=article_url,
+                    brand_name=brand_name,
+                    num_days=7,
+                )
+            else:
+                # Fallback jika Telegraph gagal
+                summary_text = f"<b> Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
+                for plan in raw_plans:
+                    summary_text += f"📅 <b>{plan['tanggal']}</b>\n{plan['topik']}\n\n"
+                tg_bot.send_text_message(tg_token, tg_chat, summary_text)
             print(f"✅ Brand {brand_name} selesai diproses!")
 
         except Exception as e:
