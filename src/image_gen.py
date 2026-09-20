@@ -1,41 +1,27 @@
 # src/image_gen.py
 import os
 import time
+import base64
 import requests
 import urllib.parse
 from typing import List, Optional
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
-from huggingface_hub import InferenceClient
 
 # ==========================================
-# KONFIGURASI -- HUGGING FACE (PROVIDER UTAMA)
+# KONFIGURASI -- CLOUDFLARE WORKERS AI (PROVIDER UTAMA)
 # ==========================================
-# Dipakai lewat SDK resmi `huggingface_hub` (InferenceClient), BUKAN manual
-# `requests.post` ke endpoint REST. Sebelumnya kita panggil langsung endpoint
-# router (https://router.huggingface.co/hf-inference/models/<model>) dan itu
-# yang gagal; `InferenceClient` yang menangani routing ke provider yang benar
-# di belakang layar, jadi lebih tahan terhadap perubahan endpoint HF.
-#
-# Setup yang sudah terbukti jalan:
-#   from huggingface_hub import InferenceClient
-#   client = InferenceClient(api_key=HF_API_TOKEN)
-#   img = client.text_to_image(prompt, model=HF_MODEL_ID)
-#   img.save(file_path)
-HF_API_TOKEN = os.environ.get("HF_API_TOKEN")
-# Default diganti ke "Qwen/Qwen-Image" karena ini yang sudah dikonfirmasi
-# berhasil. Bisa dioverride lewat env var HF_MODEL_ID tanpa ubah kode.
-HF_MODEL_ID = os.environ.get("HF_MODEL_ID", "Qwen/Qwen-Image")
-HF_REQUEST_TIMEOUT = 60
-# Model gratis di HF sering "cold start" (server nge-sleep kalau lama nganggur).
-# Saat itu terjadi, HF balas status 503 -- ini BUKAN error sungguhan, cuma perlu
-# nunggu sebentar lalu coba lagi. Ini beda dari kegagalan asli, jadi ditangani
-# terpisah (lihat _generate_image_hf).
-HF_COLD_START_MAX_WAIT = 30  # detik, batas aman nunggu cold start sebelum menyerah
-HF_COLD_START_RETRIES = 1
-
-# Client di-inisialisasi sekali lalu dipakai ulang untuk semua slide dalam
-# proses ini (lihat _get_hf_client), bukan dibuat baru tiap panggilan.
-_hf_client: Optional[InferenceClient] = None
+# WAJIB diset lewat environment variable / .env -- JANGAN PERNAH hardcode token
+# asli di kode ini (lihat CLOUDFLARE_API_TOKEN & CLOUDFLARE_ACCOUNT_ID di bawah).
+CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+CLOUDFLARE_API_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN")
+CLOUDFLARE_IMAGE_MODEL = os.environ.get(
+    "CLOUDFLARE_IMAGE_MODEL", "@cf/leonardo/phoenix-1.0"
+)
+CLOUDFLARE_ENDPOINT = (
+    f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}"
+    f"/ai/run/{CLOUDFLARE_IMAGE_MODEL}"
+)
+CLOUDFLARE_REQUEST_TIMEOUT = 60
 
 # ==========================================
 # KONFIGURASI -- POLLINATIONS (PROVIDER FALLBACK)
@@ -83,81 +69,108 @@ def _ensure_temp_dir() -> str:
     return TEMP_DIR
 
 
-def _get_hf_client() -> Optional[InferenceClient]:
+def _generate_image_cloudflare(prompt: str, file_path: str) -> bool:
     """
-    Membuat (atau mengembalikan) instance InferenceClient yang dipakai bersama
-    untuk semua slide. Return None kalau HF_API_TOKEN tidak diset -- caller yang
-    memutuskan untuk skip ke Pollinations.
+    Generate gambar lewat Cloudflare Workers AI (provider UTAMA). Return True
+    kalau berhasil (file sudah ditulis ke file_path), False kalau gagal apapun
+    alasannya -- caller (di _generate_single_image) yang akan fallback ke
+    Pollinations kalau ini False.
+
+    Cloudflare Workers AI bisa membalas gambar dalam 2 bentuk tergantung model:
+    1. Bytes gambar MENTAH langsung di body response (seperti hasil uji coba
+       Anda dengan @cf/leonardo/phoenix-1.0).
+    2. JSON {"result": {"image": "<base64>"}, "success": true} (beberapa model
+       Workers AI lain memakai bentuk ini).
+    Kita tangani DUA-DUANYA supaya kode tetap jalan walau ganti model lewat
+    env var CLOUDFLARE_IMAGE_MODEL di kemudian hari.
     """
-    global _hf_client
-    if not HF_API_TOKEN:
-        return None
-    if _hf_client is None:
-        _hf_client = InferenceClient(api_key=HF_API_TOKEN, timeout=HF_REQUEST_TIMEOUT)
-    return _hf_client
-
-
-def _generate_image_hf(prompt: str, file_path: str) -> bool:
-    """
-    Generate gambar lewat Hugging Face (provider UTAMA), pakai SDK resmi
-    `huggingface_hub.InferenceClient` -- BUKAN requests.post manual ke endpoint
-    REST. Struktur pemanggilannya persis yang sudah terbukti berhasil:
-
-        client = InferenceClient(api_key=HF_API_TOKEN)
-        img = client.text_to_image(prompt, model=HF_MODEL_ID)
-        img.save(file_path)
-
-    Return True kalau berhasil (file sudah ditulis ke file_path), False kalau
-    gagal APAPUN alasannya -- caller (di _generate_single_image) yang akan
-    fallback ke Pollinations kalau ini False.
-
-    Penanganan khusus "cold start": model serverless gratis di HF sering nge-sleep
-    kalau lama nganggur, dan akan balas status 503 -- ini BUKAN kegagalan
-    sungguhan, cuma perlu nunggu sebentar lalu coba lagi. Kita tangani ini terpisah
-    dari kegagalan asli (402 kuota habis, 429 rate limit, dst) yang langsung
-    dianggap gagal tanpa retry supaya cepat fallback ke Pollinations.
-    """
-    client = _get_hf_client()
-    if client is None:
-        print("      ⚠️ HF_API_TOKEN tidak diset, skip Hugging Face untuk gambar ini.")
+    if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
+        print(
+            "      ⚠️ CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN tidak diset, "
+            "skip Cloudflare untuk gambar ini."
+        )
         return False
 
-    for attempt in range(HF_COLD_START_RETRIES + 1):
-        try:
-            image = client.text_to_image(prompt, model=HF_MODEL_ID)
-            image.save(file_path)
-            file_size = os.path.getsize(file_path)
+    headers = {
+        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+        "Content-Type": "application/json",
+    }
+    payload = {"prompt": prompt}
+
+    try:
+        response = requests.post(
+            CLOUDFLARE_ENDPOINT,
+            headers=headers,
+            json=payload,
+            timeout=CLOUDFLARE_REQUEST_TIMEOUT,
+        )
+
+        if response.status_code == 429:
             print(
-                f"      ✅ Berhasil (Hugging Face)! Ukuran: {file_size / 1024:.1f} KB"
+                "      ⚠️ Cloudflare kena rate limit / kuota Neuron harian habis (429)."
             )
-            return True
-
-        except Exception as e:
-            # InferenceClient membungkus error HTTP jadi exception (mis.
-            # HfHubHTTPError) yang biasanya masih punya atribut .response --
-            # kita baca status code dari situ kalau ada, tanpa bergantung pada
-            # nama kelas exception spesifik (bisa beda antar versi library).
-            status_code = getattr(getattr(e, "response", None), "status_code", None)
-
-            if status_code == 503 and attempt < HF_COLD_START_RETRIES:
-                print(
-                    f"      ⏳ Model HF sedang 'cold start' (503), menunggu "
-                    f"{HF_COLD_START_MAX_WAIT} detik lalu coba lagi..."
-                )
-                time.sleep(HF_COLD_START_MAX_WAIT)
-                continue
-
-            if status_code == 402:
-                print("      ⚠️ Kuota/kredit Hugging Face habis (402).")
-                return False
-            if status_code == 429:
-                print("      ⚠️ Hugging Face kena rate limit (429).")
-                return False
-
-            print(f"      ⚠️ HF gagal (status {status_code}): {e}")
+            return False
+        if response.status_code in (401, 403):
+            print(
+                f"      ⚠️ Cloudflare menolak akses (status {response.status_code}) -- "
+                f"cek CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID."
+            )
+            return False
+        if response.status_code != 200:
+            print(
+                f"      ⚠️ Cloudflare gagal (status {response.status_code}): "
+                f"{response.text[:150]}"
+            )
             return False
 
-    return False
+        content_type = response.headers.get("Content-Type", "")
+
+        # Bentuk 1: bytes gambar mentah langsung di body.
+        if "image" in content_type:
+            with open(file_path, "wb") as f:
+                f.write(response.content)
+            file_size = os.path.getsize(file_path)
+            print(f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB")
+            return True
+
+        # Bentuk 2: JSON dengan gambar ter-base64 di dalamnya.
+        if "json" in content_type:
+            data = response.json()
+            if not data.get("success", True):
+                errors = data.get("errors", [])
+                print(f"      ⚠️ Cloudflare mengembalikan error: {errors}")
+                return False
+            image_b64 = (data.get("result") or {}).get("image")
+            if not image_b64:
+                print("      ⚠️ Respons JSON Cloudflare tidak berisi data gambar.")
+                return False
+            image_bytes = base64.b64decode(image_b64)
+            with open(file_path, "wb") as f:
+                f.write(image_bytes)
+            file_size = os.path.getsize(file_path)
+            print(f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB")
+            return True
+
+        # Content-Type tidak dikenali -- coba tulis langsung sebagai fallback terakhir,
+        # sesuai perilaku yang terbukti jalan di uji coba Anda.
+        with open(file_path, "wb") as f:
+            f.write(response.content)
+        if os.path.getsize(file_path) > 0:
+            print(
+                "      ✅ Berhasil (Cloudflare, content-type tidak standar, ditulis mentah)"
+            )
+            return True
+        return False
+
+    except requests.exceptions.Timeout:
+        print("      ⚠️ Timeout menghubungi Cloudflare.")
+        return False
+    except requests.exceptions.RequestException as e:
+        print(f"      ⚠️ Error koneksi ke Cloudflare: {e}")
+        return False
+    except (ValueError, KeyError) as e:
+        print(f"      ⚠️ Respons Cloudflare tidak bisa diproses: {e}")
+        return False
 
 
 def _build_pollinations_url(prompt: str, seed: int) -> str:
@@ -233,30 +246,30 @@ def _generate_single_image(
     prompt: str, file_path: str, seed: int, primary_state: dict
 ) -> Optional[str]:
     """
-    Generate SATU gambar dengan strategi: coba Hugging Face dulu (provider utama),
-    fallback ke Pollinations kalau Hugging Face gagal.
+    Generate SATU gambar dengan strategi: coba Cloudflare dulu (provider utama),
+    fallback ke Pollinations kalau Cloudflare gagal.
 
     'primary_state' adalah dict mutable yang dibagi ANTAR SLIDE dalam satu carousel
-    (lihat generate_images) berisi {"available": bool}. Begitu Hugging Face gagal SATU
+    (lihat generate_images) berisi {"available": bool}. Begitu Cloudflare gagal SATU
     kali di carousel ini (rate limit, error, dll), 'available' langsung diset False
-    supaya slide-slide berikutnya TIDAK ikut mencoba Hugging Face lagi (percuma, karena
+    supaya slide-slide berikutnya TIDAK ikut mencoba Cloudflare lagi (percuma, karena
     limit per-project biasanya berlaku untuk seluruh request berikutnya juga dalam
     window waktu yang sama) -- langsung ke Pollinations, hemat waktu & request.
 
-    Return "huggingface" / "pollinations" (provider yang berhasil), atau None kalau
+    Return "cloudflare" / "pollinations" (provider yang berhasil), atau None kalau
     kedua provider gagal.
     """
     if primary_state["available"]:
-        print("   🎨 Mencoba generate lewat Hugging Face (provider utama)...")
-        if _generate_image_hf(prompt, file_path):
-            return "huggingface"
+        print("   🎨 Mencoba generate lewat Cloudflare (provider utama)...")
+        if _generate_image_cloudflare(prompt, file_path):
+            return "cloudflare"
         print(
-            "   ↪️  Hugging Face gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
+            "   ↪️  Cloudflare gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
         )
         primary_state["available"] = False
     else:
         print(
-            "   ↪️  Hugging Face sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
+            "   ↪️  Cloudflare sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
         )
 
     if _download_single_image(prompt, file_path, seed):
@@ -469,7 +482,7 @@ def generate_images(
     )
 
     # Base seed (dipakai kalau fallback ke Pollinations) dari waktu sekarang, tiap
-    # slide dapat seed = base + index. Hugging Face tidak pakai konsep seed ini.
+    # slide dapat seed = base + index. Cloudflare tidak pakai konsep seed ini.
     base_seed = int(time.time())
     print(
         f"   🎲 Base seed fallback carousel ini: {base_seed} (tiap slide: base_seed + index)"
@@ -477,7 +490,7 @@ def generate_images(
 
     # State dibagi ANTAR SLIDE dalam carousel ini -- lihat docstring _generate_single_image.
     primary_state = {"available": True}
-    provider_counts = {"huggingface": 0, "pollinations": 0}
+    provider_counts = {"cloudflare": 0, "pollinations": 0}
 
     for i in range(num_slides):
         prompt = image_prompts[i]
@@ -489,7 +502,7 @@ def generate_images(
         file_name = f"{brand_name}_{plan_id}_slide{slide_num}.jpg"
         file_path = os.path.join(TEMP_DIR, file_name)
 
-        # 1. Generate gambar latar belakang (Hugging Face dulu, fallback Pollinations)
+        # 1. Generate gambar latar belakang (Cloudflare dulu, fallback Pollinations)
         provider_used = _generate_single_image(
             prompt, file_path, slide_seed, primary_state
         )
@@ -508,12 +521,12 @@ def generate_images(
                 print(f"      ❌ Gagal overlay teks: {e}")
         else:
             print(
-                f"   ⚠️ Slide {slide_num} dilewati -- Hugging Face & Pollinations dua-duanya gagal."
+                f"   ⚠️ Slide {slide_num} dilewati -- Cloudflare & Pollinations dua-duanya gagal."
             )
 
     print(f"\n📊 Hasil: {len(successful_paths)}/{num_slides} gambar berhasil dibuat.")
     print(
-        f"   Rincian provider: HuggingFace={provider_counts['huggingface']}, "
+        f"   Rincian provider: Cloudflare={provider_counts['cloudflare']}, "
         f"Pollinations(fallback)={provider_counts['pollinations']}\n"
     )
 
