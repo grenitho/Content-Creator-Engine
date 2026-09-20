@@ -1,29 +1,27 @@
 # src/image_gen.py
 import os
 import time
-import base64
 import requests
 import urllib.parse
 from typing import List, Optional
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
 # ==========================================
-# KONFIGURASI -- GEMINI (PROVIDER UTAMA)
+# KONFIGURASI -- HUGGING FACE (PROVIDER UTAMA)
 # ==========================================
-# Model gambar Gemini (Nano Banana 2 Lite). Dipakai sebagai provider UTAMA karena
-# prompt adherence & konsistensi gayanya lebih baik dibanding Pollinations/Flux.
-# Bisa dioverride lewat environment variable GEMINI_IMAGE_MODEL tanpa ubah kode.
-GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
-# Pakai API key GEMINI yang SAMA dengan yang dipakai llm.py untuk generate teks --
-# tidak perlu API key/akun terpisah.
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
-GEMINI_IMAGE_ENDPOINT = (
-    f"https://generativelanguage.googleapis.com/v1beta/models/"
-    f"{GEMINI_IMAGE_MODEL}:generateContent"
-)
-GEMINI_REQUEST_TIMEOUT = 60
-GEMINI_ASPECT_RATIO = "1:1"  # sesuai format carousel kita
-GEMINI_IMAGE_SIZE = "1K"  # preset resolusi Gemini terdekat untuk kebutuhan kita
+# Endpoint resmi SAAT INI untuk HF Inference Providers (endpoint lama
+# api-inference.huggingface.co sudah RESMI DIMATIKAN oleh Hugging Face, akan
+# balas error 410 kalau masih dipakai -- jangan dikembalikan ke situ).
+HF_API_TOKEN = os.environ.get("HF_API_TOKEN")
+HF_MODEL_ID = os.environ.get("HF_MODEL_ID", "black-forest-labs/FLUX.1-schnell")
+HF_ENDPOINT = f"https://router.huggingface.co/hf-inference/models/{HF_MODEL_ID}"
+HF_REQUEST_TIMEOUT = 60
+# Model gratis di HF sering "cold start" (server nge-sleep kalau lama nganggur).
+# Saat itu terjadi, HF balas status 503 + field "estimated_time" (detik) di body,
+# BUKAN error sungguhan -- klien disarankan nunggu lalu coba lagi sekali. Ini beda
+# dari kegagalan asli, jadi ditangani terpisah (lihat _generate_image_hf).
+HF_COLD_START_MAX_WAIT = 30  # detik, batas aman nunggu cold start sebelum menyerah
+HF_COLD_START_RETRIES = 1
 
 # ==========================================
 # KONFIGURASI -- POLLINATIONS (PROVIDER FALLBACK)
@@ -71,83 +69,85 @@ def _ensure_temp_dir() -> str:
     return TEMP_DIR
 
 
-def _generate_image_gemini(prompt: str, file_path: str) -> bool:
+def _generate_image_hf(prompt: str, file_path: str) -> bool:
     """
-    Generate gambar lewat Gemini API (provider UTAMA). Return True kalau berhasil
-    (file sudah ditulis ke file_path), False kalau gagal APAPUN alasannya (rate
-    limit, error jaringan, ditolak safety filter, model tidak mengembalikan
-    gambar, dll) -- caller (di _generate_single_image) yang akan fallback ke
-    Pollinations kalau ini False, jadi di sini cukup log alasannya lalu return
-    False, tidak perlu retry berkali-kali di level ini.
+    Generate gambar lewat Hugging Face Inference Providers (provider UTAMA).
+    Return True kalau berhasil (file sudah ditulis ke file_path), False kalau
+    gagal APAPUN alasannya -- caller (di _generate_single_image) yang akan
+    fallback ke Pollinations kalau ini False.
+
+    Penanganan khusus "cold start": model serverless gratis di HF sering nge-sleep
+    kalau lama nganggur. Saat itu terjadi, HF balas status 503 dengan field
+    "estimated_time" (detik) di body JSON -- ini BUKAN kegagalan sungguhan, cuma
+    perlu nunggu sebentar lalu coba lagi. Kita tangani ini terpisah dari kegagalan
+    asli (402 kuota habis, error lain, dst) yang langsung dianggap gagal tanpa
+    retry supaya cepat fallback ke Pollinations.
     """
-    if not GEMINI_API_KEY:
-        print("      ⚠️ GEMINI_API_KEY tidak diset, skip Gemini untuk gambar ini.")
+    if not HF_API_TOKEN:
+        print("      ⚠️ HF_API_TOKEN tidak diset, skip Hugging Face untuk gambar ini.")
         return False
 
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "responseModalities": ["IMAGE"],
-            "imageConfig": {
-                "aspectRatio": GEMINI_ASPECT_RATIO,
-                "imageSize": GEMINI_IMAGE_SIZE,
-            },
-        },
-    }
-    headers = {
-        "x-goog-api-key": GEMINI_API_KEY,
-        "Content-Type": "application/json",
-    }
+    headers = {"Authorization": f"Bearer {HF_API_TOKEN}"}
+    payload = {"inputs": prompt}
 
-    try:
-        response = requests.post(
-            GEMINI_IMAGE_ENDPOINT,
-            headers=headers,
-            json=payload,
-            timeout=GEMINI_REQUEST_TIMEOUT,
-        )
+    for attempt in range(HF_COLD_START_RETRIES + 1):
+        try:
+            response = requests.post(
+                HF_ENDPOINT, headers=headers, json=payload, timeout=HF_REQUEST_TIMEOUT
+            )
 
-        if response.status_code == 429:
-            print("      ⚠️ Gemini kena rate limit (429).")
-            return False
-        if response.status_code != 200:
+            content_type = response.headers.get("Content-Type", "")
+            if response.status_code == 200 and "image" in content_type:
+                with open(file_path, "wb") as f:
+                    f.write(response.content)
+                file_size = os.path.getsize(file_path)
+                print(
+                    f"      ✅ Berhasil (Hugging Face)! Ukuran: {file_size / 1024:.1f} KB"
+                )
+                return True
+
+            if response.status_code == 503:
+                # Kemungkinan cold start -- cek field estimated_time di body.
+                try:
+                    err_data = response.json()
+                except ValueError:
+                    err_data = {}
+                wait_time = err_data.get("estimated_time")
+                if (
+                    wait_time
+                    and wait_time <= HF_COLD_START_MAX_WAIT
+                    and attempt < HF_COLD_START_RETRIES
+                ):
+                    print(
+                        f"      ⏳ Model HF sedang 'cold start', menunggu "
+                        f"{wait_time:.0f} detik lalu coba lagi..."
+                    )
+                    time.sleep(wait_time)
+                    continue
+                print(f"      ⚠️ HF tidak tersedia (503): {response.text[:150]}")
+                return False
+
+            if response.status_code == 402:
+                print("      ⚠️ Kuota/kredit Hugging Face habis (402).")
+                return False
+            if response.status_code == 429:
+                print("      ⚠️ Hugging Face kena rate limit (429).")
+                return False
+
             print(
-                f"      ⚠️ Gemini gagal (status {response.status_code}): "
+                f"      ⚠️ HF gagal (status {response.status_code}): "
                 f"{response.text[:150]}"
             )
             return False
 
-        data = response.json()
-        candidates = data.get("candidates") or []
-        if not candidates:
-            print(
-                "      ⚠️ Gemini tidak mengembalikan kandidat apapun (mungkin diblokir safety filter)."
-            )
+        except requests.exceptions.Timeout:
+            print("      ⚠️ Timeout menghubungi Hugging Face.")
+            return False
+        except requests.exceptions.RequestException as e:
+            print(f"      ⚠️ Error koneksi ke Hugging Face: {e}")
             return False
 
-        parts = candidates[0].get("content", {}).get("parts", [])
-        for part in parts:
-            inline = part.get("inlineData") or part.get("inline_data")
-            if inline and inline.get("data"):
-                image_bytes = base64.b64decode(inline["data"])
-                with open(file_path, "wb") as f:
-                    f.write(image_bytes)
-                file_size = os.path.getsize(file_path)
-                print(f"      ✅ Berhasil (Gemini)! Ukuran: {file_size / 1024:.1f} KB")
-                return True
-
-        print("      ⚠️ Gemini merespons tapi tidak ada data gambar di dalamnya.")
-        return False
-
-    except requests.exceptions.Timeout:
-        print("      ⚠️ Timeout menghubungi Gemini.")
-        return False
-    except requests.exceptions.RequestException as e:
-        print(f"      ⚠️ Error koneksi ke Gemini: {e}")
-        return False
-    except (ValueError, KeyError, base64.binascii.Error) as e:
-        print(f"      ⚠️ Respons Gemini tidak bisa diproses: {e}")
-        return False
+    return False
 
 
 def _build_pollinations_url(prompt: str, seed: int) -> str:
@@ -220,33 +220,33 @@ def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
 
 
 def _generate_single_image(
-    prompt: str, file_path: str, seed: int, gemini_state: dict
+    prompt: str, file_path: str, seed: int, primary_state: dict
 ) -> Optional[str]:
     """
-    Generate SATU gambar dengan strategi: coba Gemini dulu (provider utama),
-    fallback ke Pollinations kalau Gemini gagal.
+    Generate SATU gambar dengan strategi: coba Hugging Face dulu (provider utama),
+    fallback ke Pollinations kalau Hugging Face gagal.
 
-    'gemini_state' adalah dict mutable yang dibagi ANTAR SLIDE dalam satu carousel
-    (lihat generate_images) berisi {"available": bool}. Begitu Gemini gagal SATU
+    'primary_state' adalah dict mutable yang dibagi ANTAR SLIDE dalam satu carousel
+    (lihat generate_images) berisi {"available": bool}. Begitu Hugging Face gagal SATU
     kali di carousel ini (rate limit, error, dll), 'available' langsung diset False
-    supaya slide-slide berikutnya TIDAK ikut mencoba Gemini lagi (percuma, karena
+    supaya slide-slide berikutnya TIDAK ikut mencoba Hugging Face lagi (percuma, karena
     limit per-project biasanya berlaku untuk seluruh request berikutnya juga dalam
     window waktu yang sama) -- langsung ke Pollinations, hemat waktu & request.
 
-    Return "gemini" / "pollinations" (provider yang berhasil), atau None kalau
+    Return "huggingface" / "pollinations" (provider yang berhasil), atau None kalau
     kedua provider gagal.
     """
-    if gemini_state["available"]:
-        print("   🎨 Mencoba generate lewat Gemini (provider utama)...")
-        if _generate_image_gemini(prompt, file_path):
-            return "gemini"
+    if primary_state["available"]:
+        print("   🎨 Mencoba generate lewat Hugging Face (provider utama)...")
+        if _generate_image_hf(prompt, file_path):
+            return "huggingface"
         print(
-            "   ↪️  Gemini gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
+            "   ↪️  Hugging Face gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
         )
-        gemini_state["available"] = False
+        primary_state["available"] = False
     else:
         print(
-            "   ↪️  Gemini sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
+            "   ↪️  Hugging Face sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
         )
 
     if _download_single_image(prompt, file_path, seed):
@@ -459,15 +459,15 @@ def generate_images(
     )
 
     # Base seed (dipakai kalau fallback ke Pollinations) dari waktu sekarang, tiap
-    # slide dapat seed = base + index. Gemini tidak pakai konsep seed ini.
+    # slide dapat seed = base + index. Hugging Face tidak pakai konsep seed ini.
     base_seed = int(time.time())
     print(
         f"   🎲 Base seed fallback carousel ini: {base_seed} (tiap slide: base_seed + index)"
     )
 
     # State dibagi ANTAR SLIDE dalam carousel ini -- lihat docstring _generate_single_image.
-    gemini_state = {"available": True}
-    provider_counts = {"gemini": 0, "pollinations": 0}
+    primary_state = {"available": True}
+    provider_counts = {"huggingface": 0, "pollinations": 0}
 
     for i in range(num_slides):
         prompt = image_prompts[i]
@@ -479,9 +479,9 @@ def generate_images(
         file_name = f"{brand_name}_{plan_id}_slide{slide_num}.jpg"
         file_path = os.path.join(TEMP_DIR, file_name)
 
-        # 1. Generate gambar latar belakang (Gemini dulu, fallback Pollinations)
+        # 1. Generate gambar latar belakang (Hugging Face dulu, fallback Pollinations)
         provider_used = _generate_single_image(
-            prompt, file_path, slide_seed, gemini_state
+            prompt, file_path, slide_seed, primary_state
         )
 
         if provider_used:
@@ -498,12 +498,12 @@ def generate_images(
                 print(f"      ❌ Gagal overlay teks: {e}")
         else:
             print(
-                f"   ⚠️ Slide {slide_num} dilewati -- Gemini & Pollinations dua-duanya gagal."
+                f"   ⚠️ Slide {slide_num} dilewati -- Hugging Face & Pollinations dua-duanya gagal."
             )
 
     print(f"\n📊 Hasil: {len(successful_paths)}/{num_slides} gambar berhasil dibuat.")
     print(
-        f"   Rincian provider: Gemini={provider_counts['gemini']}, "
+        f"   Rincian provider: HuggingFace={provider_counts['huggingface']}, "
         f"Pollinations(fallback)={provider_counts['pollinations']}\n"
     )
 
