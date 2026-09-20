@@ -1,13 +1,32 @@
 # src/image_gen.py
 import os
 import time
+import base64
 import requests
 import urllib.parse
-from typing import List
+from typing import List, Optional
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
 # ==========================================
-# KONFIGURASI
+# KONFIGURASI -- GEMINI (PROVIDER UTAMA)
+# ==========================================
+# Model gambar Gemini (Nano Banana 2 Lite). Dipakai sebagai provider UTAMA karena
+# prompt adherence & konsistensi gayanya lebih baik dibanding Pollinations/Flux.
+# Bisa dioverride lewat environment variable GEMINI_IMAGE_MODEL tanpa ubah kode.
+GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
+# Pakai API key GEMINI yang SAMA dengan yang dipakai llm.py untuk generate teks --
+# tidak perlu API key/akun terpisah.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+GEMINI_IMAGE_ENDPOINT = (
+    f"https://generativelanguage.googleapis.com/v1beta/models/"
+    f"{GEMINI_IMAGE_MODEL}:generateContent"
+)
+GEMINI_REQUEST_TIMEOUT = 60
+GEMINI_ASPECT_RATIO = "1:1"  # sesuai format carousel kita
+GEMINI_IMAGE_SIZE = "1K"  # preset resolusi Gemini terdekat untuk kebutuhan kita
+
+# ==========================================
+# KONFIGURASI -- POLLINATIONS (PROVIDER FALLBACK)
 # ==========================================
 POLLINATIONS_BASE_URL = "https://image.pollinations.ai/prompt/"
 IMAGE_WIDTH = 1080
@@ -50,6 +69,85 @@ def _ensure_temp_dir() -> str:
     if not os.path.exists(TEMP_DIR):
         os.makedirs(TEMP_DIR)
     return TEMP_DIR
+
+
+def _generate_image_gemini(prompt: str, file_path: str) -> bool:
+    """
+    Generate gambar lewat Gemini API (provider UTAMA). Return True kalau berhasil
+    (file sudah ditulis ke file_path), False kalau gagal APAPUN alasannya (rate
+    limit, error jaringan, ditolak safety filter, model tidak mengembalikan
+    gambar, dll) -- caller (di _generate_single_image) yang akan fallback ke
+    Pollinations kalau ini False, jadi di sini cukup log alasannya lalu return
+    False, tidak perlu retry berkali-kali di level ini.
+    """
+    if not GEMINI_API_KEY:
+        print("      ⚠️ GEMINI_API_KEY tidak diset, skip Gemini untuk gambar ini.")
+        return False
+
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseModalities": ["IMAGE"],
+            "imageConfig": {
+                "aspectRatio": GEMINI_ASPECT_RATIO,
+                "imageSize": GEMINI_IMAGE_SIZE,
+            },
+        },
+    }
+    headers = {
+        "x-goog-api-key": GEMINI_API_KEY,
+        "Content-Type": "application/json",
+    }
+
+    try:
+        response = requests.post(
+            GEMINI_IMAGE_ENDPOINT,
+            headers=headers,
+            json=payload,
+            timeout=GEMINI_REQUEST_TIMEOUT,
+        )
+
+        if response.status_code == 429:
+            print("      ⚠️ Gemini kena rate limit (429).")
+            return False
+        if response.status_code != 200:
+            print(
+                f"      ⚠️ Gemini gagal (status {response.status_code}): "
+                f"{response.text[:150]}"
+            )
+            return False
+
+        data = response.json()
+        candidates = data.get("candidates") or []
+        if not candidates:
+            print(
+                "      ⚠️ Gemini tidak mengembalikan kandidat apapun (mungkin diblokir safety filter)."
+            )
+            return False
+
+        parts = candidates[0].get("content", {}).get("parts", [])
+        for part in parts:
+            inline = part.get("inlineData") or part.get("inline_data")
+            if inline and inline.get("data"):
+                image_bytes = base64.b64decode(inline["data"])
+                with open(file_path, "wb") as f:
+                    f.write(image_bytes)
+                file_size = os.path.getsize(file_path)
+                print(f"      ✅ Berhasil (Gemini)! Ukuran: {file_size / 1024:.1f} KB")
+                return True
+
+        print("      ⚠️ Gemini merespons tapi tidak ada data gambar di dalamnya.")
+        return False
+
+    except requests.exceptions.Timeout:
+        print("      ⚠️ Timeout menghubungi Gemini.")
+        return False
+    except requests.exceptions.RequestException as e:
+        print(f"      ⚠️ Error koneksi ke Gemini: {e}")
+        return False
+    except (ValueError, KeyError, base64.binascii.Error) as e:
+        print(f"      ⚠️ Respons Gemini tidak bisa diproses: {e}")
+        return False
 
 
 def _build_pollinations_url(prompt: str, seed: int) -> str:
@@ -119,6 +217,42 @@ def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
 
     print(f"      ❌ Gagal mengunduh setelah {MAX_RETRIES} percobaan.")
     return False
+
+
+def _generate_single_image(
+    prompt: str, file_path: str, seed: int, gemini_state: dict
+) -> Optional[str]:
+    """
+    Generate SATU gambar dengan strategi: coba Gemini dulu (provider utama),
+    fallback ke Pollinations kalau Gemini gagal.
+
+    'gemini_state' adalah dict mutable yang dibagi ANTAR SLIDE dalam satu carousel
+    (lihat generate_images) berisi {"available": bool}. Begitu Gemini gagal SATU
+    kali di carousel ini (rate limit, error, dll), 'available' langsung diset False
+    supaya slide-slide berikutnya TIDAK ikut mencoba Gemini lagi (percuma, karena
+    limit per-project biasanya berlaku untuk seluruh request berikutnya juga dalam
+    window waktu yang sama) -- langsung ke Pollinations, hemat waktu & request.
+
+    Return "gemini" / "pollinations" (provider yang berhasil), atau None kalau
+    kedua provider gagal.
+    """
+    if gemini_state["available"]:
+        print("   🎨 Mencoba generate lewat Gemini (provider utama)...")
+        if _generate_image_gemini(prompt, file_path):
+            return "gemini"
+        print(
+            "   ↪️  Gemini gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
+        )
+        gemini_state["available"] = False
+    else:
+        print(
+            "   ↪️  Gemini sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
+        )
+
+    if _download_single_image(prompt, file_path, seed):
+        return "pollinations"
+
+    return None
 
 
 def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> List[str]:
@@ -324,11 +458,16 @@ def generate_images(
         f"\n🖼️  Mulai generate {num_slides} gambar dengan text overlay untuk brand '{brand_name}'..."
     )
 
-    # Base seed dari waktu sekarang, lalu tiap slide dapat seed = base + index.
-    # Ini beda dari versi sebelumnya yang memakai seed IDENTIK untuk semua slide
-    # (lihat penjelasan lengkap di docstring _build_pollinations_url).
+    # Base seed (dipakai kalau fallback ke Pollinations) dari waktu sekarang, tiap
+    # slide dapat seed = base + index. Gemini tidak pakai konsep seed ini.
     base_seed = int(time.time())
-    print(f"   🎲 Base seed carousel ini: {base_seed} (tiap slide: base_seed + index)")
+    print(
+        f"   🎲 Base seed fallback carousel ini: {base_seed} (tiap slide: base_seed + index)"
+    )
+
+    # State dibagi ANTAR SLIDE dalam carousel ini -- lihat docstring _generate_single_image.
+    gemini_state = {"available": True}
+    provider_counts = {"gemini": 0, "pollinations": 0}
 
     for i in range(num_slides):
         prompt = image_prompts[i]
@@ -340,22 +479,33 @@ def generate_images(
         file_name = f"{brand_name}_{plan_id}_slide{slide_num}.jpg"
         file_path = os.path.join(TEMP_DIR, file_name)
 
-        # 1. Download gambar latar belakang (seed unik per slide, style anchor sama)
-        success = _download_single_image(prompt, file_path, slide_seed)
+        # 1. Generate gambar latar belakang (Gemini dulu, fallback Pollinations)
+        provider_used = _generate_single_image(
+            prompt, file_path, slide_seed, gemini_state
+        )
 
-        if success:
+        if provider_used:
+            provider_counts[provider_used] += 1
             # 2. Overlay teks di atas gambar
             print(f"   ✍️  Menempelkan teks pada slide {slide_num}...")
             try:
                 _overlay_text_on_image(file_path, text, slide_num, num_slides)
                 successful_paths.append(file_path)
-                print(f"      ✅ Slide {slide_num} selesai!")
+                print(
+                    f"      ✅ Slide {slide_num} selesai! (provider: {provider_used})"
+                )
             except Exception as e:
                 print(f"      ❌ Gagal overlay teks: {e}")
         else:
-            print(f"   ⚠️ Slide {slide_num} dilewati karena gambar gagal diunduh.")
+            print(
+                f"   ⚠️ Slide {slide_num} dilewati -- Gemini & Pollinations dua-duanya gagal."
+            )
 
-    print(f"\n📊 Hasil: {len(successful_paths)}/{num_slides} gambar berhasil dibuat.\n")
+    print(f"\n📊 Hasil: {len(successful_paths)}/{num_slides} gambar berhasil dibuat.")
+    print(
+        f"   Rincian provider: Gemini={provider_counts['gemini']}, "
+        f"Pollinations(fallback)={provider_counts['pollinations']}\n"
+    )
 
     if not successful_paths:
         raise Exception(
