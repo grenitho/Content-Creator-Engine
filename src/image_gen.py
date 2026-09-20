@@ -5,23 +5,37 @@ import requests
 import urllib.parse
 from typing import List, Optional
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from huggingface_hub import InferenceClient
 
 # ==========================================
 # KONFIGURASI -- HUGGING FACE (PROVIDER UTAMA)
 # ==========================================
-# Endpoint resmi SAAT INI untuk HF Inference Providers (endpoint lama
-# api-inference.huggingface.co sudah RESMI DIMATIKAN oleh Hugging Face, akan
-# balas error 410 kalau masih dipakai -- jangan dikembalikan ke situ).
+# Dipakai lewat SDK resmi `huggingface_hub` (InferenceClient), BUKAN manual
+# `requests.post` ke endpoint REST. Sebelumnya kita panggil langsung endpoint
+# router (https://router.huggingface.co/hf-inference/models/<model>) dan itu
+# yang gagal; `InferenceClient` yang menangani routing ke provider yang benar
+# di belakang layar, jadi lebih tahan terhadap perubahan endpoint HF.
+#
+# Setup yang sudah terbukti jalan:
+#   from huggingface_hub import InferenceClient
+#   client = InferenceClient(api_key=HF_API_TOKEN)
+#   img = client.text_to_image(prompt, model=HF_MODEL_ID)
+#   img.save(file_path)
 HF_API_TOKEN = os.environ.get("HF_API_TOKEN")
-HF_MODEL_ID = os.environ.get("HF_MODEL_ID", "black-forest-labs/FLUX.1-schnell")
-HF_ENDPOINT = f"https://router.huggingface.co/hf-inference/models/{HF_MODEL_ID}"
+# Default diganti ke "Qwen/Qwen-Image" karena ini yang sudah dikonfirmasi
+# berhasil. Bisa dioverride lewat env var HF_MODEL_ID tanpa ubah kode.
+HF_MODEL_ID = os.environ.get("HF_MODEL_ID", "Qwen/Qwen-Image")
 HF_REQUEST_TIMEOUT = 60
 # Model gratis di HF sering "cold start" (server nge-sleep kalau lama nganggur).
-# Saat itu terjadi, HF balas status 503 + field "estimated_time" (detik) di body,
-# BUKAN error sungguhan -- klien disarankan nunggu lalu coba lagi sekali. Ini beda
-# dari kegagalan asli, jadi ditangani terpisah (lihat _generate_image_hf).
+# Saat itu terjadi, HF balas status 503 -- ini BUKAN error sungguhan, cuma perlu
+# nunggu sebentar lalu coba lagi. Ini beda dari kegagalan asli, jadi ditangani
+# terpisah (lihat _generate_image_hf).
 HF_COLD_START_MAX_WAIT = 30  # detik, batas aman nunggu cold start sebelum menyerah
 HF_COLD_START_RETRIES = 1
+
+# Client di-inisialisasi sekali lalu dipakai ulang untuk semua slide dalam
+# proses ini (lihat _get_hf_client), bukan dibuat baru tiap panggilan.
+_hf_client: Optional[InferenceClient] = None
 
 # ==========================================
 # KONFIGURASI -- POLLINATIONS (PROVIDER FALLBACK)
@@ -69,82 +83,78 @@ def _ensure_temp_dir() -> str:
     return TEMP_DIR
 
 
+def _get_hf_client() -> Optional[InferenceClient]:
+    """
+    Membuat (atau mengembalikan) instance InferenceClient yang dipakai bersama
+    untuk semua slide. Return None kalau HF_API_TOKEN tidak diset -- caller yang
+    memutuskan untuk skip ke Pollinations.
+    """
+    global _hf_client
+    if not HF_API_TOKEN:
+        return None
+    if _hf_client is None:
+        _hf_client = InferenceClient(api_key=HF_API_TOKEN, timeout=HF_REQUEST_TIMEOUT)
+    return _hf_client
+
+
 def _generate_image_hf(prompt: str, file_path: str) -> bool:
     """
-    Generate gambar lewat Hugging Face Inference Providers (provider UTAMA).
+    Generate gambar lewat Hugging Face (provider UTAMA), pakai SDK resmi
+    `huggingface_hub.InferenceClient` -- BUKAN requests.post manual ke endpoint
+    REST. Struktur pemanggilannya persis yang sudah terbukti berhasil:
+
+        client = InferenceClient(api_key=HF_API_TOKEN)
+        img = client.text_to_image(prompt, model=HF_MODEL_ID)
+        img.save(file_path)
+
     Return True kalau berhasil (file sudah ditulis ke file_path), False kalau
     gagal APAPUN alasannya -- caller (di _generate_single_image) yang akan
     fallback ke Pollinations kalau ini False.
 
     Penanganan khusus "cold start": model serverless gratis di HF sering nge-sleep
-    kalau lama nganggur. Saat itu terjadi, HF balas status 503 dengan field
-    "estimated_time" (detik) di body JSON -- ini BUKAN kegagalan sungguhan, cuma
-    perlu nunggu sebentar lalu coba lagi. Kita tangani ini terpisah dari kegagalan
-    asli (402 kuota habis, error lain, dst) yang langsung dianggap gagal tanpa
-    retry supaya cepat fallback ke Pollinations.
+    kalau lama nganggur, dan akan balas status 503 -- ini BUKAN kegagalan
+    sungguhan, cuma perlu nunggu sebentar lalu coba lagi. Kita tangani ini terpisah
+    dari kegagalan asli (402 kuota habis, 429 rate limit, dst) yang langsung
+    dianggap gagal tanpa retry supaya cepat fallback ke Pollinations.
     """
-    if not HF_API_TOKEN:
+    client = _get_hf_client()
+    if client is None:
         print("      ⚠️ HF_API_TOKEN tidak diset, skip Hugging Face untuk gambar ini.")
         return False
 
-    headers = {"Authorization": f"Bearer {HF_API_TOKEN}"}
-    payload = {"inputs": prompt}
-
     for attempt in range(HF_COLD_START_RETRIES + 1):
         try:
-            response = requests.post(
-                HF_ENDPOINT, headers=headers, json=payload, timeout=HF_REQUEST_TIMEOUT
+            image = client.text_to_image(prompt, model=HF_MODEL_ID)
+            image.save(file_path)
+            file_size = os.path.getsize(file_path)
+            print(
+                f"      ✅ Berhasil (Hugging Face)! Ukuran: {file_size / 1024:.1f} KB"
             )
+            return True
 
-            content_type = response.headers.get("Content-Type", "")
-            if response.status_code == 200 and "image" in content_type:
-                with open(file_path, "wb") as f:
-                    f.write(response.content)
-                file_size = os.path.getsize(file_path)
+        except Exception as e:
+            # InferenceClient membungkus error HTTP jadi exception (mis.
+            # HfHubHTTPError) yang biasanya masih punya atribut .response --
+            # kita baca status code dari situ kalau ada, tanpa bergantung pada
+            # nama kelas exception spesifik (bisa beda antar versi library).
+            status_code = getattr(getattr(e, "response", None), "status_code", None)
+
+            if status_code == 503 and attempt < HF_COLD_START_RETRIES:
                 print(
-                    f"      ✅ Berhasil (Hugging Face)! Ukuran: {file_size / 1024:.1f} KB"
+                    f"      ⏳ Model HF sedang 'cold start' (503), menunggu "
+                    f"{HF_COLD_START_MAX_WAIT} detik lalu coba lagi..."
                 )
-                return True
+                time.sleep(HF_COLD_START_MAX_WAIT)
+                continue
 
-            if response.status_code == 503:
-                # Kemungkinan cold start -- cek field estimated_time di body.
-                try:
-                    err_data = response.json()
-                except ValueError:
-                    err_data = {}
-                wait_time = err_data.get("estimated_time")
-                if (
-                    wait_time
-                    and wait_time <= HF_COLD_START_MAX_WAIT
-                    and attempt < HF_COLD_START_RETRIES
-                ):
-                    print(
-                        f"      ⏳ Model HF sedang 'cold start', menunggu "
-                        f"{wait_time:.0f} detik lalu coba lagi..."
-                    )
-                    time.sleep(wait_time)
-                    continue
-                print(f"      ⚠️ HF tidak tersedia (503): {response.text[:150]}")
-                return False
-
-            if response.status_code == 402:
+            if status_code == 402:
                 print("      ⚠️ Kuota/kredit Hugging Face habis (402).")
                 return False
-            if response.status_code == 429:
+            if status_code == 429:
                 print("      ⚠️ Hugging Face kena rate limit (429).")
                 return False
 
-            print(
-                f"      ⚠️ HF gagal (status {response.status_code}): "
-                f"{response.text[:150]}"
-            )
-            return False
-
-        except requests.exceptions.Timeout:
-            print("      ⚠️ Timeout menghubungi Hugging Face.")
-            return False
-        except requests.exceptions.RequestException as e:
-            print(f"      ⚠️ Error koneksi ke Hugging Face: {e}")
+            print(f"      ⚠️ HF gagal (status {status_code}): {e}")
             return False
 
     return False
