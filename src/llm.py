@@ -426,45 +426,55 @@ Contoh 3 (topik lintas-gender, dari kehidupan rumah tangga -- lihat juga
 ATURAN UNTUK VISUAL (IMAGE PROMPTS):
 
 Gaya visual WAJIB (SAMA PERSIS setiap hari, ini yang menjaga carousel tetap nyambung
-satu sama lain): FOTO LIFESTYLE SEMI-REALISTIS YANG HANGAT — bukan ikon, bukan doodle,
-bukan kartun. Bayangkan foto suasana meja kerja/rumah di Indonesia: pencahayaan hangat
-siang/sore, nuansa homey, bukan studio putih steril.
+satu sama lain): ILUSTRASI KARIKATUR HANGAT — gaya kartun editorial dengan proporsi
+sedikit dilebih-lebihkan, garis outline tegas, pewarnaan flat-to-semi-flat dengan palet
+hangat. BUKAN foto realistis, BUKAN ikon datar generik, BUKAN doodle kasar.
 
 WAJIB ditambahkan di UJUNG setiap satu dari 5 "image_prompts" (persis sama kata-katanya,
 supaya kelima gambar dalam satu carousel punya 'look' yang konsisten):
-", warm semi-realistic photography, main subject in sharp crisp focus, background only softly out of focus, bright natural daylight, generous empty negative space in the lower third of frame for text overlay, no humans, no hands, no text in image"
+", warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
 
 CATATAN: frasa "main subject in sharp crisp focus, background only softly out of focus"
 itu WAJIB ada persis seperti itu — JANGAN diganti dengan "shallow depth of field" saja,
-karena istilah itu sering membuat AI generator gambar mengaburkan SELURUH foto (termasuk
-objek utamanya), bukan cuma latar belakangnya. Foto yang buram total itu masalah kualitas,
+karena istilah itu sering membuat AI generator gambar mengaburkan SELURUH gambar (termasuk
+objek utamanya), bukan cuma latar belakangnya. Gambar yang buram total itu masalah kualitas,
 bukan gaya yang kita mau.
 
-ATURAN PENTING: DILARANG KERAS MENAMPILKAN TANGAN ATAU JARI, DI SELURUH BAGIAN PROMPT
-(termasuk di contoh/adegan netral)! AI image generator sangat buruk dalam menggambar
-tangan/jari (sering berantakan, jumlah jari salah, posisi tidak natural).
+TOKOH NARATOR (KARIKATUR BAPAK-BAPAK GAPTEK):
+Karena gayanya sekarang karikatur, karakter narator BOLEH digambarkan langsung sebagai
+tokoh dalam gambar. TAPI dia HANYA muncul ketika benar-benar relevan dengan isi
+slide_texts[i] yang bersangkutan (mis. slide yang isinya reaksi/ekspresi dia sendiri:
+kaget, bingung, lega, malu, dst) — JANGAN dipaksakan muncul di slide yang isinya murni
+soal objek/fitur/tampilan menu yang tidak melibatkan reaksi dia secara langsung. Kalau
+narator memang tidak relevan di suatu slide, gambar untuk slide itu tetap fokus ke
+objek/adegan saja (tanpa orang), seperti sebelumnya.
 
-SEBAGAI GANTI:
-- Tampilkan objek APUNG/TERLETAK di permukaan (HP tergeletak di meja, laptop terbuka,
-  cangkir kopi di atas meja)
-- JANGAN tampilkan tangan yang memegang HP, mengetik di keyboard, atau menyentuh layar
-- Jika perlu menunjukkan interaksi, gunakan sudut pandang dari atas (top-down view)
-  yang hanya menampilkan objek di meja, tanpa tangan masuk frame
-- KALAU topiknya soal AKSI (mencolok kabel, mengetuk layar, menekan tombol) tapi tidak
-  boleh pakai tangan: gambarkan HASIL/KEADAAN setelah aksi itu terjadi, bukan gerakannya.
-  Contoh: bukan "tangan mencolok kabel USB ke laptop", tapi "kabel USB yang SUDAH
-  tercolok ke port laptop, close-up pada sambungannya". Bukan "jari mengetuk layar HP",
-  tapi "layar HP yang menampilkan notifikasi/tampilan hasil setelah ditekan".
+Kalau narator muncul, WAJIB pakai deskripsi fisik yang SAMA PERSIS (kata per kata) di
+setiap kemunculannya, supaya dia terasa sebagai SATU karakter konsisten across slide dalam
+carousel yang sama — bukan orang berbeda-beda di tiap slide. Gunakan deskripsi fisik ini
+persis: "a caricature of an Indonesian man in his 40s, short neat black hair with a hint
+of grey, thin mustache, wearing a plain light-blue collared shirt". Tambahkan ekspresi
+wajah/gestur SESUAI isi slide_texts[i] (mis. "wide-eyed shocked expression", "sheepish
+relieved smile", "scratching his head in confusion") — bagian ini boleh berubah tiap
+slide, tapi deskripsi fisik dasarnya tidak boleh berubah.
 
-Contoh prompt yang BENAR:
-✅ "a smartphone lying flat on a wooden desk next to a coffee cup, screen showing a chat app, warm semi-realistic photography..."
-✅ "an open laptop on a desk with a USB cable already plugged into its side port, notebook and pen beside it, warm semi-realistic photography..."
+Karena ini gaya karikatur, TANGAN BOLEH ditampilkan (karikatur jauh lebih toleran
+terhadap proporsi tangan yang tidak sempurna dibanding foto realistis). Tetap hindari
+pose tangan yang terlalu rumit/detail presisi (mis. jari memegang objek sangat kecil,
+jari-jari saling tumpang tindih rapat) karena itu tetap berisiko berantakan meski di
+gaya karikatur — pilih pose tangan yang simpel dan jelas.
+
+Contoh prompt yang BENAR (narator relevan & deskripsi konsisten):
+✅ "a caricature of an Indonesian man in his 40s, short neat black hair with a hint of grey, thin mustache, wearing a plain light-blue collared shirt, wide-eyed shocked expression, scratching the back of his head with one hand, sitting at a wooden desk with a smartphone in front of him, warm caricature illustration..."
+
+Contoh prompt yang BENAR (narator TIDAK relevan, fokus objek saja seperti biasa):
+✅ "a smartphone lying flat on a wooden desk next to a coffee cup, screen showing a chat app, warm caricature illustration..."
 
 Contoh prompt yang SALAH (DILARANG):
-❌ "a hand holding a smartphone showing..." (ADA TANGAN)
-❌ "fingers typing on a laptop keyboard..." (ADA JARI)
-❌ "a person's hand touching the screen..." (ADA TANGAN)
-❌ "shallow depth of field" tanpa embel-embel "main subject in sharp crisp focus" (berisiko foto buram total)
+❌ Memunculkan narator di semua/hampir semua slide padahal isinya tidak menyebut reaksi dia secara langsung (memaksakan karakter muncul terus)
+❌ Deskripsi fisik narator berubah-ubah antar slide (mis. warna baju beda, potongan rambut beda) — merusak konsistensi karakter
+❌ "fingers gripping a tiny screw in extreme detail" (pose tangan terlalu rumit/presisi)
+❌ "shallow depth of field" tanpa embel-embel "main subject in sharp crisp focus" (berisiko gambar buram total)
 
 ATURAN KETERKAITAN TEKS-GAMBAR (INI PALING PENTING):
 Setiap image_prompts[i] HARUS menggambarkan ADEGAN KONKRET yang benar-benar terjadi di
@@ -492,12 +502,12 @@ image_prompts hari ini maupun di histori objek visual di atas):
 - kalkulator dan tumpukan struk/nota di atas meja kerja
 
 Contoh prompt yang BENAR (lengkap dengan style anchor di akhir):
-✅ "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen, warm semi-realistic photography, main subject in sharp crisp focus, background only softly out of focus, bright natural daylight, generous empty negative space in the lower third of frame for text overlay, no humans, no hands, no text in image"
-✅ "a wifi router with glowing indicator lights on a wooden shelf, warm semi-realistic photography, main subject in sharp crisp focus, background only softly out of focus, bright natural daylight, generous empty negative space in the lower third of frame for text overlay, no humans, no hands, no text in image"
+✅ "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen, warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
+✅ "a wifi router with glowing indicator lights on a wooden shelf, warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
 
 Contoh prompt yang SALAH (DILARANG):
 ❌ "a generic icon of a lightbulb" (tidak terkait isi slide_text yang spesifik)
-❌ "a close-up portrait of a person's face smiling" (wajah close-up, berisiko uncanny/tidak konsisten)
+❌ memunculkan narator padahal slide-nya tidak melibatkan reaksi dia secara langsung
 ❌ mengganti style anchor di akhir prompt dengan kata-kata lain (akan merusak konsistensi antar slide)
 ❌ memakai "laptop di meja kayu" di lebih dari 2 dari 5 image_prompts pada hari yang sama (terlalu monoton, variasikan)
 
