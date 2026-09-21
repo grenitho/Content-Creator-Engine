@@ -27,18 +27,25 @@ DAY_MAP = {
 
 
 def get_target_date(day_name: str) -> date:
-    """Menghitung tanggal untuk hari spesifik di minggu depan."""
+    """
+    Menghitung tanggal untuk kejadian TERDEKAT dari hari yang dipilih --
+    termasuk HARI INI sendiri kalau hari yang dipilih sama dengan hari ini.
+
+    PENTING (bug lama): versi sebelumnya selalu memaksa hasil minimal 8-14 hari
+    ke depan (ada blok "if days_ahead <= 7: days_ahead += 7"), jadi kalau Anda
+    pilih hari yang sama dengan hari ini bermaksud regenerate topik HARI INI,
+    yang ke-update malah baris database untuk 2 minggu ke depan -- bukan baris
+    yang sedang dipakai daily-executor hari ini. Versi ini menghitung selisih
+    hari modulo 7 (0..6), jadi kalau hari yang dipilih = hari ini, hasilnya
+    tanggal hari ini juga (raw = 0), sesuai maksud "regenerate topik hari ini".
+    """
     today = date.today()
     target_weekday = DAY_MAP.get(day_name.lower())
 
     if target_weekday is None:
         raise ValueError(f"Hari tidak valid: {day_name}")
 
-    # Hitung selisih hari ke hari target minggu depan
-    days_ahead = target_weekday - today.weekday() + 7
-    if days_ahead <= 7:  # Memastikan selalu minggu depan
-        days_ahead += 7
-
+    days_ahead = (target_weekday - today.weekday()) % 7
     return today + timedelta(days=days_ahead)
 
 
@@ -95,6 +102,7 @@ def main():
             new_topik=new_plan["topik"],
             new_caption=new_plan["caption"],
             new_prompts=new_plan["image_prompts"],
+            new_slide_texts=new_plan.get("slide_texts"),
         )
 
         # 6. Kirim konfirmasi ke Telegram

@@ -116,22 +116,31 @@ def update_specific_day_plan(
     new_topik: str,
     new_caption: str,
     new_prompts: List[str],
+    new_slide_texts: Optional[List[str]] = None,
 ) -> None:
     """
     Menimpa (overwrite) rencana konten untuk satu hari spesifik dari brand tertentu.
     Digunakan saat admin melakukan regenerate manual via GitHub Actions.
+
+    'new_slide_texts' opsional (default None -> kolom slide_texts TIDAK disentuh)
+    supaya pemanggilan lama yang belum mengirim parameter ini tetap jalan tanpa
+    error. Tapi run_regenerate.py SEHARUSNYA selalu mengirim slide_texts baru
+    juga -- kalau tidak, teks yang ditempel di gambar akan tetap teks LAMA yang
+    sudah tidak nyambung dengan topik/caption yang baru saja di-regenerate.
     """
+    update_fields = {
+        "topik": new_topik,
+        "caption": new_caption,
+        "image_prompts": new_prompts,
+        "status": "draft",  # Reset ke draft agar bisa direview ulang
+        "updated_at": "now()",
+    }
+    if new_slide_texts is not None:
+        update_fields["slide_texts"] = new_slide_texts
+
     response = (
         supabase.table("content_plans")
-        .update(
-            {
-                "topik": new_topik,
-                "caption": new_caption,
-                "image_prompts": new_prompts,
-                "status": "draft",  # Reset ke draft agar bisa direview ulang
-                "updated_at": "now()",
-            }
-        )
+        .update(update_fields)
         .eq("brand_id", brand_id)
         .eq("tanggal_rencana", target_date.isoformat())
         .execute()

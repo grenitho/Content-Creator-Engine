@@ -1,7 +1,16 @@
 name: A. Weekly Content Planner
 
 on:
-  workflow_dispatch: # Hanya bisa dipicu manual atau via API (cron-job.org)
+  workflow_dispatch: # Bisa dipicu manual atau via API (cron-job.org)
+    inputs:
+      mode:
+        description: 'Rentang yang mau di-generate'
+        required: false
+        type: choice
+        default: 'next_week'
+        options:
+          - next_week      # Default (perilaku lama): Senin-Minggu MINGGU DEPAN, 7 hari penuh
+          - this_week      # Dari HARI INI sampai Minggu minggu ini saja (buat isi ulang minggu berjalan)
 
 jobs:
   run-planner:
@@ -23,4 +32,5 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PLAN_MODE: ${{ github.event.inputs.mode }}
         run: python scripts/run_planner.py

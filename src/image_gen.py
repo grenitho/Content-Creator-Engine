@@ -97,80 +97,102 @@ def _generate_image_cloudflare(prompt: str, file_path: str) -> bool:
     }
     payload = {"prompt": prompt}
 
-    try:
-        response = requests.post(
-            CLOUDFLARE_ENDPOINT,
-            headers=headers,
-            json=payload,
-            timeout=CLOUDFLARE_REQUEST_TIMEOUT,
-        )
-
-        if response.status_code == 429:
-            print(
-                "      ⚠️ Cloudflare kena rate limit / kuota Neuron harian habis (429)."
+    # Sampai 2x percobaan tambahan kalau kena 429 DAN Cloudflare memberi header
+    # Retry-After (artinya limitnya per-menit/throughput, bukan kuota harian yang
+    # habis total -- kalau memang kuota harian habis, Retry-After biasanya tidak
+    # ada/sangat lama, jadi kita tidak akan menunggu lama sia-sia).
+    max_attempts = 3
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = requests.post(
+                CLOUDFLARE_ENDPOINT,
+                headers=headers,
+                json=payload,
+                timeout=CLOUDFLARE_REQUEST_TIMEOUT,
             )
-            return False
-        if response.status_code in (401, 403):
-            print(
-                f"      ⚠️ Cloudflare menolak akses (status {response.status_code}) -- "
-                f"cek CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID."
-            )
-            return False
-        if response.status_code != 200:
-            print(
-                f"      ⚠️ Cloudflare gagal (status {response.status_code}): "
-                f"{response.text[:150]}"
-            )
-            return False
 
-        content_type = response.headers.get("Content-Type", "")
+            if response.status_code == 429:
+                retry_after = response.headers.get("Retry-After")
+                if retry_after and attempt < max_attempts:
+                    wait_s = min(float(retry_after), 30)
+                    print(
+                        f"      ⚠️ Cloudflare 429 (percobaan {attempt}/{max_attempts}), "
+                        f"menunggu {wait_s:.0f}s sesuai Retry-After lalu coba lagi..."
+                    )
+                    time.sleep(wait_s)
+                    continue
+                print(
+                    "      ⚠️ Cloudflare kena rate limit / kuota Neuron harian habis (429)."
+                )
+                return False
+            if response.status_code in (401, 403):
+                print(
+                    f"      ⚠️ Cloudflare menolak akses (status {response.status_code}) -- "
+                    f"cek CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID."
+                )
+                return False
+            if response.status_code != 200:
+                print(
+                    f"      ⚠️ Cloudflare gagal (status {response.status_code}): "
+                    f"{response.text[:150]}"
+                )
+                return False
 
-        # Bentuk 1: bytes gambar mentah langsung di body.
-        if "image" in content_type:
+            content_type = response.headers.get("Content-Type", "")
+
+            # Bentuk 1: bytes gambar mentah langsung di body.
+            if "image" in content_type:
+                with open(file_path, "wb") as f:
+                    f.write(response.content)
+                file_size = os.path.getsize(file_path)
+                print(
+                    f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB"
+                )
+                return True
+
+            # Bentuk 2: JSON dengan gambar ter-base64 di dalamnya.
+            if "json" in content_type:
+                data = response.json()
+                if not data.get("success", True):
+                    errors = data.get("errors", [])
+                    print(f"      ⚠️ Cloudflare mengembalikan error: {errors}")
+                    return False
+                image_b64 = (data.get("result") or {}).get("image")
+                if not image_b64:
+                    print("      ⚠️ Respons JSON Cloudflare tidak berisi data gambar.")
+                    return False
+                image_bytes = base64.b64decode(image_b64)
+                with open(file_path, "wb") as f:
+                    f.write(image_bytes)
+                file_size = os.path.getsize(file_path)
+                print(
+                    f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB"
+                )
+                return True
+
+            # Content-Type tidak dikenali -- coba tulis langsung sebagai fallback terakhir,
+            # sesuai perilaku yang terbukti jalan di uji coba Anda.
             with open(file_path, "wb") as f:
                 f.write(response.content)
-            file_size = os.path.getsize(file_path)
-            print(f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB")
-            return True
+            if os.path.getsize(file_path) > 0:
+                print(
+                    "      ✅ Berhasil (Cloudflare, content-type tidak standar, ditulis mentah)"
+                )
+                return True
+            return False
 
-        # Bentuk 2: JSON dengan gambar ter-base64 di dalamnya.
-        if "json" in content_type:
-            data = response.json()
-            if not data.get("success", True):
-                errors = data.get("errors", [])
-                print(f"      ⚠️ Cloudflare mengembalikan error: {errors}")
-                return False
-            image_b64 = (data.get("result") or {}).get("image")
-            if not image_b64:
-                print("      ⚠️ Respons JSON Cloudflare tidak berisi data gambar.")
-                return False
-            image_bytes = base64.b64decode(image_b64)
-            with open(file_path, "wb") as f:
-                f.write(image_bytes)
-            file_size = os.path.getsize(file_path)
-            print(f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB")
-            return True
+        except requests.exceptions.Timeout:
+            print("      ⚠️ Timeout menghubungi Cloudflare.")
+            return False
+        except requests.exceptions.RequestException as e:
+            print(f"      ⚠️ Error koneksi ke Cloudflare: {e}")
+            return False
+        except (ValueError, KeyError) as e:
+            print(f"      ⚠️ Respons Cloudflare tidak bisa diproses: {e}")
+            return False
 
-        # Content-Type tidak dikenali -- coba tulis langsung sebagai fallback terakhir,
-        # sesuai perilaku yang terbukti jalan di uji coba Anda.
-        with open(file_path, "wb") as f:
-            f.write(response.content)
-        if os.path.getsize(file_path) > 0:
-            print(
-                "      ✅ Berhasil (Cloudflare, content-type tidak standar, ditulis mentah)"
-            )
-            return True
-        return False
-
-    except requests.exceptions.Timeout:
-        print("      ⚠️ Timeout menghubungi Cloudflare.")
-        return False
-    except requests.exceptions.RequestException as e:
-        print(f"      ⚠️ Error koneksi ke Cloudflare: {e}")
-        return False
-    except (ValueError, KeyError) as e:
-        print(f"      ⚠️ Respons Cloudflare tidak bisa diproses: {e}")
-        return False
+    # Kalau loop habis tanpa return (harusnya tidak pernah terjadi, tapi jaga-jaga).
+    return False
 
 
 def _build_pollinations_url(prompt: str, seed: int) -> str:
@@ -210,7 +232,7 @@ def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             print(f"   🎨 Mengunduh gambar (percobaan {attempt}/{MAX_RETRIES})...")
-            print(f"      Prompt: {prompt[:80]}...")
+            print(f"      Prompt: {prompt[:70]}...{prompt[-90:]}")
 
             response = requests.get(
                 url, headers=headers, timeout=REQUEST_TIMEOUT, stream=True

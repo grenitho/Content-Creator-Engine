@@ -16,6 +16,26 @@ def get_next_monday() -> date:
     return today + timedelta(days=days_ahead)
 
 
+def get_this_week_range():
+    """
+    Menghitung (start_date, num_days) untuk SISA minggu berjalan ini --
+    dari HARI INI sampai Minggu minggu ini (bukan minggu depan).
+
+    Dipakai saat mode='this_week': misalnya kalau hari ini Rabu, hasilnya
+    start_date=hari ini (Rabu), num_days=5 (Rabu, Kamis, Jumat, Sabtu, Minggu).
+    Kalau hari ini Senin, num_days=7 (Senin s/d Minggu penuh, minggu ini).
+
+    CATATAN: fungsi ini TIDAK menghapus data lama di Supabase -- pastikan baris
+    'content_plans' untuk tanggal-tanggal yang mau di-generate ulang sudah
+    dihapus manual dulu (lihat insert_content_plans di db.py, itu pakai INSERT
+    biasa, bukan upsert, jadi kalau barisnya masih ada akan konflik/duplikat,
+    bukan menimpa yang lama).
+    """
+    today = date.today()
+    num_days = 7 - today.weekday()  # Senin=0 -> 7 hari, Rabu=2 -> 5 hari, dst.
+    return today, num_days
+
+
 def _normalize_plan_keys(plan: dict) -> dict:
     """
     Menerjemahkan key JSON dari Gemini agar sesuai dengan nama kolom di database Supabase.
@@ -27,14 +47,33 @@ def _normalize_plan_keys(plan: dict) -> dict:
         "topik": plan.get("topik"),
         "caption": plan.get("caption"),
         "image_prompts": plan.get("image_prompts"),
-        "slide_texts": plan.get("slide_texts", []),  # <-- TAMBAHKAN INI
+        "slide_texts": plan.get("slide_texts", []),
     }
 
 
 def main():
     print("🚀 [PLANNER] Memulai proses perencanaan mingguan...")
-    start_date = get_next_monday()
-    print(f"📅 Tanggal mulai: {start_date.isoformat()}")
+
+    # PLAN_MODE dikirim dari input workflow_dispatch (lihat weekly-planner.yml).
+    # 'next_week' (default) = perilaku lama, dipakai cron mingguan normal tiap
+    # Sabtu -- generate 7 hari penuh mulai Senin depan.
+    # 'this_week' = generate dari HARI INI sampai Minggu minggu ini saja, dipakai
+    # kalau mau isi ulang/perbaiki sisa minggu yang sedang berjalan.
+    plan_mode = os.environ.get("PLAN_MODE", "next_week").strip() or "next_week"
+
+    if plan_mode == "this_week":
+        start_date, num_days = get_this_week_range()
+        print(
+            f"📅 Mode: SISA MINGGU INI -- dari {start_date.isoformat()} "
+            f"sampai Minggu ini ({num_days} hari)."
+        )
+    else:
+        start_date = get_next_monday()
+        num_days = 7
+        print(
+            f"📅 Mode: MINGGU DEPAN (default) -- mulai {start_date.isoformat()} "
+            f"({num_days} hari)."
+        )
 
     # 1. Ambil semua brand aktif
     brands = db.get_active_brands()
@@ -59,13 +98,13 @@ def main():
             print("📚 Mengambil histori konten sebelumnya...")
             history = db.get_recent_content_history(brand_id)
 
-            # B. Minta Gemini membuat rencana 7 hari
-            print("🧠 Memanggil Gemini untuk generate ide...")
+            # B. Minta Gemini membuat rencana (jumlah hari sesuai mode di atas)
+            print(f"🧠 Memanggil Gemini untuk generate ide ({num_days} hari)...")
             raw_plans = llm.generate_weekly_plan(
                 brand_name,
                 persona,
                 start_date,
-                num_days=7,
+                num_days=num_days,
                 previous_topics=history["topics"],
                 previous_visual_objects=history["visual_objects"],
             )
@@ -93,11 +132,14 @@ def main():
                     tg_chat_id=tg_chat,
                     article_url=article_url,
                     brand_name=brand_name,
-                    num_days=7,
+                    num_days=num_days,
                 )
             else:
                 # Fallback jika Telegraph gagal
-                summary_text = f"<b> Rencana Konten Minggu Depan ({brand_name})</b>\n\n"
+                label = (
+                    "Sisa Minggu Ini" if plan_mode == "this_week" else "Minggu Depan"
+                )
+                summary_text = f"<b>Rencana Konten {label} ({brand_name})</b>\n\n"
                 for plan in raw_plans:
                     summary_text += f"📅 <b>{plan['tanggal']}</b>\n{plan['topik']}\n\n"
                 tg_bot.send_text_message(tg_token, tg_chat, summary_text)
