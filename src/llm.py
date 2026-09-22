@@ -501,6 +501,24 @@ image_prompts hari ini maupun di histori objek visual di atas):
 - kabel data tergulung rapi di sebelah powerbank dan earphone
 - kalkulator dan tumpukan struk/nota di atas meja kerja
 
+ATURAN KHUSUS UNTUK SLIDE YANG MEMAKAI ANALOGI/KIASAN (SERING DILANGGAR):
+Kalau slide_texts[i] memakai kiasan/analogi (mis. "ibarat kasir instan berjalan", "kayak
+punya asisten pribadi", "serasa dikunci brankas"), JANGAN gambarkan kiasan itu SECARA
+HARFIAH sebagai ADEGAN/TEMPAT/ORANG BARU yang menggantikan total konteks aslinya —
+itu bikin gambar keluar jalur dari skenario yang sedang dibahas dan membingungkan
+pembaca yang scroll cepat (kelihatan seperti pindah topik). Objek/latar ASLI dari
+skenario yang sedang diceritakan (mis. mesin/portal parkir, kertas barcode, layar HP)
+WAJIB tetap jadi subjek utama gambar; kesan analoginya cukup dititipkan lewat detail
+kecil atau ekspresi (mis. layar HP menampilkan ikon struk/kwitansi kecil saat proses
+scan), BUKAN mengganti seluruh adegan jadi lokasi lain yang tidak disebut di cerita.
+Contoh SALAH: slide_text "kertas barcode itu ibarat kasir instan berjalan" (konteks:
+parkir mal) digambar sebagai "a cashier woman at a vintage shop counter" — ini
+menghilangkan konteks parkir sama sekali dan memunculkan orang/tempat baru yang tidak
+relevan dengan cerita. Contoh BENAR untuk kalimat yang sama: "a hand holding a phone
+with its camera scanning a small printed barcode ticket at a parking gate, a subtle
+receipt icon glowing faintly on the phone screen" — tetap di lokasi/objek yang sama
+dengan slide-slide sekitarnya, analoginya cuma "dititipkan" lewat ikon kecil di layar.
+
 Contoh prompt yang BENAR (lengkap dengan style anchor di akhir):
 ✅ "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen, warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
 ✅ "a wifi router with glowing indicator lights on a wooden shelf, warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
@@ -510,6 +528,7 @@ Contoh prompt yang SALAH (DILARANG):
 ❌ memunculkan narator padahal slide-nya tidak melibatkan reaksi dia secara langsung
 ❌ mengganti style anchor di akhir prompt dengan kata-kata lain (akan merusak konsistensi antar slide)
 ❌ memakai "laptop di meja kayu" di lebih dari 2 dari 5 image_prompts pada hari yang sama (terlalu monoton, variasikan)
+❌ menggambarkan analogi/kiasan secara harfiah sebagai tempat/orang baru yang tidak relevan dengan konteks cerita (lihat "ATURAN KHUSUS UNTUK SLIDE YANG MEMAKAI ANALOGI/KIASAN" di atas)
 
 Teks di 'slide_texts' akan ditempelkan di atas gambar oleh sistem, jadi gambar HANYA berisi ilustrasi adegan/objek, tanpa teks apapun di dalam gambar itu sendiri.
 """

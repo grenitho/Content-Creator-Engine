@@ -2,6 +2,7 @@
 import os
 import time
 import base64
+import random
 import requests
 import urllib.parse
 from typing import List, Optional
@@ -110,6 +111,21 @@ FONT_BOLD_PATH = "assets/fonts/Poppins-Bold.ttf"
 # kebaca di background apapun tanpa perlu bikin shadow manual berlapis-lapis.
 TEXT_COLOR = (255, 255, 255)
 STROKE_COLOR = (0, 0, 0)
+
+# CTA kecil yang SELALU ditempel di SLIDE TERAKHIR SAJA, di bawah kalimat penutup,
+# mengarahkan pembaca untuk baca caption (di sana ada tips lengkap + tagline brand
+# yang sudah dirotasi otomatis oleh _apply_rotating_tagline di llm.py).
+#
+# SENGAJA di-hardcode di sini (bukan diminta ke Gemini lewat slide_texts) supaya:
+# 1. 100% konsisten muncul tiap hari, tidak tergantung LLM "ingat" atau tidak.
+# 2. Tidak makan jatah kata di slide_texts[terakhir] yang sudah dibatasi ketat
+#    (maksimal 10 kata) untuk kalimat penutup yang merendah.
+# 3. Bisa dirotasi acak antar hari tanpa perlu ubah system instruction llm.py.
+CTA_VARIANTS: List[str] = [
+    "Cara lengkapnya ada di caption.",
+    "Detail langkahnya, cek caption ya.",
+    "Selengkapnya ada di caption postingan ini.",
+]
 
 
 # ==========================================
@@ -450,7 +466,11 @@ def _draw_bottom_gradient_band(
 
 
 def _overlay_text_on_image(
-    image_path: str, text: str, slide_number: int, total_slides: int
+    image_path: str,
+    text: str,
+    slide_number: int,
+    total_slides: int,
+    cta_text: Optional[str] = None,
 ) -> str:
     """
     Menempelkan teks di atas gambar.
@@ -460,6 +480,11 @@ def _overlay_text_on_image(
     versi ini SELALU menaruh teks di band bawah untuk SEMUA slide. Yang boleh beda
     hanya ukuran font (slide 1 / hook sedikit lebih besar biar nge-grab perhatian
     saat jadi cover carousel) -- posisi & gaya font tetap satu keluarga.
+
+    'cta_text': opsional, HANYA dipakai di slide terakhir (lihat generate_images).
+    Ditempel sebagai baris kecil TAMBAHAN di bawah kalimat penutup, mengarahkan
+    pembaca ke caption -- lihat CTA_VARIANTS untuk alasan kenapa ini dihardcode
+    di Python, bukan diminta ke Gemini.
     """
     img = Image.open(image_path).convert("RGBA")
     img = _normalize_tone(img)
@@ -473,6 +498,20 @@ def _overlay_text_on_image(
     lines = _wrap_text(text, font, max_text_width)
     line_height = int(font_size * 1.25)
     total_text_height = len(lines) * line_height
+
+    # CTA (kalau ada) pakai font jauh lebih kecil dari teks utama supaya jelas
+    # statusnya "keterangan tambahan", bukan bagian dari kalimat penutup itu sendiri.
+    cta_font = None
+    cta_lines: List[str] = []
+    cta_line_height = 0
+    cta_top_gap = 0
+    if cta_text:
+        cta_font_size = max(int(font_size * 0.42), int(height * 0.022))
+        cta_font = ImageFont.truetype(FONT_BOLD_PATH, cta_font_size)
+        cta_lines = _wrap_text(cta_text, cta_font, max_text_width)
+        cta_line_height = int(cta_font_size * 1.25)
+        cta_top_gap = int(cta_font_size * 0.9)
+        total_text_height += cta_top_gap + len(cta_lines) * cta_line_height
 
     bottom_margin = int(height * 0.07)
     top_margin = int(height * 0.05)
@@ -539,6 +578,25 @@ def _overlay_text_on_image(
             stroke_fill=STROKE_COLOR,
         )
 
+    # === BLOK CTA (HANYA SLIDE TERAKHIR) -- digambar di bawah kalimat penutup ===
+    if cta_text and cta_font and cta_lines:
+        cta_start_y = start_y + total_text_height - (len(cta_lines) * cta_line_height)
+        cta_stroke_width = max(1, int(cta_font.size * 0.05))
+        for i, line in enumerate(cta_lines):
+            bbox = draw.textbbox((0, 0), line, font=cta_font)
+            text_width = bbox[2] - bbox[0]
+            x = (width - text_width) // 2
+            y = cta_start_y + (i * cta_line_height)
+            draw.text(
+                (x, y),
+                line,
+                font=cta_font,
+                fill=TEXT_COLOR,
+                stroke_width=cta_stroke_width,
+                stroke_fill=STROKE_COLOR,
+            )
+    # === AKHIR BLOK CTA ===
+
     # Simpan gambar final (timpa yang lama). Konversi balik ke RGB karena
     # format JPEG tidak mendukung channel alpha (RGBA) yang dipakai untuk band.
     img.convert("RGB").save(image_path, quality=95, optimize=True)
@@ -599,6 +657,11 @@ def generate_images(
     }
     provider_counts = {"cloudflare": 0, "pollinations": 0}
 
+    # CTA slide terakhir: dipilih SEKALI per carousel (bukan per slide), acak dari
+    # CTA_VARIANTS -- lihat catatan di CTA_VARIANTS kenapa ini dihardcode di Python.
+    chosen_cta = random.choice(CTA_VARIANTS)
+    print(f'   💬 CTA slide terakhir carousel ini: "{chosen_cta}"')
+
     for i in range(num_slides):
         prompt = image_prompts[i]
         text = slide_texts[i]
@@ -619,7 +682,14 @@ def generate_images(
             # 2. Overlay teks di atas gambar
             print(f"   ✍️  Menempelkan teks pada slide {slide_num}...")
             try:
-                _overlay_text_on_image(file_path, text, slide_num, num_slides)
+                is_last_slide = slide_num == num_slides
+                _overlay_text_on_image(
+                    file_path,
+                    text,
+                    slide_num,
+                    num_slides,
+                    cta_text=chosen_cta if is_last_slide else None,
+                )
                 successful_paths.append(file_path)
                 print(
                     f"      ✅ Slide {slide_num} selesai! (provider: {provider_used})"
