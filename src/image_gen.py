@@ -28,7 +28,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 # CLOUDFLARE_ACCOUNT_ID (tanpa angka) dari setup lama, itu otomatis dipakai sebagai
 # akun tunggal (akun-1) -- tidak perlu migrasi paksa.
 CLOUDFLARE_IMAGE_MODEL = os.environ.get(
-    "CLOUDFLARE_IMAGE_MODEL", "@cf/leonardo/phoenix-1.0"
+    "CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"
 )
 CLOUDFLARE_REQUEST_TIMEOUT = 60
 
