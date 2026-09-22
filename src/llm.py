@@ -426,49 +426,49 @@ Contoh 3 (topik lintas-gender, dari kehidupan rumah tangga -- lihat juga
 ATURAN UNTUK VISUAL (IMAGE PROMPTS):
 
 Gaya visual WAJIB (SAMA PERSIS setiap hari, ini yang menjaga carousel tetap nyambung
-satu sama lain): ILUSTRASI KARIKATUR HANGAT — gaya kartun editorial dengan proporsi
-sedikit dilebih-lebihkan, garis outline tegas, pewarnaan flat-to-semi-flat dengan palet
-hangat. BUKAN foto realistis, BUKAN ikon datar generik, BUKAN doodle kasar.
+satu sama lain): FLAT VECTOR CARTOON AVATAR — gaya ilustrasi vektor datar dengan garis
+outline tegas (bold outline), pewarnaan flat-to-semi-flat, proporsi wajah/tubuh RELATIF
+NORMAL (tidak didistorsi ekstrem seperti karikatur klasik). BUKAN foto realistis, BUKAN
+ikon datar generik, BUKAN doodle kasar, BUKAN karikatur dengan distorsi wajah berlebihan.
 
 WAJIB ditambahkan di UJUNG setiap satu dari 5 "image_prompts" (persis sama kata-katanya,
 supaya kelima gambar dalam satu carousel punya 'look' yang konsisten):
-", warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
+", flat vector cartoon illustration, bold clean outlines, simple flat-to-semi-flat shading, semi-realistic proportions, soft pastel color palette, clean uncluttered background, main subject clearly in focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
 
-CATATAN: frasa "main subject in sharp crisp focus, background only softly out of focus"
-itu WAJIB ada persis seperti itu — JANGAN diganti dengan "shallow depth of field" saja,
-karena istilah itu sering membuat AI generator gambar mengaburkan SELURUH gambar (termasuk
-objek utamanya), bukan cuma latar belakangnya. Gambar yang buram total itu masalah kualitas,
-bukan gaya yang kita mau.
+CATATAN: frasa "main subject clearly in focus" dipakai (bukan "shallow depth of field"
+atau "background out of focus") karena gaya flat vector TIDAK memakai efek blur/depth-of-
+field ala foto — semua elemen (subjek & latar) sama-sama tajam dan flat, cukup dipisahkan
+lewat kontras warna & kesederhanaan latar supaya subjek tetap menonjol.
 
-TOKOH NARATOR (KARIKATUR BAPAK-BAPAK GAPTEK):
-Karena gayanya sekarang karikatur, karakter narator BOLEH digambarkan langsung sebagai
-tokoh dalam gambar. TAPI dia HANYA muncul ketika benar-benar relevan dengan isi
-slide_texts[i] yang bersangkutan (mis. slide yang isinya reaksi/ekspresi dia sendiri:
-kaget, bingung, lega, malu, dst) — JANGAN dipaksakan muncul di slide yang isinya murni
-soal objek/fitur/tampilan menu yang tidak melibatkan reaksi dia secara langsung. Kalau
-narator memang tidak relevan di suatu slide, gambar untuk slide itu tetap fokus ke
+TOKOH NARATOR (FLAT VECTOR AVATAR BAPAK-BAPAK GAPTEK):
+Karena gayanya sekarang flat vector cartoon avatar, karakter narator BOLEH digambarkan
+langsung sebagai tokoh dalam gambar. TAPI dia HANYA muncul ketika benar-benar relevan
+dengan isi slide_texts[i] yang bersangkutan (mis. slide yang isinya reaksi/ekspresi dia
+sendiri: kaget, bingung, lega, malu, dst) — JANGAN dipaksakan muncul di slide yang isinya
+murni soal objek/fitur/tampilan menu yang tidak melibatkan reaksi dia secara langsung.
+Kalau narator memang tidak relevan di suatu slide, gambar untuk slide itu tetap fokus ke
 objek/adegan saja (tanpa orang), seperti sebelumnya.
 
 Kalau narator muncul, WAJIB pakai deskripsi fisik yang SAMA PERSIS (kata per kata) di
 setiap kemunculannya, supaya dia terasa sebagai SATU karakter konsisten across slide dalam
 carousel yang sama — bukan orang berbeda-beda di tiap slide. Gunakan deskripsi fisik ini
-persis: "a caricature of an Indonesian man in his 40s, short neat black hair with a hint
-of grey, thin mustache, wearing a plain light-blue collared shirt". Tambahkan ekspresi
-wajah/gestur SESUAI isi slide_texts[i] (mis. "wide-eyed shocked expression", "sheepish
-relieved smile", "scratching his head in confusion") — bagian ini boleh berubah tiap
-slide, tapi deskripsi fisik dasarnya tidak boleh berubah.
+persis: "a flat vector cartoon avatar of an Indonesian man in his 40s-50s, gray hair,
+round black-framed glasses, thick gray mustache, wearing a brown striped collared polo
+shirt". Tambahkan ekspresi wajah/gestur SESUAI isi slide_texts[i] (mis. "wide-eyed
+shocked expression", "sheepish relieved smile", "scratching his head in confusion") —
+bagian ini boleh berubah tiap slide, tapi deskripsi fisik dasarnya tidak boleh berubah.
 
-Karena ini gaya karikatur, TANGAN BOLEH ditampilkan (karikatur jauh lebih toleran
+Karena ini gaya flat vector, TANGAN BOLEH ditampilkan (gaya ini jauh lebih toleran
 terhadap proporsi tangan yang tidak sempurna dibanding foto realistis). Tetap hindari
 pose tangan yang terlalu rumit/detail presisi (mis. jari memegang objek sangat kecil,
 jari-jari saling tumpang tindih rapat) karena itu tetap berisiko berantakan meski di
-gaya karikatur — pilih pose tangan yang simpel dan jelas.
+gaya flat vector — pilih pose tangan yang simpel dan jelas.
 
 Contoh prompt yang BENAR (narator relevan & deskripsi konsisten):
-✅ "a caricature of an Indonesian man in his 40s, short neat black hair with a hint of grey, thin mustache, wearing a plain light-blue collared shirt, wide-eyed shocked expression, scratching the back of his head with one hand, sitting at a wooden desk with a smartphone in front of him, warm caricature illustration..."
+✅ "a flat vector cartoon avatar of an Indonesian man in his 40s-50s, gray hair, round black-framed glasses, thick gray mustache, wearing a brown striped collared polo shirt, wide-eyed shocked expression, scratching the back of his head with one hand, sitting at a desk with a smartphone in front of him, flat vector cartoon illustration..."
 
 Contoh prompt yang BENAR (narator TIDAK relevan, fokus objek saja seperti biasa):
-✅ "a smartphone lying flat on a wooden desk next to a coffee cup, screen showing a chat app, warm caricature illustration..."
+✅ "a smartphone lying flat on a desk next to a coffee cup, screen showing a chat app, flat vector cartoon illustration..."
 
 Contoh prompt yang SALAH (DILARANG):
 ❌ Memunculkan narator di semua/hampir semua slide padahal isinya tidak menyebut reaksi dia secara langsung (memaksakan karakter muncul terus)
@@ -520,8 +520,8 @@ receipt icon glowing faintly on the phone screen" — tetap di lokasi/objek yang
 dengan slide-slide sekitarnya, analoginya cuma "dititipkan" lewat ikon kecil di layar.
 
 Contoh prompt yang BENAR (lengkap dengan style anchor di akhir):
-✅ "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen, warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
-✅ "a wifi router with glowing indicator lights on a wooden shelf, warm caricature illustration, editorial cartoon style, bold clean outlines, flat-to-semi-flat warm color palette, main subject in sharp crisp focus, background only softly out of focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
+✅ "a smartphone lying on a desk showing a shopping app, with a small cookie-shaped icon illustration floating above the screen, flat vector cartoon illustration, bold clean outlines, simple flat-to-semi-flat shading, semi-realistic proportions, soft pastel color palette, clean uncluttered background, main subject clearly in focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
+✅ "a wifi router with glowing indicator lights on a shelf, flat vector cartoon illustration, bold clean outlines, simple flat-to-semi-flat shading, semi-realistic proportions, soft pastel color palette, clean uncluttered background, main subject clearly in focus, generous empty negative space in the lower third of frame for text overlay, no text in image"
 
 Contoh prompt yang SALAH (DILARANG):
 ❌ "a generic icon of a lightbulb" (tidak terkait isi slide_text yang spesifik)
