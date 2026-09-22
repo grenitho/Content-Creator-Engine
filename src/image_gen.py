@@ -8,20 +8,75 @@ from typing import List, Optional
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 
 # ==========================================
-# KONFIGURASI -- CLOUDFLARE WORKERS AI (PROVIDER UTAMA)
+# KONFIGURASI -- CLOUDFLARE WORKERS AI (PROVIDER UTAMA, MULTI-AKUN ROUND-ROBIN)
 # ==========================================
 # WAJIB diset lewat environment variable / .env -- JANGAN PERNAH hardcode token
-# asli di kode ini (lihat CLOUDFLARE_API_TOKEN & CLOUDFLARE_ACCOUNT_ID di bawah).
-CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
-CLOUDFLARE_API_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN")
+# asli di kode ini.
+#
+# Mendukung sampai 3 akun Cloudflare: CLOUDFLARE_ACCOUNT_ID_1/2/3 +
+# CLOUDFLARE_API_TOKEN_1/2/3. Kuota "Neuron" gratis Cloudflare ternyata refresh
+# per-akun ~24 jam sejak request pertama (bukan jam 00:00 UTC serentak), jadi
+# dengan 3 akun kita bisa menggilir (round-robin) supaya total kuota harian
+# efektif jadi 3x lipat sebelum akhirnya jatuh ke Pollinations.
+#
+# Model tetap SATU dan dipakai bersama oleh ketiga akun (via CLOUDFLARE_IMAGE_MODEL).
+# Kalau suatu saat perlu model berbeda per akun, override per-akun juga didukung
+# lewat CLOUDFLARE_IMAGE_MODEL_1/2/3 (opsional, lihat _load_cloudflare_accounts).
+#
+# Kompatibilitas mundur: kalau tidak ada CLOUDFLARE_ACCOUNT_ID_1 di .env, tapi ada
+# CLOUDFLARE_ACCOUNT_ID (tanpa angka) dari setup lama, itu otomatis dipakai sebagai
+# akun tunggal (akun-1) -- tidak perlu migrasi paksa.
 CLOUDFLARE_IMAGE_MODEL = os.environ.get(
     "CLOUDFLARE_IMAGE_MODEL", "@cf/leonardo/phoenix-1.0"
 )
-CLOUDFLARE_ENDPOINT = (
-    f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}"
-    f"/ai/run/{CLOUDFLARE_IMAGE_MODEL}"
-)
 CLOUDFLARE_REQUEST_TIMEOUT = 60
+
+
+def _load_cloudflare_accounts() -> List[dict]:
+    """
+    Membaca sampai 3 akun Cloudflare dari environment variable, dalam bentuk
+    list of dict: {"id": ..., "token": ..., "model": ..., "label": "akun-N"}.
+    Akun yang ID/token-nya kosong dilewati (tidak dimasukkan ke list).
+    """
+    accounts = []
+    for i in range(1, 4):
+        acc_id = os.environ.get(f"CLOUDFLARE_ACCOUNT_ID_{i}")
+        token = os.environ.get(f"CLOUDFLARE_API_TOKEN_{i}")
+        if acc_id and token:
+            model = os.environ.get(
+                f"CLOUDFLARE_IMAGE_MODEL_{i}", CLOUDFLARE_IMAGE_MODEL
+            )
+            accounts.append(
+                {"id": acc_id, "token": token, "model": model, "label": f"akun-{i}"}
+            )
+
+    # Fallback kompatibilitas mundur: setup lama pakai CLOUDFLARE_ACCOUNT_ID tanpa
+    # angka. Cuma dipakai kalau BELUM ada satupun akun bernomor yang kebaca di atas.
+    if not accounts:
+        legacy_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+        legacy_token = os.environ.get("CLOUDFLARE_API_TOKEN")
+        if legacy_id and legacy_token:
+            accounts.append(
+                {
+                    "id": legacy_id,
+                    "token": legacy_token,
+                    "model": CLOUDFLARE_IMAGE_MODEL,
+                    "label": "akun-1",
+                }
+            )
+
+    return accounts
+
+
+CLOUDFLARE_ACCOUNTS = _load_cloudflare_accounts()
+
+
+def _cloudflare_endpoint(account: dict) -> str:
+    return (
+        f"https://api.cloudflare.com/client/v4/accounts/{account['id']}"
+        f"/ai/run/{account['model']}"
+    )
+
 
 # ==========================================
 # KONFIGURASI -- POLLINATIONS (PROVIDER FALLBACK)
@@ -69,129 +124,143 @@ def _ensure_temp_dir() -> str:
     return TEMP_DIR
 
 
-def _generate_image_cloudflare(prompt: str, file_path: str) -> bool:
+def _generate_image_cloudflare_account(
+    account: dict, prompt: str, file_path: str
+) -> bool:
     """
-    Generate gambar lewat Cloudflare Workers AI (provider UTAMA). Return True
-    kalau berhasil (file sudah ditulis ke file_path), False kalau gagal apapun
-    alasannya -- caller (di _generate_single_image) yang akan fallback ke
-    Pollinations kalau ini False.
+    Generate gambar lewat SATU akun Cloudflare tertentu. Return True kalau berhasil
+    (file sudah ditulis ke file_path), False kalau gagal apapun alasannya (rate
+    limit, auth salah, error lain) -- caller (_generate_image_cloudflare_multi)
+    yang akan lanjut coba akun berikutnya kalau ini False.
+
+    Tidak ada retry/wait di sini (beda dari versi single-akun sebelumnya): begitu
+    satu akun kena 429/limit, langsung pindah ke akun lain jauh lebih cepat
+    daripada menunggu Retry-After, karena sekarang ada 2 akun cadangan lain.
 
     Cloudflare Workers AI bisa membalas gambar dalam 2 bentuk tergantung model:
-    1. Bytes gambar MENTAH langsung di body response (seperti hasil uji coba
-       Anda dengan @cf/leonardo/phoenix-1.0).
-    2. JSON {"result": {"image": "<base64>"}, "success": true} (beberapa model
-       Workers AI lain memakai bentuk ini).
-    Kita tangani DUA-DUANYA supaya kode tetap jalan walau ganti model lewat
-    env var CLOUDFLARE_IMAGE_MODEL di kemudian hari.
+    1. Bytes gambar MENTAH langsung di body response.
+    2. JSON {"result": {"image": "<base64>"}, "success": true}.
+    Kita tangani DUA-DUANYA supaya kode tetap jalan walau ganti model.
     """
-    if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
-        print(
-            "      ⚠️ CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN tidak diset, "
-            "skip Cloudflare untuk gambar ini."
-        )
-        return False
-
+    endpoint = _cloudflare_endpoint(account)
     headers = {
-        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+        "Authorization": f"Bearer {account['token']}",
         "Content-Type": "application/json",
     }
     payload = {"prompt": prompt}
 
-    # Sampai 2x percobaan tambahan kalau kena 429 DAN Cloudflare memberi header
-    # Retry-After (artinya limitnya per-menit/throughput, bukan kuota harian yang
-    # habis total -- kalau memang kuota harian habis, Retry-After biasanya tidak
-    # ada/sangat lama, jadi kita tidak akan menunggu lama sia-sia).
-    max_attempts = 3
-    for attempt in range(1, max_attempts + 1):
-        try:
-            response = requests.post(
-                CLOUDFLARE_ENDPOINT,
-                headers=headers,
-                json=payload,
-                timeout=CLOUDFLARE_REQUEST_TIMEOUT,
+    try:
+        response = requests.post(
+            endpoint, headers=headers, json=payload, timeout=CLOUDFLARE_REQUEST_TIMEOUT
+        )
+
+        if response.status_code == 429:
+            print(
+                f"      ⚠️ {account['label']} kena rate limit / kuota Neuron habis (429)."
             )
+            return False
+        if response.status_code in (401, 403):
+            print(
+                f"      ⚠️ {account['label']} menolak akses (status {response.status_code}) "
+                f"-- cek ID/token akun ini di .env."
+            )
+            return False
+        if response.status_code != 200:
+            print(
+                f"      ⚠️ {account['label']} gagal (status {response.status_code}): "
+                f"{response.text[:150]}"
+            )
+            return False
 
-            if response.status_code == 429:
-                retry_after = response.headers.get("Retry-After")
-                if retry_after and attempt < max_attempts:
-                    wait_s = min(float(retry_after), 30)
-                    print(
-                        f"      ⚠️ Cloudflare 429 (percobaan {attempt}/{max_attempts}), "
-                        f"menunggu {wait_s:.0f}s sesuai Retry-After lalu coba lagi..."
-                    )
-                    time.sleep(wait_s)
-                    continue
-                print(
-                    "      ⚠️ Cloudflare kena rate limit / kuota Neuron harian habis (429)."
-                )
-                return False
-            if response.status_code in (401, 403):
-                print(
-                    f"      ⚠️ Cloudflare menolak akses (status {response.status_code}) -- "
-                    f"cek CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID."
-                )
-                return False
-            if response.status_code != 200:
-                print(
-                    f"      ⚠️ Cloudflare gagal (status {response.status_code}): "
-                    f"{response.text[:150]}"
-                )
-                return False
+        content_type = response.headers.get("Content-Type", "")
 
-            content_type = response.headers.get("Content-Type", "")
-
-            # Bentuk 1: bytes gambar mentah langsung di body.
-            if "image" in content_type:
-                with open(file_path, "wb") as f:
-                    f.write(response.content)
-                file_size = os.path.getsize(file_path)
-                print(
-                    f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB"
-                )
-                return True
-
-            # Bentuk 2: JSON dengan gambar ter-base64 di dalamnya.
-            if "json" in content_type:
-                data = response.json()
-                if not data.get("success", True):
-                    errors = data.get("errors", [])
-                    print(f"      ⚠️ Cloudflare mengembalikan error: {errors}")
-                    return False
-                image_b64 = (data.get("result") or {}).get("image")
-                if not image_b64:
-                    print("      ⚠️ Respons JSON Cloudflare tidak berisi data gambar.")
-                    return False
-                image_bytes = base64.b64decode(image_b64)
-                with open(file_path, "wb") as f:
-                    f.write(image_bytes)
-                file_size = os.path.getsize(file_path)
-                print(
-                    f"      ✅ Berhasil (Cloudflare)! Ukuran: {file_size / 1024:.1f} KB"
-                )
-                return True
-
-            # Content-Type tidak dikenali -- coba tulis langsung sebagai fallback terakhir,
-            # sesuai perilaku yang terbukti jalan di uji coba Anda.
+        # Bentuk 1: bytes gambar mentah langsung di body.
+        if "image" in content_type:
             with open(file_path, "wb") as f:
                 f.write(response.content)
-            if os.path.getsize(file_path) > 0:
+            file_size = os.path.getsize(file_path)
+            print(
+                f"      ✅ Berhasil ({account['label']})! Ukuran: {file_size / 1024:.1f} KB"
+            )
+            return True
+
+        # Bentuk 2: JSON dengan gambar ter-base64 di dalamnya.
+        if "json" in content_type:
+            data = response.json()
+            if not data.get("success", True):
+                errors = data.get("errors", [])
+                print(f"      ⚠️ {account['label']} mengembalikan error: {errors}")
+                return False
+            image_b64 = (data.get("result") or {}).get("image")
+            if not image_b64:
                 print(
-                    "      ✅ Berhasil (Cloudflare, content-type tidak standar, ditulis mentah)"
+                    f"      ⚠️ Respons JSON {account['label']} tidak berisi data gambar."
                 )
-                return True
-            return False
+                return False
+            image_bytes = base64.b64decode(image_b64)
+            with open(file_path, "wb") as f:
+                f.write(image_bytes)
+            file_size = os.path.getsize(file_path)
+            print(
+                f"      ✅ Berhasil ({account['label']})! Ukuran: {file_size / 1024:.1f} KB"
+            )
+            return True
 
-        except requests.exceptions.Timeout:
-            print("      ⚠️ Timeout menghubungi Cloudflare.")
-            return False
-        except requests.exceptions.RequestException as e:
-            print(f"      ⚠️ Error koneksi ke Cloudflare: {e}")
-            return False
-        except (ValueError, KeyError) as e:
-            print(f"      ⚠️ Respons Cloudflare tidak bisa diproses: {e}")
-            return False
+        # Content-Type tidak dikenali -- coba tulis langsung sebagai fallback terakhir.
+        with open(file_path, "wb") as f:
+            f.write(response.content)
+        if os.path.getsize(file_path) > 0:
+            print(
+                f"      ✅ Berhasil ({account['label']}, content-type tidak standar, ditulis mentah)"
+            )
+            return True
+        return False
 
-    # Kalau loop habis tanpa return (harusnya tidak pernah terjadi, tapi jaga-jaga).
+    except requests.exceptions.Timeout:
+        print(f"      ⚠️ Timeout menghubungi Cloudflare ({account['label']}).")
+        return False
+    except requests.exceptions.RequestException as e:
+        print(f"      ⚠️ Error koneksi ke Cloudflare ({account['label']}): {e}")
+        return False
+    except (ValueError, KeyError) as e:
+        print(
+            f"      ⚠️ Respons Cloudflare ({account['label']}) tidak bisa diproses: {e}"
+        )
+        return False
+
+
+def _generate_image_cloudflare_multi(prompt: str, file_path: str, state: dict) -> bool:
+    """
+    Coba generate gambar lewat akun-akun Cloudflare di CLOUDFLARE_ACCOUNTS secara
+    ROUND-ROBIN: mulai dari state["next_start"] (indeks akun setelah yang terakhir
+    dipakai sukses di slide sebelumnya), lalu berputar ke akun berikutnya.
+
+    Akun yang sudah gagal (rate limit/auth/error) di carousel ini ditandai di
+    state["unavailable"] dan otomatis dilewati di slide-slide berikutnya -- tidak
+    dicoba ulang, langsung skip ke akun lain yang masih hidup.
+
+    Return True kalau salah satu akun berhasil (file sudah ditulis), False kalau
+    SEMUA akun yang tersisa gagal (caller lalu fallback ke Pollinations).
+    """
+    accounts = CLOUDFLARE_ACCOUNTS
+    n = len(accounts)
+    if n == 0:
+        return False
+
+    order = [(state["next_start"] + k) % n for k in range(n)]
+    for idx in order:
+        if idx in state["unavailable"]:
+            continue
+        account = accounts[idx]
+        print(f"   🎨 Mencoba generate lewat Cloudflare ({account['label']})...")
+        if _generate_image_cloudflare_account(account, prompt, file_path):
+            # Slide berikutnya mulai dari akun SETELAH ini -- ini bagian "gilir"-nya,
+            # supaya beban merata di antara akun-akun yang masih hidup.
+            state["next_start"] = (idx + 1) % n
+            return True
+        state["unavailable"].add(idx)
+        print(f"      ↪️  Coba akun Cloudflare berikutnya...")
+
     return False
 
 
@@ -268,30 +337,31 @@ def _generate_single_image(
     prompt: str, file_path: str, seed: int, primary_state: dict
 ) -> Optional[str]:
     """
-    Generate SATU gambar dengan strategi: coba Cloudflare dulu (provider utama),
-    fallback ke Pollinations kalau Cloudflare gagal.
+    Generate SATU gambar dengan strategi: coba Cloudflare dulu, gilir (round-robin)
+    di antara CLOUDFLARE_ACCOUNTS yang masih hidup, baru fallback ke Pollinations
+    kalau SEMUA akun Cloudflare sudah gagal/limit.
 
     'primary_state' adalah dict mutable yang dibagi ANTAR SLIDE dalam satu carousel
-    (lihat generate_images) berisi {"available": bool}. Begitu Cloudflare gagal SATU
-    kali di carousel ini (rate limit, error, dll), 'available' langsung diset False
-    supaya slide-slide berikutnya TIDAK ikut mencoba Cloudflare lagi (percuma, karena
-    limit per-project biasanya berlaku untuk seluruh request berikutnya juga dalam
-    window waktu yang sama) -- langsung ke Pollinations, hemat waktu & request.
+    (lihat generate_images), isinya:
+      - "available": bool -- masih ada akun Cloudflare yang bisa dicoba?
+      - "unavailable": set indeks akun yang sudah gagal di carousel ini (di-skip
+        di slide-slide berikutnya, tidak dicoba ulang).
+      - "next_start": indeks akun tempat mulai mencoba di panggilan berikutnya
+        (round-robin -- geser setiap kali ada akun yang sukses).
 
     Return "cloudflare" / "pollinations" (provider yang berhasil), atau None kalau
-    kedua provider gagal.
+    semua provider gagal.
     """
     if primary_state["available"]:
-        print("   🎨 Mencoba generate lewat Cloudflare (provider utama)...")
-        if _generate_image_cloudflare(prompt, file_path):
+        if _generate_image_cloudflare_multi(prompt, file_path, primary_state):
             return "cloudflare"
         print(
-            "   ↪️  Cloudflare gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
+            "   ↪️  Semua akun Cloudflare gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
         )
         primary_state["available"] = False
     else:
         print(
-            "   ↪️  Cloudflare sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
+            "   ↪️  Cloudflare (semua akun) sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
         )
 
     if _download_single_image(prompt, file_path, seed):
@@ -511,7 +581,22 @@ def generate_images(
     )
 
     # State dibagi ANTAR SLIDE dalam carousel ini -- lihat docstring _generate_single_image.
-    primary_state = {"available": True}
+    num_accounts = len(CLOUDFLARE_ACCOUNTS)
+    if num_accounts > 0:
+        print(
+            f"   ☁️  Akun Cloudflare terdeteksi: {num_accounts} "
+            f"({', '.join(a['label'] for a in CLOUDFLARE_ACCOUNTS)})"
+        )
+    else:
+        print(
+            "   ⚠️ Tidak ada akun Cloudflare terdeteksi di .env, langsung pakai Pollinations."
+        )
+
+    primary_state = {
+        "available": num_accounts > 0,
+        "unavailable": set(),
+        "next_start": 0,
+    }
     provider_counts = {"cloudflare": 0, "pollinations": 0}
 
     for i in range(num_slides):
