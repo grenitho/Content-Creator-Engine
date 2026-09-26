@@ -31,6 +31,7 @@ client = genai.Client(api_key=api_key)
 # didukung di keluarga Gemini 3.x -- pastikan nama model ini tetap dari
 # keluarga tersebut kalau suatu saat diganti.
 MODEL_NAME = "gemini-3.5-flash-lite"
+MODEL_NAME_SEARCH = "gemini-2.5-flash-lite"
 
 
 # ==========================================
@@ -950,8 +951,8 @@ def _apply_rotating_tagline(
 def _call_gemini(system_instruction: str, prompt_user: str, needs_search: bool) -> str:
     """
     Wrapper tunggal untuk memanggil Gemini lewat SDK baru (`google-genai`).
-    `needs_search=True` mengaktifkan tool google_search (Grounding with Google
-    Search) -- HANYA dipanggil kalau batch hari ini punya minimal 1 hari
+    `needs_search=True` mengaktifkan tool google_search DAN menggunakan
+    model khusus search grounding (MODEL_NAME_SEARCH) -- HANYA dipanggil kalau batch hari ini punya minimal 1 hari
     berkategori "info_terkini" (lihat CONTENT_CATEGORIES & _assign_categories_for_days),
     supaya tool ini tidak diaktifkan terus-menerus dan boros kuota/biaya.
 
@@ -963,11 +964,15 @@ def _call_gemini(system_instruction: str, prompt_user: str, needs_search: bool) 
     Google AI Studio/Cloud Anda secara berkala untuk memastikan.
     """
     config: Dict[str, Any] = {"response_mime_type": "application/json"}
+
+    # TENTUKAN MODEL: Pakai model search jika needs_search=True, jika tidak pakai model reasoning default
+    active_model = MODEL_NAME_SEARCH if needs_search else MODEL_NAME
+
     if needs_search:
         config["tools"] = [{"google_search": {}}]
 
     response = client.models.generate_content(
-        model=MODEL_NAME,
+        model=active_model,  # <-- PERUBAHAN DI SINI: Menggunakan model yang sudah dipilih secara dinamis
         contents=[system_instruction, prompt_user],
         config=config,
     )
