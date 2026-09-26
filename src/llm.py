@@ -361,9 +361,10 @@ sebesar/secanggih itu" -- bukan fakta generik yang sudah semua orang tahu (misal
 #   (berita/buku/browsing santai), TIDAK wajib berujung tips actionable, cukup
 #   ditutup refleksi/fakta tambahan + tanya pendapat pembaca secara ringkas.
 # Tidak dijadwalkan tetap per hari (mis. Senin selalu tips_hp) -- assignment-nya
-# ACAK tiap generate (lihat _assign_categories_for_days), dengan SATU aturan
-# keras: kategori TIDAK BOLEH sama dengan hari sebelumnya, supaya feed tidak
-# terasa mengelompok jadi blok "tips HP 3 hari lalu baru ganti" atau sebaliknya.
+# ACAK tiap generate (lihat _assign_categories_for_days). "tips_hp" SENGAJA
+# dibuat jadi MINORITAS (1-2 hari per batch 7 hari, sisanya info_teknologi) --
+# sebelumnya assignment 50/50 bisa menghasilkan 3-4 hari tips HP dalam
+# seminggu, dirasa kebanyakan (lihat revisi berikutnya di bawah).
 CONTENT_CATEGORIES: Dict[str, Dict[str, Any]] = {
     "tips_hp": {
         "arc_templates": TIPS_ARC_TEMPLATES,
@@ -388,19 +389,49 @@ CONTENT_CATEGORIES: Dict[str, Dict[str, Any]] = {
 def _assign_categories_for_days(num_days: int) -> List[str]:
     """
     Menentukan kategori konten ("tips_hp" atau "info_teknologi") untuk tiap
-    hari. Acak, tapi tidak boleh sama dengan hari sebelumnya -- ini otomatis
-    juga mencegah 2-3 hari berturut-turut bertema sama seperti yang diminta,
-    karena begitu 1 hari beda, hari berikutnya juga wajib dicek ulang terhadap
-    hari SEBELUM itu (bukan cuma dibandingkan sekali di awal).
+    hari dalam SATU batch generate.
+
+    REVISI: "tips_hp" sekarang dibuat jadi MINORITAS, bukan 50/50 seperti versi
+    sebelumnya (yang ternyata menghasilkan 3-4 hari tips HP dalam seminggu --
+    kebanyakan). Aturannya:
+    - Batch pendek (num_days <= 4, mis. mode "this_week" pas hari Jumat/Sabtu):
+      HANYA 1 hari tips_hp, sisanya info_teknologi.
+    - Batch panjang (num_days >= 5, mis. 7 hari penuh ala weekly planner):
+      1 ATAU 2 hari tips_hp (dipilih acak), sisanya info_teknologi.
+    - Untuk num_days == 1 (dipakai saat regenerate 1 hari tanpa kategori
+      spesifik dari user): probabilitasnya dibuat MENDEKATI rasio mingguan
+      di atas (~1.5/7 =~ 20%), BUKAN 50/50, supaya konsisten dengan pola batch.
+    Hari-hari yang jadi tips_hp diusahakan TIDAK bersebelahan (retry beberapa
+    kali kalau hasil sampling kebetulan nempel), supaya makin tidak terasa
+    mengelompok.
     """
-    names = list(CONTENT_CATEGORIES.keys())
-    assignments: List[str] = []
-    last_name: Optional[str] = None
-    for _ in range(num_days):
-        candidates = [n for n in names if n != last_name]
-        chosen = random.choice(candidates or names)
-        assignments.append(chosen)
-        last_name = chosen
+    if num_days <= 0:
+        return []
+
+    if num_days == 1:
+        return random.choices(
+            population=["tips_hp", "info_teknologi"],
+            weights=[0.2, 0.8],
+            k=1,
+        )
+
+    tips_count = 1 if num_days <= 4 else random.choice([1, 2])
+    tips_count = min(tips_count, num_days)
+
+    def _has_adjacent(indices: List[int]) -> bool:
+        sorted_idx = sorted(indices)
+        return any(b - a == 1 for a, b in zip(sorted_idx, sorted_idx[1:]))
+
+    tips_indices = random.sample(range(num_days), k=tips_count)
+    if tips_count > 1:
+        for _ in range(10):
+            if not _has_adjacent(tips_indices):
+                break
+            tips_indices = random.sample(range(num_days), k=tips_count)
+
+    assignments = ["info_teknologi"] * num_days
+    for idx in tips_indices:
+        assignments[idx] = "tips_hp"
     return assignments
 
 
