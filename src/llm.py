@@ -5,7 +5,7 @@ import random
 import re
 from datetime import date, timedelta
 from typing import List, Dict, Any, Optional
-import google.generativeai as genai
+from google import genai
 from dotenv import load_dotenv
 
 # Memuat variabel dari file .env (untuk testing lokal)
@@ -14,19 +14,23 @@ load_dotenv()
 # ==========================================
 # INISIALISASI GEMINI API
 # ==========================================
+# CATATAN MIGRASI: sebelumnya pakai `google.generativeai` (SDK lama), sekarang
+# pindah ke `google-genai` (SDK baru resmi Google) -- WAJIB untuk pakai fitur
+# "Grounding with Google Search" (google_search tool) yang dipakai kategori
+# "info_terkini" di bawah. Install dengan `pip install google-genai` dan
+# update requirements.txt (ganti/tambahkan baris "google-genai", boleh hapus
+# baris "google-generativeai" yang lama kalau sudah tidak dipakai modul lain).
 api_key = os.environ.get("GEMINI_API_KEY")
 if not api_key:
     raise ValueError("❌ Error: GEMINI_API_KEY wajib diset di environment variables!")
 
-genai.configure(api_key=api_key)
+client = genai.Client(api_key=api_key)
 
-# Menggunakan Gemini 3.5 Flash Lite dengan JSON Mode
-# JSON Mode memaksa AI untuk HANYA mengembalikan string JSON yang valid,
-# sehingga kita tidak perlu pusing membersihkan teks tambahan (seperti "Tentu, ini JSONnya:...")
-model = genai.GenerativeModel(
-    model_name="gemini-3.5-flash-lite",
-    generation_config={"response_mime_type": "application/json"},
-)
+# Nama model Gemini yang dipakai untuk semua pemanggilan di file ini.
+# PENTING: fitur google_search tool (dipakai kategori "info_terkini") hanya
+# didukung di keluarga Gemini 3.x -- pastikan nama model ini tetap dari
+# keluarga tersebut kalau suatu saat diganti.
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 # ==========================================
@@ -351,20 +355,26 @@ sebesar/secanggih itu" -- bukan fakta generik yang sudah semua orang tahu (misal
 
 
 # ==========================================
-# KATEGORI KONTEN HARIAN: "tips_hp" vs "info_teknologi"
+# KATEGORI KONTEN HARIAN: "tips_hp" vs "info_teknologi" vs "info_terkini"
 # ==========================================
 # "tips_hp": gaya lama -- tips/trik penggunaan HP/aplikasi sehari-hari, narator
 #   tahu dari ngoprek sendiri atau dikasih tahu istri/anak/rekan kerja, WAJIB ada
 #   langkah konkret (nama menu/tombol) di salah satu slide.
-# "info_teknologi": kategori baru -- wawasan teknologi/sains/infrastruktur yang
-#   lebih luas (superkomputer, energi, luar angkasa, dsb), narator tahu dari BACA
-#   (berita/buku/browsing santai), TIDAK wajib berujung tips actionable, cukup
-#   ditutup refleksi/fakta tambahan + tanya pendapat pembaca secara ringkas.
+# "info_teknologi": wawasan teknologi/sains/infrastruktur yang lebih luas
+#   (superkomputer, energi, luar angkasa, dsb), narator tahu dari BACA (berita/
+#   buku/browsing santai) -- TAPI dari pengetahuan model, BUKAN pencarian live.
+#   TIDAK wajib berujung tips actionable, cukup ditutup refleksi/fakta tambahan
+#   + tanya pendapat pembaca secara ringkas.
+# "info_terkini": SATU slot khusus per minggu yang BENAR-BENAR pakai Google
+#   Search live (lihat "requires_search" & _build_system_instruction) supaya
+#   topiknya beneran berita/perkembangan teknologi yang sedang ramai HARI ITU,
+#   bukan dari ingatan lama model. Struktur cerita & aturan closing-nya sama
+#   dengan info_teknologi (pakai arc yang sama), bedanya cuma sumber faktanya.
 # Tidak dijadwalkan tetap per hari (mis. Senin selalu tips_hp) -- assignment-nya
 # ACAK tiap generate (lihat _assign_categories_for_days). "tips_hp" SENGAJA
-# dibuat jadi MINORITAS (1-2 hari per batch 7 hari, sisanya info_teknologi) --
-# sebelumnya assignment 50/50 bisa menghasilkan 3-4 hari tips HP dalam
-# seminggu, dirasa kebanyakan (lihat revisi berikutnya di bawah).
+# dibuat jadi MINORITAS (1-2 hari per batch 7 hari), dan "info_terkini" SENGAJA
+# dibatasi PALING BANYAK 1 hari per batch (supaya kuota Google Search grounding
+# tetap irit -- lihat catatan biaya di _assign_categories_for_days).
 CONTENT_CATEGORIES: Dict[str, Dict[str, Any]] = {
     "tips_hp": {
         "arc_templates": TIPS_ARC_TEMPLATES,
@@ -373,6 +383,7 @@ CONTENT_CATEGORIES: Dict[str, Dict[str, Any]] = {
             "Narator tahu ini dari ngoprek/coba-coba sendiri, atau dikasih tahu "
             "istri/anak remajanya di rumah/anak magang di kantor."
         ),
+        "requires_search": False,
     },
     "info_teknologi": {
         "arc_templates": INFO_ARC_TEMPLATES,
@@ -382,27 +393,48 @@ CONTENT_CATEGORIES: Dict[str, Dict[str, Any]] = {
             "santai -- BUKAN dari ngoprek HP sendiri, dan BUKAN dari cerita "
             "anak/istrinya (sumbernya bacaan, bukan orang di sekitar dia)."
         ),
+        "requires_search": False,
+    },
+    "info_terkini": {
+        "arc_templates": INFO_ARC_TEMPLATES,
+        "topic_hint_fn": _info_topic_domain_hints,
+        "source_flavor": (
+            "Narator baca berita SUNGGUHAN hari ini juga (bukan dari ingatan "
+            "lama) -- sistem mengizinkan pencarian Google KHUSUS untuk hari ini "
+            "supaya topiknya benar-benar sedang ramai/baru terjadi."
+        ),
+        "requires_search": True,
     },
 }
 
 
-def _assign_categories_for_days(num_days: int) -> List[str]:
+def _assign_categories_for_days(
+    num_days: int, enable_latest_info_day: bool = True
+) -> List[str]:
     """
-    Menentukan kategori konten ("tips_hp" atau "info_teknologi") untuk tiap
-    hari dalam SATU batch generate.
+    Menentukan kategori konten ("tips_hp", "info_teknologi", atau
+    "info_terkini") untuk tiap hari dalam SATU batch generate.
 
-    REVISI: "tips_hp" sekarang dibuat jadi MINORITAS, bukan 50/50 seperti versi
-    sebelumnya (yang ternyata menghasilkan 3-4 hari tips HP dalam seminggu --
-    kebanyakan). Aturannya:
-    - Batch pendek (num_days <= 4, mis. mode "this_week" pas hari Jumat/Sabtu):
-      HANYA 1 hari tips_hp, sisanya info_teknologi.
-    - Batch panjang (num_days >= 5, mis. 7 hari penuh ala weekly planner):
-      1 ATAU 2 hari tips_hp (dipilih acak), sisanya info_teknologi.
+    Aturan:
+    - "info_terkini" (pakai Google Search live, ada BIAYA/kuota, lihat catatan
+      di CONTENT_CATEGORIES) dibatasi PALING BANYAK 1 hari per batch, dan HANYA
+      muncul kalau num_days >= 5 (batch pendek seperti mode "this_week" yang
+      cuma sisa 2-4 hari sengaja dilewati, supaya tidak sampai TIAP kali
+      regenerate sisa minggu memicu query search baru). Bisa dimatikan lewat
+      enable_latest_info_day=False kalau suatu saat mau hemat kuota total.
+    - "tips_hp" dibuat MINORITAS: 1 hari kalau batch pendek (<=4 hari), atau
+      1-2 hari (acak) kalau batch panjang (>=5 hari) -- TIDAK termasuk slot
+      yang sudah dipakai "info_terkini".
+    - Sisanya "info_teknologi".
     - Untuk num_days == 1 (dipakai saat regenerate 1 hari tanpa kategori
-      spesifik dari user): probabilitasnya dibuat MENDEKATI rasio mingguan
-      di atas (~1.5/7 =~ 20%), BUKAN 50/50, supaya konsisten dengan pola batch.
-    Hari-hari yang jadi tips_hp diusahakan TIDAK bersebelahan (retry beberapa
-    kali kalau hasil sampling kebetulan nempel), supaya makin tidak terasa
+      spesifik dari user): HANYA dipilih dari tips_hp/info_teknologi dengan
+      probabilitas condong ke info_teknologi (~20%/80%) -- "info_terkini"
+      TIDAK di-random-kan otomatis di sini supaya tidak diam-diam memicu
+      search setiap kali admin regenerate 1 hari; kalau memang mau hari itu
+      pakai info_terkini, set eksplisit lewat parameter `category` di
+      regenerate_single_day.
+    Hari-hari "tips_hp" diusahakan TIDAK bersebelahan (retry beberapa kali
+    kalau hasil sampling kebetulan nempel), supaya makin tidak terasa
     mengelompok.
     """
     if num_days <= 0:
@@ -415,21 +447,28 @@ def _assign_categories_for_days(num_days: int) -> List[str]:
             k=1,
         )
 
+    remaining_indices = list(range(num_days))
+    assignments = ["info_teknologi"] * num_days
+
+    if enable_latest_info_day and num_days >= 5:
+        latest_idx = random.choice(remaining_indices)
+        assignments[latest_idx] = "info_terkini"
+        remaining_indices.remove(latest_idx)
+
     tips_count = 1 if num_days <= 4 else random.choice([1, 2])
-    tips_count = min(tips_count, num_days)
+    tips_count = min(tips_count, len(remaining_indices))
 
     def _has_adjacent(indices: List[int]) -> bool:
         sorted_idx = sorted(indices)
         return any(b - a == 1 for a, b in zip(sorted_idx, sorted_idx[1:]))
 
-    tips_indices = random.sample(range(num_days), k=tips_count)
+    tips_indices = random.sample(remaining_indices, k=tips_count)
     if tips_count > 1:
         for _ in range(10):
             if not _has_adjacent(tips_indices):
                 break
-            tips_indices = random.sample(range(num_days), k=tips_count)
+            tips_indices = random.sample(remaining_indices, k=tips_count)
 
-    assignments = ["info_teknologi"] * num_days
     for idx in tips_indices:
         assignments[idx] = "tips_hp"
     return assignments
@@ -524,27 +563,42 @@ OBJEK VISUAL YANG SUDAH SERING DIPAKAI (JANGAN DIULANG, cari objek/konsep visual
         roles = arc["slide_roles"]
         topic_hints = category_meta["topic_hint_fn"](k=5)
 
+        closing_style_hint = "; ".join(
+            random.sample(
+                INFO_CLOSING_STYLE_EXAMPLES,
+                k=min(3, len(INFO_CLOSING_STYLE_EXAMPLES)),
+            )
+        )
+
         if category == "tips_hp":
             category_rules = """- Kategori: TIPS HP -- salah satu slide (biasanya slide terakhir sebelum penutup)
   WAJIB memuat tips/cara konkret yang bisa langsung dicoba pembaca, dan WAJIB
   menyebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti
   'atur'/'cek pengaturan' tanpa keterangan di mana persis)."""
+        elif category == "info_terkini":
+            category_rules = f"""- Kategori: INFO TERKINI (BUKAN tips HP, dan BUKAN dari ingatan lama model) --
+  WAJIB PAKAI TOOL google_search yang tersedia untuk mencari topik teknologi
+  yang BENAR-BENAR sedang ramai/baru terjadi SEKITAR TANGGAL {date.today().isoformat()}
+  (boleh berita beberapa hari terakhir, tidak harus persis hari ini). JANGAN
+  mengarang seolah-olah baru terjadi kalau tidak ketemu lewat pencarian --
+  kalau hasil pencarian kurang meyakinkan, pilih topik teknologi umum yang
+  memang benar adanya berdasar hasil pencarian, jangan memastikan detail yang
+  tidak didukung hasil pencarian (angka/tanggal/nama spesifik HARUS berdasar
+  apa yang ditemukan, bukan tebakan). TIDAK wajib ada langkah/menu konkret,
+  fokus ke cerita "baru baca berita HARI INI soal ini", jelaskan dengan bahasa
+  awam. Slide penutup cukup refleksi singkat/fakta tambahan + tanya pendapat
+  pembaca secara RINGKAS (bukan ajakan diskusi panjang), kalimat WAJIB beda
+  dari hari-hari lain. Contoh RAGAM gaya penutup (jangan disalin utuh, cuma
+  inspirasi nada): {closing_style_hint}"""
         else:
-            category_rules = """- Kategori: INFO TEKNOLOGI (BUKAN tips HP) -- TIDAK wajib ada langkah/menu
+            category_rules = f"""- Kategori: INFO TEKNOLOGI (BUKAN tips HP) -- TIDAK wajib ada langkah/menu
   konkret untuk dipraktikkan. Fokus ke cerita "baru tahu fakta ini dari bacaan",
   penjelasan yang gampang dicerna orang awam, dan dampaknya ke kehidupan nyata.
   Slide penutup cukup refleksi singkat atau fakta tambahan kecil, lalu tanyakan
   pendapat pembaca secara RINGKAS (bukan ajakan diskusi panjang) -- WAJIB pakai
   kalimat yang beda dari hari-hari lain, jangan mengulang frasa penutup yang
   sama persis. Contoh RAGAM gaya penutup (jangan disalin utuh, cuma inspirasi
-  nada): {closing_examples}""".format(
-                closing_examples="; ".join(
-                    random.sample(
-                        INFO_CLOSING_STYLE_EXAMPLES,
-                        k=min(3, len(INFO_CLOSING_STYLE_EXAMPLES)),
-                    )
-                )
-            )
+  nada): {closing_style_hint}"""
 
         day_blocks.append(f"""Hari ke-{i + 1} (item array index {i}):
 {category_rules}
@@ -678,6 +732,13 @@ dipraktikkan, sumbernya dari bacaan, penutup cukup refleksi + tanya pendapat sin
 - slide 3: "Ternyata ada gedung raksasa isinya ribuan komputer"
 - slide 4 (dampak): "Gedung itu panas terus, jadi butuh pendingin sebesar itu juga"
 - slide 5 (penutup reflektif, bukan ajakan diskusi panjang): "Baru ngeh, secanggih itu di balik layar"
+
+=== ATURAN PEMAKAIAN TOOL google_search (KALAU TERSEDIA DI REQUEST INI) ===
+Tool google_search HANYA boleh dipakai untuk hari yang kategorinya "INFO TERKINI"
+(lihat instruksi per hari di bawah, ditandai jelas). SELAIN hari itu, JANGAN
+memanggil google_search sama sekali -- pakai pengetahuan yang sudah Anda punya
+saja, sama seperti hari-hari kategori lain. Ini penting supaya tidak boros
+panggilan pencarian untuk hari yang sebenarnya tidak butuh info real-time.
 
 === INSTRUKSI PER HARI (WAJIB DIIKUTI PERSIS, SESUAI URUTAN ARRAY) ===
 {day_instructions}
@@ -886,6 +947,33 @@ def _apply_rotating_tagline(
     return item
 
 
+def _call_gemini(system_instruction: str, prompt_user: str, needs_search: bool) -> str:
+    """
+    Wrapper tunggal untuk memanggil Gemini lewat SDK baru (`google-genai`).
+    `needs_search=True` mengaktifkan tool google_search (Grounding with Google
+    Search) -- HANYA dipanggil kalau batch hari ini punya minimal 1 hari
+    berkategori "info_terkini" (lihat CONTENT_CATEGORIES & _assign_categories_for_days),
+    supaya tool ini tidak diaktifkan terus-menerus dan boros kuota/biaya.
+
+    CATATAN BIAYA: Google memberi kuota gratis untuk Grounding with Google
+    Search (per dokumentasi resmi, ribuan query gratis/bulan pada keluarga
+    Gemini 3.x, baru kena biaya per-query setelah kuota itu habis). Untuk
+    pemakaian di sini (maksimal beberapa query per brand per minggu), ini
+    seharusnya jauh di bawah kuota gratis -- tapi tetap CEK dashboard billing
+    Google AI Studio/Cloud Anda secara berkala untuk memastikan.
+    """
+    config: Dict[str, Any] = {"response_mime_type": "application/json"}
+    if needs_search:
+        config["tools"] = [{"google_search": {}}]
+
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=[system_instruction, prompt_user],
+        config=config,
+    )
+    return response.text
+
+
 def _parse_json_response(text: str) -> Any:
     """
     Membersihkan respons JSON jika Gemini tetap menyisipkan markdown block
@@ -1041,14 +1129,13 @@ def generate_weekly_plan(
         previous_visual_objects,
     )
 
-    # Memanggil Gemini
-    response = model.generate_content(
-        [system_instruction, prompt_user],
-        generation_config={"response_mime_type": "application/json"},
-    )
+    # Memanggil Gemini -- aktifkan google_search HANYA kalau ada hari "info_terkini"
+    # di batch ini (lihat _call_gemini untuk catatan biaya/kuota).
+    needs_search = "info_terkini" in category_assignments
+    response_text = _call_gemini(system_instruction, prompt_user, needs_search)
 
     # Parse dan validasi hasil
-    parsed_data = _parse_json_response(response.text)
+    parsed_data = _parse_json_response(response_text)
 
     if not isinstance(parsed_data, list):
         raise ValueError("❌ Format JSON dari Gemini bukan berupa Array/List.")
@@ -1146,14 +1233,13 @@ def regenerate_single_day(
         previous_visual_objects,
     )
 
-    # Memanggil Gemini
-    response = model.generate_content(
-        [system_instruction, prompt_user],
-        generation_config={"response_mime_type": "application/json"},
-    )
+    # Memanggil Gemini -- aktifkan google_search HANYA kalau kategori hari ini
+    # "info_terkini" (lihat _call_gemini untuk catatan biaya/kuota).
+    needs_search = resolved_category == "info_terkini"
+    response_text = _call_gemini(system_instruction, prompt_user, needs_search)
 
     # Parse hasil
-    parsed_data = _parse_json_response(response.text)
+    parsed_data = _parse_json_response(response_text)
 
     # Karena kita minta 1 hari, pastikan hasilnya adalah list yang berisi 1 dictionary
     if isinstance(parsed_data, list) and len(parsed_data) > 0:
