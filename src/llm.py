@@ -698,6 +698,14 @@ boleh mulai dari pertanyaan ke diri sendiri, boleh mulai dari momen spesifik (ja
 tempat, siapa yang ada di situ), dsb. Tulis seperti bapak-bapak beneran cerita ke
 tetangga/grup WA, BUKAN seperti draft artikel yang dipoles rapi.
 
+ATURAN PANJANG TEKS SLIDE (PENTING UNTUK MENGHINDARI TEKS KAKU):
+Model ini cenderung merangkum teks menjadi terlalu pendek (di bawah 10 kata). ANDA DILARANG KERAS MERINGKAS. 
+Untuk slide 2, 3, 4, dan seterusnya (kecuali penutup), WAJIB tulis minimal 2 kalimat utuh (MINIMAL 20-30 KATA per slide). Gunakan kata hubung seperti 'soalnya', 'padahal', 'makanya', atau 'ternyata' untuk memanjangkan penjelasan secara natural layaknya orang bercerita.
+
+CONTOH GAYA BAHASA SLIDE (PERBEDAAN SINGKAT VS MENGALIR):
+❌ SALAH (Terlalu singkat/kaku): "Ternyata satelit ada yang terbang rendah. Jaraknya cuma ratusan kilometer."
+✅ BENAR (Bercerita/Detail - MINIMAL 20 KATA): "Ternyata tidak semua satelit itu mangkal jauh di luar angkasa. Ada juga satelit internet yang jalurnya sengaja dibuat berputar cepat di orbit rendah agar sinyal ke HP kita tidak lemot, ibarat ojek yang keliling berjaga di sekitar komplek."
+
 ATURAN KRONOLOGI (PALING SERING DILANGGAR, WAJIB DIPERHATIKAN):
 slide_roles pada "INSTRUKSI PER HARI" di bawah SUDAH diurutkan sesuai URUTAN WAKTU
 kejadian asli, dari yang paling awal terjadi (slide_texts[0]) sampai paling akhir
@@ -855,12 +863,12 @@ punya saja, sama seperti sebelumnya.
      "analisis_kompleksitas": "WAJIB ditulis SEBELUM slide_texts (field ini akan dibuang lagi oleh sistem sebelum disimpan, jadi bebas ditulis ringkas apa adanya -- fungsinya HANYA supaya Anda benar-benar mengevaluasi checklist di aturan #2 sebelum menulis slide, bukan langsung menulis 5 slide dari kebiasaan). Isi 1-2 kalimat: jawab checklist (a)/(b)/(c) di aturan #2, lalu simpulkan angka final jumlah slide yang akan dipakai dan alasannya singkat. Untuk kategori info_teknologi/info_terkini, LIHAT JUGA field 'detail_konkret_info' di bawah -- isi field itu DULU baru simpulkan jumlah slide di sini berdasarkan apakah fakta konkretnya muat digabung 1 slide atau butuh dipisah. Contoh: 'Tipsnya cuma 1 langkah menu, cukup diceritakan singkat. Pakai 5 slide.' atau 'Ada 3 langkah menu berbeda, kalau dipadatkan jadi generik. Pakai 7 slide.' atau 'Fakta konkretnya (lihat detail_konkret_info) butuh kalimat tambahan buat jelasin, tidak muat 1 slide kalau digabung penjelasan. Pakai 6 slide.'",
      "detail_konkret_info": "WAJIB diisi HANYA untuk kategori info_teknologi/info_terkini (untuk tips_hp, isi tanda '-' saja). Tulis SATU fakta konkret sungguhan (angka spesifik, nama negara/perusahaan/teknologi spesifik, atau perbandingan berangka) yang akan dipakai PERSIS di slide 'detail/dampak' sebelum penutup -- lihat checklist poin (d) di aturan #2. WAJIB benar-benar spesifik, BUKAN kalimat abstrak seperti 'penting buat masyarakat' atau 'berdampak besar' (kalimat seperti itu dianggap GAGAL mengisi field ini). Kalau untuk kategori info_terkini, fakta ini WAJIB diambil dari blok HASIL PENCARIAN yang disediakan (jangan mengarang angka). Contoh isi yang BENAR: 'baterai raksasa ini setara suplai listrik ke ribuan rumah selama beberapa jam' atau 'robotnya dipakai di lebih dari satu negara untuk eksplorasi laut dalam'. Contoh isi yang SALAH (jangan ditiru): 'ini penting buat kehidupan sehari-hari'.",
      "slide_texts": [
-       "WAJIB BERCERITA: Pastikan kalimat di dalam setiap slide memiliki gaya narasi yang mengalir dan kohesif layaknya penggalan dari cerita di caption, bukan sekadar poin-poin ringkasan yang kaku. Slide 1, sesuai role hari ini pada INSTRUKSI PER HARI di atas.",
-       "Slide 2, sesuai role hari ini.",
-       "Slide 3, sesuai role hari ini.",
-       "Slide 4, sesuai role hari ini (untuk tips_hp WAJIB memuat tips/cara konkret; untuk info_teknologi memuat dampak/detail tambahan, lihat instruksi per hari).",
-       "(OPSIONAL) Slide tambahan ke-5/6/7 -- HANYA ditulis kalau kesimpulan 'analisis_kompleksitas' di atas memang menyimpulkan perlu lebih dari 5 slide, MENERUSKAN peran slide sebelumnya (bukan peran baru). HAPUS baris opsional ini dari array kalau tidak dibutuhkan.",
-       "Slide PALING TERAKHIR di array ini, sesuai peran PENUTUP pada INSTRUKSI PER HARI -- WAJIB selalu jadi elemen TERAKHIR, apa pun jumlah total slide (5 sampai 8)."
+       "Slide 1 (Hook), sesuai role hari ini. (Boleh 12-15 kata).",
+       "WAJIB BERCERITA & DETAIL: Slide 2, sesuai role hari ini. WAJIB MINIMAL 20-30 KATA. JANGAN diringkas.",
+       "WAJIB BERCERITA & DETAIL: Slide 3, sesuai role hari ini. WAJIB MINIMAL 20-30 KATA. JANGAN diringkas.",
+       "WAJIB BERCERITA & DETAIL: Slide 4, sesuai role hari ini (untuk tips_hp WAJIB memuat tips/cara konkret; untuk info_teknologi memuat dampak/detail tambahan). WAJIB MINIMAL 20-30 KATA. JANGAN diringkas.",
+       "(OPSIONAL) WAJIB BERCERITA & DETAIL: Slide tambahan ke-5/6/7 -- HANYA ditulis kalau 'analisis_kompleksitas' menuntut slide ekstra. WAJIB MINIMAL 20-30 KATA. HAPUS jika tidak perlu.",
+       "Slide PALING TERAKHIR di array ini, sesuai peran PENUTUP pada INSTRUKSI PER HARI -- WAJIB selalu jadi elemen TERAKHIR (Maksimal 10-12 kata)."
      ],
      "image_prompts": [
        "Prompt bahasa Inggris 1 (Ilustrasi untuk Slide 1)",
