@@ -491,7 +491,7 @@ def _overlay_text_on_image(
     width, height = img.size
 
     is_hook = slide_number == 1
-    font_size = int(height * (0.075 if is_hook else 0.058))
+    font_size = int(height * (0.065 if is_hook else 0.048))
     font = ImageFont.truetype(FONT_BOLD_PATH, font_size)
 
     max_text_width = int(width * 0.86)
@@ -520,7 +520,7 @@ def _overlay_text_on_image(
     # aman 28%-55% tinggi gambar), bukan rasio tetap -- supaya teks pendek tidak
     # dapat band yang kebesaran, dan teks panjang tidak terpotong band yang kekecilan.
     band_height = min(
-        int(height * 0.60),
+        int(height * 0.75),
         max(int(height * 0.40), total_text_height + bottom_margin + top_margin),
     )
 

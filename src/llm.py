@@ -3,10 +3,12 @@ import os
 import json
 import random
 import re
+from collections import Counter
 from datetime import date, timedelta
 from typing import List, Dict, Any, Optional
 from google import genai
 from dotenv import load_dotenv
+from tavily import TavilyClient
 
 # Memuat variabel dari file .env (untuk testing lokal)
 load_dotenv()
@@ -14,24 +16,41 @@ load_dotenv()
 # ==========================================
 # INISIALISASI GEMINI API
 # ==========================================
-# CATATAN MIGRASI: sebelumnya pakai `google.generativeai` (SDK lama), sekarang
-# pindah ke `google-genai` (SDK baru resmi Google) -- WAJIB untuk pakai fitur
-# "Grounding with Google Search" (google_search tool) yang dipakai kategori
-# "info_terkini" di bawah. Install dengan `pip install google-genai` dan
-# update requirements.txt (ganti/tambahkan baris "google-genai", boleh hapus
-# baris "google-generativeai" yang lama kalau sudah tidak dipakai modul lain).
+# CATATAN MIGRASI (v9): sebelumnya kategori "info_terkini" pakai tool bawaan
+# Gemini "Grounding with Google Search" (google_search tool). Tool itu DIHAPUS
+# dari sini karena butuh Google Cloud Billing aktif untuk bisa dipakai sama
+# sekali -- kuota "gratis" yang disebut di halaman pricing Google baru berlaku
+# SETELAH billing di-attach, bukan di API key free-tier murni (sudah dicoba di
+# 4 model berbeda: gemini-2.5-flash-lite, gemini-2.5-flash, gemini-3.5-flash-lite,
+# gemini-3.8-flash -- semuanya 429 RESOURCE_EXHAUSTED karena alasan yang sama).
+#
+# Sebagai gantinya, kategori "info_terkini" sekarang pakai Tavily Search API
+# (lihat _fetch_tavily_context di bawah) untuk ambil berita teknologi terbaru,
+# hasilnya disuntikkan sebagai teks biasa ke prompt_user -- Gemini TIDAK lagi
+# melakukan pencarian sendiri, cuma "membaca" hasil yang sudah disediakan.
+# Karena itu, HANYA SATU model Gemini yang dipakai untuk semua kategori
+# (tidak perlu model "khusus search" lagi).
 api_key = os.environ.get("GEMINI_API_KEY")
 if not api_key:
     raise ValueError("❌ Error: GEMINI_API_KEY wajib diset di environment variables!")
 
 client = genai.Client(api_key=api_key)
 
-# Nama model Gemini yang dipakai untuk semua pemanggilan di file ini.
-# PENTING: fitur google_search tool (dipakai kategori "info_terkini") hanya
-# didukung di keluarga Gemini 3.x -- pastikan nama model ini tetap dari
-# keluarga tersebut kalau suatu saat diganti.
+# Nama model Gemini yang dipakai untuk SEMUA pemanggilan di file ini (semua
+# kategori, termasuk "info_terkini" -- lihat catatan migrasi v9 di atas).
 MODEL_NAME = "gemini-3.5-flash-lite"
-MODEL_NAME_SEARCH = "gemini-2.5-flash-lite"
+
+# ==========================================
+# INISIALISASI TAVILY (pengganti google_search grounding)
+# ==========================================
+# Dapat API key gratis (tanpa kartu kredit) di https://app.tavily.com/home
+# -- lihat panduan lengkap di README bagian "Setup Tavily API Key".
+# Sengaja TIDAK di-raise di sini seperti GEMINI_API_KEY, supaya brand/run yang
+# minggu ini tidak kebagian kategori "info_terkini" tetap bisa jalan normal
+# walau TAVILY_API_KEY belum diset. Errornya baru muncul (lihat
+# _fetch_tavily_context) kalau hari ini BENAR-BENAR butuh pencarian.
+tavily_api_key = os.environ.get("TAVILY_API_KEY")
+tavily_client = TavilyClient(api_key=tavily_api_key) if tavily_api_key else None
 
 
 # ==========================================
@@ -67,9 +86,9 @@ TIPS_ARC_TEMPLATES: List[Dict[str, Any]] = [
     {
         "name": "penasaran_dulu",
         "slide_roles": [
-            "Hook rasa penasaran/kebingungan awal. Maksimal 8 kata.",
-            "Apa yang tadinya dia kira/salah paham, atau awal ceritanya. Maksimal 15 kata.",
-            "Apa yang ternyata terjadi/penjelasan dengan analogi sehari-hari. Maksimal 15 kata.",
+            "Hook rasa penasaran/kebingungan awal. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Apa yang tadinya dia kira/salah paham, atau awal ceritanya. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Apa yang ternyata terjadi/penjelasan dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam kalimat utuh yang mengalir (sekitar 20-30 kata).",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
@@ -77,9 +96,9 @@ TIPS_ARC_TEMPLATES: List[Dict[str, Any]] = [
     {
         "name": "kejadian_dulu",
         "slide_roles": [
-            "Hook: momen kejadian/kesalahan konyol yang baru terjadi. Maksimal 8 kata.",
-            "Ceritakan kejadiannya lebih detail, apa akibat dari 'gak tau' itu. Maksimal 15 kata.",
-            "Ternyata ada fitur/cara yang bisa mencegah itu, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
+            "Hook: momen kejadian/kesalahan konyol yang baru terjadi. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Ceritakan kejadiannya lebih detail, apa akibat dari 'gak tau' itu. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Ternyata ada fitur/cara yang bisa mencegah itu, dijelaskan dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam kalimat utuh yang mengalir (sekitar 20-30 kata).",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
@@ -87,9 +106,9 @@ TIPS_ARC_TEMPLATES: List[Dict[str, Any]] = [
     {
         "name": "fakta_mengejutkan",
         "slide_roles": [
-            "Hook: satu fakta/statement mengejutkan yang bikin penasaran lanjut baca. Maksimal 8 kata.",
-            "Reaksi awal pas denger/nemu fakta itu (kaget, gak percaya, dst). Maksimal 15 kata.",
-            "Penjelasan kenapa itu bisa terjadi, pakai analogi sehari-hari. Maksimal 15 kata.",
+            "Hook: satu fakta/statement mengejutkan yang bikin penasaran lanjut baca. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Reaksi awal pas denger/nemu fakta itu (kaget, gak percaya, dst). Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Penjelasan kenapa itu bisa terjadi, pakai bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam kalimat utuh yang mengalir (sekitar 20-30 kata).",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
@@ -97,9 +116,9 @@ TIPS_ARC_TEMPLATES: List[Dict[str, Any]] = [
     {
         "name": "dulu_vs_sekarang",
         "slide_roles": [
-            "Hook: cara lama yang ribet yang selama ini dia lakukan. Maksimal 8 kata.",
-            "Ceritakan ribetnya cara lama itu, atau masalah yang sering muncul karenanya. Maksimal 15 kata.",
-            "Ternyata ada cara yang lebih simpel, dijelaskan dengan analogi sehari-hari. Maksimal 15 kata.",
+            "Hook: cara lama yang ribet yang selama ini dia lakukan. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Ceritakan ribetnya cara lama itu, atau masalah yang sering muncul karenanya. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Ternyata ada cara yang lebih simpel, dijelaskan dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Maksimal 15 kata.",
             "Apa yang SI NARATOR lakukan sendiri untuk mengatasi masalah ini. WAJIB pakai sudut pandang orang pertama ('Saya...', 'Terus saya...', 'Akhirnya saya...'). BUKAN instruksi ke pembaca ('Coba...', 'Lakukan...', 'Anda harus...'). WAJIB sebut NAMA MENU/TOMBOL/LETAK yang konkret (bukan kata kerja generik seperti 'kosongkan'/'atur'/'cek pengaturan' tanpa keterangan di mana) -- contoh: sebutkan nama menu/opsi persis seperti yang muncul di HP (mis. 'menu Baru Dihapus', 'folder Sampah di galeri'), bukan cuma 'folder sampahnya'. Maksimal 20 kata (boleh sedikit lebih panjang dari slide lain demi kejelasan tips).",
             "Penutup dengan sikap MERENDAH. WAJIB posisikan diri lebih rendah dari pembaca. Anggap pembaca lebih pintar/lebih update. CONTOH BENAR: 'Untung ada yang ngasih tahu, kalau tidak saya masih bingung' / 'Mungkin cuma saya yang telat tahu fitur ini' / 'Syukurlah sekarang sudah tahu caranya'. DILARANG KERAS kalimat yang menyiratkan audiens juga gaptek (misal: 'Yang lain juga baru tahu?', 'Pasti kalian juga gak tahu kan?'). Maksimal 10 kata.",
         ],
@@ -128,40 +147,40 @@ INFO_ARC_TEMPLATES: List[Dict[str, Any]] = [
     {
         "name": "fakta_mengejutkan_info",
         "slide_roles": [
-            "Hook: satu fakta/angka yang bikin kaget soal topik ini. Maksimal 8 kata.",
-            "Reaksi awal narator pas pertama kali baca/dengar fakta ini (kaget, gak nyangka, penasaran cari tahu lebih). Maksimal 15 kata.",
-            "Penjelasan kenapa/bagaimana itu bisa terjadi, pakai analogi sehari-hari yang gampang dibayangkan orang awam. Maksimal 18 kata.",
-            "Dampak atau kaitan fakta ini ke kehidupan orang biasa (bukan cuma teori) -- kenapa ini relevan buat pembaca, bukan cuma trivia kosong. Maksimal 18 kata.",
+            "Hook: satu fakta/angka yang bikin kaget soal topik ini. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Reaksi awal narator pas pertama kali baca/dengar fakta ini (kaget, gak nyangka, penasaran cari tahu lebih). Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Penjelasan kenapa/bagaimana itu bisa terjadi, jelaskan dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Dampak atau kaitan fakta ini ke kehidupan orang biasa (bukan cuma teori) -- kenapa ini relevan buat pembaca, bukan cuma trivia kosong. WAJIB sertakan detail konkret (angka, nama negara/perusahaan, atau perbandingan) di slide ini, JANGAN cuma mengulang fakta hook dengan kata lain. Maksimal 18 kata.",
             "Penutup: refleksi singkat ATAU satu fakta tambahan kecil, lalu tanyakan pendapat pembaca dengan kalimat yang RINGKAS dan BERVARIASI (bukan ajakan diskusi panjang). Maksimal 12 kata.",
         ],
     },
     {
         "name": "dulu_vs_sekarang_info",
         "slide_roles": [
-            "Hook: gambaran teknologi/cara lama sebelum ada perkembangan ini. Maksimal 8 kata.",
-            "Ceritakan keterbatasan/masalah cara lama itu, dari sudut pandang narator yang baru ngeh. Maksimal 15 kata.",
-            "Ternyata sekarang sudah berubah jadi apa, dijelaskan dengan analogi sehari-hari. Maksimal 18 kata.",
-            "Kenapa perubahan ini penting/berdampak buat orang biasa, bukan cuma buat ahli/perusahaan besar. Maksimal 18 kata.",
+            "Hook: gambaran teknologi/cara lama sebelum ada perkembangan ini. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Ceritakan keterbatasan/masalah cara lama itu, dari sudut pandang narator yang baru ngeh. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Ternyata sekarang sudah berubah jadi apa, jelaskan dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Kenapa perubahan ini penting/berdampak buat orang biasa, bukan cuma buat ahli/perusahaan besar. WAJIB sertakan detail konkret (angka, nama negara/perusahaan, atau perbandingan) di slide ini, JANGAN cuma mengulang fakta 'sekarang' di slide sebelumnya dengan kata lain. Maksimal 18 kata.",
             "Penutup: refleksi singkat ATAU fakta tambahan kecil, lalu tanyakan pendapat pembaca secara ringkas dan bervariasi. Maksimal 12 kata.",
         ],
     },
     {
         "name": "kok_bisa_info",
         "slide_roles": [
-            "Hook berupa pertanyaan 'kok bisa...' yang memancing rasa penasaran. Maksimal 8 kata.",
-            "Ceritakan momen narator jadi penasaran dan mulai cari tahu jawabannya (baca berita/buku/browsing). Maksimal 15 kata.",
-            "Jawaban/penjelasan intinya, pakai analogi sehari-hari yang familiar. Maksimal 18 kata.",
-            "Detail tambahan yang bikin penjelasan lebih lengkap/tidak menggantung (angka, contoh negara/perusahaan, atau perbandingan konkret). Maksimal 18 kata.",
+            "Hook berupa pertanyaan 'kok bisa...' yang memancing rasa penasaran. Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Ceritakan momen narator jadi penasaran dan mulai cari tahu jawabannya (baca berita/buku/browsing). Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Jawaban/penjelasan intinya, jelaskan dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Detail tambahan yang bikin penjelasan lebih lengkap/tidak menggantung: WAJIB sertakan angka, contoh negara/perusahaan, atau perbandingan konkret di slide ini -- JANGAN cuma menyebut ulang 'jawaban intinya' di slide sebelumnya pakai kalimat lain tanpa detail baru. Maksimal 18 kata.",
             "Penutup: refleksi singkat ATAU fakta tambahan kecil, lalu tanyakan pendapat pembaca secara ringkas dan bervariasi. Maksimal 12 kata.",
         ],
     },
     {
         "name": "perbandingan_info",
         "slide_roles": [
-            "Hook: dua hal yang sering dibandingkan orang terkait topik ini (mis. A vs B). Maksimal 8 kata.",
-            "Ceritakan narator awalnya mengira salah satu jauh lebih unggul/simpel dari yang lain. Maksimal 15 kata.",
-            "Ternyata perbandingannya lebih rumit dari itu, jelaskan bedanya dengan analogi sehari-hari. Maksimal 18 kata.",
-            "Konteks kapan yang satu lebih unggul dari yang lain (tidak mutlak selalu menang), dengan contoh konkret. Maksimal 18 kata.",
+            "Hook: dua hal yang sering dibandingkan orang terkait topik ini (mis. A vs B). Tulis dalam 1-2 kalimat utuh yang santai (sekitar 12-15 kata).",
+            "Ceritakan narator awalnya mengira salah satu jauh lebih unggul/simpel dari yang lain. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Ternyata perbandingannya lebih rumit dari itu, jelaskan bedanya dengan bahasa awam yang mengalir. Jika menggunakan analogi, pastikan analoginya tersampaikan utuh dalam kalimat, tidak menggantung. Tulis dalam 1-2 kalimat utuh yang mengalir (sekitar 20-25 kata).",
+            "Konteks kapan yang satu lebih unggul dari yang lain (tidak mutlak selalu menang), WAJIB dengan contoh konkret (angka/nama negara-perusahaan/perbandingan), JANGAN cuma pernyataan umum tanpa contoh. Maksimal 18 kata.",
             "Penutup: refleksi singkat ATAU fakta tambahan kecil, lalu tanyakan pendapat pembaca secara ringkas dan bervariasi. Maksimal 12 kata.",
         ],
     },
@@ -578,14 +597,15 @@ OBJEK VISUAL YANG SUDAH SERING DIPAKAI (JANGAN DIULANG, cari objek/konsep visual
   'atur'/'cek pengaturan' tanpa keterangan di mana persis)."""
         elif category == "info_terkini":
             category_rules = f"""- Kategori: INFO TERKINI (BUKAN tips HP, dan BUKAN dari ingatan lama model) --
-  WAJIB PAKAI TOOL google_search yang tersedia untuk mencari topik teknologi
-  yang BENAR-BENAR sedang ramai/baru terjadi SEKITAR TANGGAL {date.today().isoformat()}
-  (boleh berita beberapa hari terakhir, tidak harus persis hari ini). JANGAN
-  mengarang seolah-olah baru terjadi kalau tidak ketemu lewat pencarian --
-  kalau hasil pencarian kurang meyakinkan, pilih topik teknologi umum yang
-  memang benar adanya berdasar hasil pencarian, jangan memastikan detail yang
+  WAJIB gunakan HANYA informasi dari blok "HASIL PENCARIAN BERITA TEKNOLOGI
+  TERKINI" yang disediakan di bagian AKHIR prompt user (ditandai jelas) untuk
+  menentukan topik yang BENAR-BENAR sedang ramai/baru terjadi SEKITAR TANGGAL
+  {date.today().isoformat()} (boleh berita beberapa hari terakhir, tidak harus
+  persis hari ini). JANGAN mengarang seolah-olah baru terjadi kalau tidak ada
+  di blok hasil pencarian itu -- kalau isinya kurang meyakinkan/kosong, pilih
+  topik teknologi umum yang memang benar adanya, jangan memastikan detail yang
   tidak didukung hasil pencarian (angka/tanggal/nama spesifik HARUS berdasar
-  apa yang ditemukan, bukan tebakan). TIDAK wajib ada langkah/menu konkret,
+  apa yang ada di blok tersebut, bukan tebakan). TIDAK wajib ada langkah/menu konkret,
   fokus ke cerita "baru baca berita HARI INI soal ini", jelaskan dengan bahasa
   awam. Slide penutup cukup refleksi singkat/fakta tambahan + tanya pendapat
   pembaca secara RINGKAS (bukan ajakan diskusi panjang), kalimat WAJIB beda
@@ -601,17 +621,28 @@ OBJEK VISUAL YANG SUDAH SERING DIPAKAI (JANGAN DIULANG, cari objek/konsep visual
   sama persis. Contoh RAGAM gaya penutup (jangan disalin utuh, cuma inspirasi
   nada): {closing_style_hint}"""
 
+        role_lines = "\n".join(
+            f"  * slide_texts[{idx}] -> {role}" for idx, role in enumerate(roles)
+        )
+        closing_role = roles[-1]
+        pre_closing_role = roles[-2] if len(roles) > 1 else roles[-1]
+
         day_blocks.append(f"""Hari ke-{i + 1} (item array index {i}):
 {category_rules}
 - Sumber tahu narator hari ini: {category_meta['source_flavor']}
 - Narator hari ini: {persona['descriptor']}
 - Fokus analogi hari ini: {persona['analogy_domain']}
-- Struktur cerita "{arc['name']}":
-  * slide_texts[0] -> {roles[0]}
-  * slide_texts[1] -> {roles[1]}
-  * slide_texts[2] -> {roles[2]}
-  * slide_texts[3] -> {roles[3]}
-  * slide_texts[4] -> {roles[4]}
+- Struktur cerita "{arc['name']}" (BASELINE {len(roles)} slide):
+{role_lines}
+- WAJIB EVALUASI DULU (lewat field "analisis_kompleksitas", lihat aturan JUMLAH
+  SLIDE FLEKSIBEL di bagian bawah) apakah bagian peran "{pre_closing_role}" untuk
+  hari ini butuh dipecah jadi beberapa langkah/bagian supaya tidak generik/
+  menggantung. Kalau kesimpulannya YA, sisipkan slide tambahan TEPAT SEBELUM
+  slide penutup, MENERUSKAN peran yang sama (langkah/bagian lanjutan, BUKAN peran
+  baru). Peran "{closing_role}" WAJIB tetap jadi slide PALING TERAKHIR, apa pun
+  jumlah total slide akhirnya (5 sampai 8). JANGAN memaksa pas 5 kalau isinya
+  jadi kepotong/dangkal -- tapi JANGAN juga menambah slide kalau topiknya memang
+  sudah cukup dijelaskan di 5 slide.
 - Bank topik untuk hari ini:
 {topic_hints}""")
     day_instructions = "\n\n".join(day_blocks)
@@ -734,43 +765,110 @@ dipraktikkan, sumbernya dari bacaan, penutup cukup refleksi + tanya pendapat sin
 - slide 4 (dampak): "Gedung itu panas terus, jadi butuh pendingin sebesar itu juga"
 - slide 5 (penutup reflektif, bukan ajakan diskusi panjang): "Baru ngeh, secanggih itu di balik layar"
 
-=== ATURAN PEMAKAIAN TOOL google_search (KALAU TERSEDIA DI REQUEST INI) ===
-Tool google_search HANYA boleh dipakai untuk hari yang kategorinya "INFO TERKINI"
-(lihat instruksi per hari di bawah, ditandai jelas). SELAIN hari itu, JANGAN
-memanggil google_search sama sekali -- pakai pengetahuan yang sudah Anda punya
-saja, sama seperti hari-hari kategori lain. Ini penting supaya tidak boros
-panggilan pencarian untuk hari yang sebenarnya tidak butuh info real-time.
+Contoh 5 (kategori tips_hp, arc "kejadian_dulu", TOTAL 7 SLIDE -- ini contoh KAPAN
+dan BAGAIMANA slide tips dipecah jadi beberapa slide berurutan karena langkahnya
+lebih dari 2 menu berbeda; PERHATIKAN slide 4-5-6 sama-sama masih peran "tips",
+bukan peran baru, dan slide penutup TETAP di posisi paling akhir apa pun jumlah
+totalnya):
+- topik: "Ternyata Gini Caranya Balikin Foto Kehapus di HP"
+- analisis_kompleksitas: "Tips ini butuh 3 langkah menu berbeda (buka galeri -> masuk
+  menu 'Baru Dihapus' -> pilih foto -> pulihkan), kalau dipadatkan jadi 1 slide malah
+  jadi generik dan gampang salah ikut. Pakai 7 slide."
+- slide 1 (hook): "Panik Foto Anak Kehapus Gak Sengaja"
+- slide 2: "Saya kira udah hilang selamanya, langsung lemas"
+- slide 3: "Ternyata HP nyimpen 'tempat sampah' sendiri kayak di komputer"
+- slide 4 (tips, langkah 1): "Saya buka aplikasi Galeri, lalu masuk ke menu 'Baru Dihapus'"
+- slide 5 (tips, langkah 2, MENERUSKAN peran yang sama): "Di situ saya cari fotonya, ternyata masih ada"
+- slide 6 (tips, langkah 3, MENERUSKAN peran yang sama): "Saya pencet titik tiga, lalu pilih 'Pulihkan'"
+- slide 7 (penutup, WAJIB tetap paling akhir): "Untung ada menu ini, kalau tidak saya sudah nangis duluan"
+
+Contoh 6 (kategori info_teknologi, arc "dulu_vs_sekarang_info", TOTAL 8 SLIDE --
+ini contoh KAPAN topik dipecah jadi beberapa bagian karena perlu tahapan dulu ->
+transisi -> sekarang -> dampak, MASING-MASING dapat slide sendiri supaya tidak
+dangkal; slide 4-5 sama-sama masih peran "penjelasan sekarang", bukan peran baru):
+- topik: "Baru Tahu Ternyata Gini Cara Internet Nyambung ke Luar Negeri"
+- analisis_kompleksitas: "Topik ini ada 2 tahap yang perlu ruang sendiri: (1)
+  bagaimana caranya dulu vs sekarang, dan (2) kenapa itu penting buat orang biasa --
+  kalau dipadatkan jadi 5 slide, bagian dampaknya jadi kepotong. Pakai 8 slide."
+- slide 1 (hook): "Kok Internet Bisa Nyambung ke Negara Lain Ya?"
+- slide 2: "Saya kira semua data itu ngambang lewat sinyal di udara"
+- slide 3: "Ternyata dulu sempat pakai sinyal radio antar benua, hasilnya lambat"
+- slide 4 (sekarang, bagian 1): "Sekarang dipakai kabel raksasa di dasar laut antar benua"
+- slide 5 (sekarang, bagian 2, MENERUSKAN peran yang sama): "Kabelnya setipis selang taman tapi bisa bawa jutaan panggilan sekaligus"
+- slide 6 (dampak, bagian 1): "Makanya kalau kabel ini putus, internet satu negara bisa lemot mendadak"
+- slide 7 (dampak, bagian 2, MENERUSKAN peran yang sama): "Makanya banyak negara pesisir jadi rebutan buat jalur kabel baru"
+- slide 8 (penutup reflektif, bukan ajakan diskusi panjang, WAJIB tetap paling akhir): "Baru ngeh, internet secepat ini modalnya kabel fisik juga"
+
+=== ATURAN PEMAKAIAN BLOK HASIL PENCARIAN (KALAU ADA DI BAGIAN AKHIR PROMPT USER) ===
+Kalau di bagian AKHIR prompt user ada blok "HASIL PENCARIAN BERITA TEKNOLOGI
+TERKINI", blok itu HANYA relevan untuk hari yang kategorinya "INFO TERKINI"
+(lihat instruksi per hari di bawah, ditandai jelas). Untuk hari itu, WAJIB
+dasarkan topik dan detail HANYA pada isi blok tersebut. Untuk hari-hari
+LAINNYA, abaikan blok itu sepenuhnya -- pakai pengetahuan yang sudah Anda
+punya saja, sama seperti sebelumnya.
 
 === INSTRUKSI PER HARI (WAJIB DIIKUTI PERSIS, SESUAI URUTAN ARRAY) ===
 {day_instructions}
 
 === ATURAN SANGAT KETAT UNTUK TEKS & CAPTION ===
 1. Output HANYA dalam format JSON array yang valid. Jangan ada teks pembuka, penutup, atau markdown block.
-2. JUMLAH SLIDE FLEKSIBEL (5 hingga 8 slide). DEFAULT: 5 slide. PENGECUALIAN: Gunakan 6, 7, atau 8 slide HANYA JIKA pembahasannya (tips bertahap UNTUK hari tips_hp, atau penjelasan yang perlu beberapa bagian UNTUK hari info_teknologi) benar-benar membutuhkan pemecahan jadi beberapa langkah/bagian supaya tidak terpotong atau jadi generik. JANGAN memaksakan 5 slide kalau itu artinya isinya jadi kepotong/gak jelas -- lebih baik pakai 6-8 slide yang lengkap. Contoh kapan WAJIB nambah slide (tips_hp): tips yang perlu >2 langkah navigasi berbeda (mis. "buka galeri" -> "masuk ke menu tertentu" -> "pilih opsi tertentu" -> "konfirmasi" itu 4 langkah terpisah, JANGAN dipaksa jadi 1 kalimat 20 kata yang keburu generik seperti "kosongkan foldernya" -- pecah jadi 2 slide tips berurutan supaya tiap langkah tetap konkret dan menyebut nama menu/tombol yang jelas). Contoh kapan WAJIB nambah slide (info_teknologi): topik yang butuh dijelaskan bertahap (mis. dulu -> transisi -> sekarang -> dampak) atau ada 2 hal yang dibandingkan dan masing-masing perlu ruang sendiri supaya tidak jadi dangkal.
+2. JUMLAH SLIDE FLEKSIBEL (5 hingga 8 slide) -- TIDAK ADA JUMLAH "DEFAULT" YANG HARUS
+   DIKEJAR. Yang menentukan jumlah slide adalah KOMPLEKSITAS TOPIK HARI INI, bukan
+   kebiasaan/template. WAJIB isi field "analisis_kompleksitas" LEBIH DULU (sebelum
+   menulis "slide_texts", lihat urutan field di struktur JSON di bawah) untuk
+   mengevaluasi checklist berikut, baru kemudian tulis slide_texts dengan jumlah
+   PERSIS sesuai kesimpulan evaluasi itu:
+   a) Untuk hari tips_hp: apakah tipsnya butuh LEBIH dari 2 langkah navigasi berbeda
+      (mis. "buka galeri" -> "masuk menu tertentu" -> "pilih opsi tertentu" ->
+      "konfirmasi")? Kalau YA, WAJIB pecah jadi beberapa slide tips berurutan
+      (lihat "Contoh 5" di atas) -- JANGAN dipadatkan jadi 1 kalimat generik seperti
+      "kosongkan foldernya".
+   b) Untuk hari info_teknologi/info_terkini: apakah topiknya perlu dijelaskan
+      bertahap (dulu -> transisi -> sekarang -> dampak), atau ada 2 hal yang
+      dibandingkan dan masing-masing butuh ruang sendiri? Kalau YA, WAJIB tambah
+      slide (lihat "Contoh 6" di atas) supaya penjelasannya tidak dangkal.
+   c) Kalau jawaban (a)/(b) TIDAK, artinya topik hari ini memang cukup diceritakan
+      singkat -- JANGAN memaksakan menambah slide kalau tidak ada isi baru untuk
+      mengisinya (menambah slide kosong/mengulang sama buruknya dengan memaksakan
+      5 slide yang kepotong).
+   d) KHUSUS info_teknologi/info_terkini: SEBELUM menulis slide_texts, WAJIB isi
+      field "detail_konkret_info" (lihat struktur JSON di bawah) dengan SATU fakta
+      konkret sungguhan (angka, nama negara/perusahaan spesifik, atau perbandingan
+      berangka) yang akan dipakai PERSIS di slide "detail/dampak". Field ini WAJIB
+      terisi fakta yang benar-benar spesifik -- kalimat abstrak seperti "penting
+      buat masyarakat" atau "berdampak besar" TIDAK DIHITUNG dan akan dianggap
+      GAGAL mengisi field ini dengan benar. Kalau ternyata fakta konkret itu tidak
+      muat digabung dengan penjelasan di 1 slide (butuh kalimat tambahan untuk
+      menjelaskannya), JANGAN dipaksakan jadi 1 slide -- pisahkan jadi 2 slide
+      berurutan (satu penjelasan singkat, satu lagi khusus fakta konkret dari
+      field ini), MENERUSKAN peran yang sama. Ini berlaku juga untuk topik yang
+      sebenarnya cuma 1 tahap (bukan cuma topik yang secara struktur perlu >1
+      tahap seperti poin (b)).
+   Slide tambahan hasil pemecahan ini MENERUSKAN peran slide sebelumnya (bukan
+   peran baru), dan peran PENUTUP WAJIB selalu tetap jadi slide PALING TERAKHIR,
+   apa pun jumlah total slide akhirnya (5 sampai 8).
 3. Setiap item dalam array harus memiliki struktur persis seperti ini (JUMLAH elemen di slide_texts dan image_prompts HARUS SAMA, antara 5 hingga 8):
    {{
      "tanggal": "YYYY-MM-DD",
      "topik": "Judul singkat dari sudut pandang 'baru nemu/baru ngerti' (maksimal 10 kata)",
      "caption": "Caption lengkap gaya jurnal pribadi si narator, jujur dan personal, emoji secukupnya (jangan berlebihan). WAJIB LENGKAP & DETAIL -- JANGAN ada informasi yang menggantung/terpotong dibanding slide_texts; kalau hari ini kategori tips_hp, jabarkan ULANG tips dari slide_texts secara LEBIH DETAIL di sini (kalau tipsnya lebih dari 1 langkah, tulis berurutan, mis. '1) buka galeri, 2) masuk ke menu X, 3) pilih Y, 4) Z', sebutkan nama menu/tombol persis, JANGAN cuma mengulang kalimat singkat yang sama dengan slide tips); kalau hari ini kategori info_teknologi, jabarkan ULANG konteks/fakta dari slide_texts dengan detail tambahan (angka, contoh, latar belakang singkat) supaya pembaca yang cuma baca caption tanpa lihat slide tetap dapat gambaran utuh. WAJIB SELIPKAN 1-2 KATA KUNCI SEO yang relevan dengan topik hari ini secara NATURAL di dalam kalimat caption (bukan daftar keyword terpisah, bukan dipaksakan) -- pikirkan kata yang orang awam kemungkinan ketik di pencarian soal topik ini. Setelah cerita & detail lengkap, tulis SALAH SATU dari tagline berikut persis (sistem akan otomatis merapikan rotasinya, jadi tulis salah satu saja, jangan diparafrase): {BRAND_TAGLINES} -- baru setelah itu tulis 3-5 hashtag yang relevan dan mencakup variasi hashtag topik spesifik (bukan cuma hashtag generik seperti #teknologi).",
+     "analisis_kompleksitas": "WAJIB ditulis SEBELUM slide_texts (field ini akan dibuang lagi oleh sistem sebelum disimpan, jadi bebas ditulis ringkas apa adanya -- fungsinya HANYA supaya Anda benar-benar mengevaluasi checklist di aturan #2 sebelum menulis slide, bukan langsung menulis 5 slide dari kebiasaan). Isi 1-2 kalimat: jawab checklist (a)/(b)/(c) di aturan #2, lalu simpulkan angka final jumlah slide yang akan dipakai dan alasannya singkat. Untuk kategori info_teknologi/info_terkini, LIHAT JUGA field 'detail_konkret_info' di bawah -- isi field itu DULU baru simpulkan jumlah slide di sini berdasarkan apakah fakta konkretnya muat digabung 1 slide atau butuh dipisah. Contoh: 'Tipsnya cuma 1 langkah menu, cukup diceritakan singkat. Pakai 5 slide.' atau 'Ada 3 langkah menu berbeda, kalau dipadatkan jadi generik. Pakai 7 slide.' atau 'Fakta konkretnya (lihat detail_konkret_info) butuh kalimat tambahan buat jelasin, tidak muat 1 slide kalau digabung penjelasan. Pakai 6 slide.'",
+     "detail_konkret_info": "WAJIB diisi HANYA untuk kategori info_teknologi/info_terkini (untuk tips_hp, isi tanda '-' saja). Tulis SATU fakta konkret sungguhan (angka spesifik, nama negara/perusahaan/teknologi spesifik, atau perbandingan berangka) yang akan dipakai PERSIS di slide 'detail/dampak' sebelum penutup -- lihat checklist poin (d) di aturan #2. WAJIB benar-benar spesifik, BUKAN kalimat abstrak seperti 'penting buat masyarakat' atau 'berdampak besar' (kalimat seperti itu dianggap GAGAL mengisi field ini). Kalau untuk kategori info_terkini, fakta ini WAJIB diambil dari blok HASIL PENCARIAN yang disediakan (jangan mengarang angka). Contoh isi yang BENAR: 'baterai raksasa ini setara suplai listrik ke ribuan rumah selama beberapa jam' atau 'robotnya dipakai di lebih dari satu negara untuk eksplorasi laut dalam'. Contoh isi yang SALAH (jangan ditiru): 'ini penting buat kehidupan sehari-hari'.",
      "slide_texts": [
-       "Slide 1, sesuai role hari ini pada INSTRUKSI PER HARI di atas.",
+       "WAJIB BERCERITA: Pastikan kalimat di dalam setiap slide memiliki gaya narasi yang mengalir dan kohesif layaknya penggalan dari cerita di caption, bukan sekadar poin-poin ringkasan yang kaku. Slide 1, sesuai role hari ini pada INSTRUKSI PER HARI di atas.",
        "Slide 2, sesuai role hari ini.",
        "Slide 3, sesuai role hari ini.",
        "Slide 4, sesuai role hari ini (untuk tips_hp WAJIB memuat tips/cara konkret; untuk info_teknologi memuat dampak/detail tambahan, lihat instruksi per hari).",
-       "Slide 5, sesuai role hari ini (biasanya penutup).",
-       "Slide 6 (Opsional, hanya jika pembahasan perlu dipecah bertahap).",
-       "Slide 7 (Opsional, hanya jika pembahasan perlu dipecah bertahap).",
-       "Slide 8 (Opsional, hanya jika pembahasan perlu dipecah bertahap)."
+       "(OPSIONAL) Slide tambahan ke-5/6/7 -- HANYA ditulis kalau kesimpulan 'analisis_kompleksitas' di atas memang menyimpulkan perlu lebih dari 5 slide, MENERUSKAN peran slide sebelumnya (bukan peran baru). HAPUS baris opsional ini dari array kalau tidak dibutuhkan.",
+       "Slide PALING TERAKHIR di array ini, sesuai peran PENUTUP pada INSTRUKSI PER HARI -- WAJIB selalu jadi elemen TERAKHIR, apa pun jumlah total slide (5 sampai 8)."
      ],
      "image_prompts": [
        "Prompt bahasa Inggris 1 (Ilustrasi untuk Slide 1)",
        "Prompt bahasa Inggris 2 (Ilustrasi untuk Slide 2)",
        "Prompt bahasa Inggris 3 (Ilustrasi untuk Slide 3)",
        "Prompt bahasa Inggris 4 (Ilustrasi untuk Slide 4)",
-       "Prompt bahasa Inggris 5 (Ilustrasi untuk Slide 5)",
-       "Prompt bahasa Inggris 6 (Opsional, sesuaikan jumlah dengan slide_texts)",
-       "Prompt bahasa Inggris 7 (Opsional, sesuaikan jumlah dengan slide_texts)",
-       "Prompt bahasa Inggris 8 (Opsional, sesuaikan jumlah dengan slide_texts)"
+       "(OPSIONAL) Prompt bahasa Inggris untuk slide tambahan ke-5/6/7, sesuaikan jumlah persis dengan slide_texts",
+       "Prompt bahasa Inggris untuk slide PALING TERAKHIR (penutup)"
      ]
    }}
 {history_block}
@@ -948,31 +1046,106 @@ def _apply_rotating_tagline(
     return item
 
 
-def _call_gemini(system_instruction: str, prompt_user: str, needs_search: bool) -> str:
+def _fetch_tavily_context(target_date: date) -> str:
+    """
+    Mengambil beberapa berita teknologi terbaru lewat Tavily Search API, untuk
+    dipakai sebagai "bahan bacaan" kategori "info_terkini" -- MENGGANTIKAN tool
+    google_search bawaan Gemini (lihat catatan migrasi v9 di atas file ini).
+
+    Bedanya dengan grounding lama: di sini PYTHON yang melakukan pencarian
+    (bukan Gemini lewat tool call), hasilnya diformat jadi teks biasa, lalu
+    disuntikkan ke prompt_user oleh pemanggil (generate_weekly_plan /
+    regenerate_single_day). Gemini tinggal "membaca" teks itu, tidak melakukan
+    pencarian sendiri -- jadi tidak butuh billing Google Cloud sama sekali.
+
+    Cara dapat TAVILY_API_KEY (gratis, tanpa kartu kredit):
+    1. Buka https://app.tavily.com/home lalu daftar (bisa pakai akun Google/GitHub
+       atau email).
+    2. Setelah login, API key default sudah otomatis tersedia di halaman
+       Overview/Dashboard (biasanya diawali "tvly-...") -- tinggal di-copy,
+       tidak perlu bikin baru kecuali mau key terpisah untuk keperluan lain.
+    3. Tempel ke file .env lokal: TAVILY_API_KEY=tvly-xxxxxxxx
+       Untuk GitHub Actions: tambahkan sebagai Repository Secret baru
+       (Settings -> Secrets and variables -> Actions -> New repository secret),
+       nama secret TAVILY_API_KEY, lalu tambahkan juga ke bagian `env:` step
+       yang menjalankan run_planner.py di file workflow (.github/workflows/*.yml),
+       sama seperti GEMINI_API_KEY sudah ada di sana.
+    4. Free tier: 1.000 credit/bulan, TANPA kartu kredit, reset tiap awal bulan.
+       1 kali basic search = 1 credit. Pemakaian di sini cuma ±1x per brand per
+       minggu, jadi jauh di bawah kuota -- tapi tetap boleh dicek sisa kuotanya
+       di dashboard Tavily kalau curiga ada pemakaian lain yang tidak terduga.
+    """
+    if tavily_client is None:
+        raise ValueError(
+            "❌ Error: TAVILY_API_KEY belum diset di environment variables, tapi "
+            "hari ini butuh kategori 'info_terkini' yang perlu pencarian berita. "
+            "Lihat docstring _fetch_tavily_context di src/llm.py untuk cara dapat "
+            "API key gratisnya (app.tavily.com), lalu set TAVILY_API_KEY di .env "
+            "(lokal) atau GitHub Secrets (untuk GitHub Actions)."
+        )
+
+    query = "berita teknologi terbaru dan viral minggu ini"
+    try:
+        result = tavily_client.search(
+            query=query,
+            topic="news",
+            time_range="week",
+            max_results=5,
+            search_depth="basic",
+        )
+    except Exception as e:
+        raise RuntimeError(
+            f"❌ Gagal mengambil hasil pencarian dari Tavily: {e}"
+        ) from e
+
+    items = result.get("results", []) if isinstance(result, dict) else []
+    if not items:
+        return (
+            "=== HASIL PENCARIAN BERITA TEKNOLOGI TERKINI (via Tavily) ===\n"
+            "(Tidak ada hasil pencarian yang relevan ditemukan. Karena itu, JANGAN "
+            "mengarang seolah-olah ada berita baru -- pilih topik teknologi umum "
+            "yang memang benar adanya berdasarkan pengetahuan umum, dan jangan "
+            "memastikan detail/angka/tanggal spesifik yang tidak bisa dipastikan.)"
+        )
+
+    lines = [
+        "=== HASIL PENCARIAN BERITA TEKNOLOGI TERKINI "
+        f"(via Tavily, per sekitar {target_date.isoformat()}) ==="
+    ]
+    for idx, item in enumerate(items, start=1):
+        title = (item.get("title") or "").strip()
+        content = (item.get("content") or "").strip()
+        url = (item.get("url") or "").strip()
+        published = (item.get("published_date") or "").strip()
+        entry = f"{idx}. {title}"
+        if published:
+            entry += f" ({published})"
+        if content:
+            entry += f"\n   Ringkasan: {content[:400]}"
+        if url:
+            entry += f"\n   Sumber: {url}"
+        lines.append(entry)
+
+    return "\n".join(lines)
+
+
+def _call_gemini(system_instruction: str, prompt_user: str) -> str:
     """
     Wrapper tunggal untuk memanggil Gemini lewat SDK baru (`google-genai`).
-    `needs_search=True` mengaktifkan tool google_search DAN menggunakan
-    model khusus search grounding (MODEL_NAME_SEARCH) -- HANYA dipanggil kalau batch hari ini punya minimal 1 hari
-    berkategori "info_terkini" (lihat CONTENT_CATEGORIES & _assign_categories_for_days),
-    supaya tool ini tidak diaktifkan terus-menerus dan boros kuota/biaya.
 
-    CATATAN BIAYA: Google memberi kuota gratis untuk Grounding with Google
-    Search (per dokumentasi resmi, ribuan query gratis/bulan pada keluarga
-    Gemini 3.x, baru kena biaya per-query setelah kuota itu habis). Untuk
-    pemakaian di sini (maksimal beberapa query per brand per minggu), ini
-    seharusnya jauh di bawah kuota gratis -- tapi tetap CEK dashboard billing
-    Google AI Studio/Cloud Anda secara berkala untuk memastikan.
+    CATATAN MIGRASI v9: dulu ada parameter `needs_search` yang mengaktifkan
+    tool google_search + ganti model ke MODEL_NAME_SEARCH. Ini DIHAPUS --
+    lihat catatan migrasi di bagian atas file ini soal alasannya (grounding
+    butuh Cloud Billing aktif). Sekarang SEMUA pemanggilan pakai MODEL_NAME
+    yang sama; kalau hari ini butuh info terkini, konteks pencarian sudah
+    disuntikkan ke `prompt_user` sebelum fungsi ini dipanggil (lihat
+    _fetch_tavily_context, dipanggil dari generate_weekly_plan /
+    regenerate_single_day).
     """
     config: Dict[str, Any] = {"response_mime_type": "application/json"}
 
-    # TENTUKAN MODEL: Pakai model search jika needs_search=True, jika tidak pakai model reasoning default
-    active_model = MODEL_NAME_SEARCH if needs_search else MODEL_NAME
-
-    if needs_search:
-        config["tools"] = [{"google_search": {}}]
-
     response = client.models.generate_content(
-        model=active_model,  # <-- PERUBAHAN DI SINI: Menggunakan model yang sudah dipilih secara dinamis
+        model=MODEL_NAME,
         contents=[system_instruction, prompt_user],
         config=config,
     )
@@ -1062,9 +1235,135 @@ def _warn_if_missing_tip(item: Dict[str, Any], category: str = "tips_hp") -> Non
         )
 
 
+def _log_and_strip_complexity_analysis(
+    item: Dict[str, Any], category: str = "tips_hp"
+) -> Dict[str, Any]:
+    """
+    Field "analisis_kompleksitas" dan "detail_konkret_info" HANYA scratch-space
+    supaya Gemini dipaksa mengevaluasi & memutuskan jumlah slide SEBELUM menulis
+    "slide_texts" (lihat aturan #2 di _build_system_instruction) -- bukan field
+    yang dipakai downstream (posting/DB/dsb). Di sini kita print dulu isinya untuk
+    kebutuhan monitoring (supaya bisa dicek manual apakah reasoning-nya masuk
+    akal), lalu buang kedua field itu dari dict supaya struktur data yang
+    dikembalikan tetap sama seperti sebelum revisi ini (tidak menambah key baru
+    yang tidak diharapkan pemanggil lain).
+
+    Untuk "detail_konkret_info" (khusus kategori info_teknologi/info_terkini),
+    kita juga cross-check dengan heuristik kata kunci/angka yang sama seperti
+    _warn_if_info_detail_too_generic -- kalau field ini SENDIRI ternyata masih
+    generik (model gagal patuh walau sudah diminta eksplisit), itu tanda checklist
+    poin (d) masih belum cukup dipatuhi dan perlu direvisi lagi.
+    """
+    analisis = item.pop("analisis_kompleksitas", None)
+    detail_konkret = item.pop("detail_konkret_info", None)
+    jumlah_slide = len(item.get("slide_texts", []))
+
+    if analisis:
+        print(
+            f"   🧮 [{item.get('tanggal', '?')}] analisis_kompleksitas -> {analisis} "
+            f"(jumlah slide_texts final: {jumlah_slide})"
+        )
+
+    if category in ("info_teknologi", "info_terkini"):
+        if not detail_konkret or detail_konkret.strip() in ("-", ""):
+            print(
+                f"   ⚠️ [{item.get('tanggal', '?')}] Field 'detail_konkret_info' "
+                f"kosong/tidak diisi walau kategorinya info_teknologi/info_terkini "
+                f"(cek manual, kemungkinan checklist poin (d) tidak dipatuhi)."
+            )
+        else:
+            lower_detail = detail_konkret.lower()
+            has_digit = any(ch.isdigit() for ch in lower_detail)
+            has_marker = any(m in lower_detail for m in _INFO_CONCRETENESS_MARKERS)
+            flag = "" if (has_digit or has_marker) else " ⚠️ (masih terlihat generik)"
+            print(
+                f"   🔎 [{item.get('tanggal', '?')}] detail_konkret_info -> "
+                f'"{detail_konkret}"{flag}'
+            )
+
+    return item
+
+
+def _log_slide_count_distribution(items: List[Dict[str, Any]]) -> None:
+    """
+    Mencatat distribusi jumlah slide dalam SATU batch generate (mis. 5:4, 6:2, 7:1),
+    supaya efektivitas revisi "JUMLAH SLIDE FLEKSIBEL" (lihat _build_system_instruction
+    & _log_and_strip_complexity_analysis) bisa diverifikasi lewat data dari waktu ke
+    waktu -- bukan cuma kesan/anekdot dari cek manual satu-dua hari.
+    """
+    counts = Counter(len(item.get("slide_texts", [])) for item in items)
+    distribusi = ", ".join(
+        f"{jumlah} slide: {total} hari" for jumlah, total in sorted(counts.items())
+    )
+    print(f"   📊 Distribusi jumlah slide batch ini -> {distribusi}")
+
+
+_INFO_CONCRETENESS_MARKERS = (
+    "persen",
+    "%",
+    "kali lipat",
+    " kali ",
+    "juta",
+    "miliar",
+    "triliun",
+    "ribu",
+    " km",
+    "kilometer",
+    "meter",
+    "detik",
+    "menit per",
+    "jam",
+    "tahun ",
+    "watt",
+    "derajat",
+    "ton",
+    "misalnya",
+    "contohnya",
+    "dibanding",
+    "seperti di",
+    "di negara",
+    "di amerika",
+    "di jepang",
+    "di eropa",
+    "di china",
+    "di korea",
+    "di india",
+    "rp",
+    "dollar",
+    "dolar",
+)
+
+
+def _warn_if_info_detail_too_generic(item: Dict[str, Any], category: str) -> None:
+    """
+    Pengecekan ringan (heuristik kata kunci/angka, BUKAN pemblokir) khusus untuk
+    kategori info_teknologi/info_terkini -- membantu memantau apakah slide
+    "detail/dampak" (slide sebelum penutup, roles[-2] pada INFO_ARC_TEMPLATES,
+    lihat checklist poin (d) di _build_system_instruction) benar-benar sudah
+    berisi detail konkret (angka/nama negara-perusahaan/perbandingan), atau
+    masih generic restatement dari fakta hook. Ini murni untuk MONITORING lewat
+    log (dicek manual belakangan), bukan validasi yang menolak/mengubah hasil,
+    supaya bisa dipantau kalau grey-zone case seperti ini masih sering muncul.
+    """
+    if category not in ("info_teknologi", "info_terkini"):
+        return
+    slide_texts = item.get("slide_texts", [])
+    if len(slide_texts) < 2:
+        return
+    detail_slide = slide_texts[-2].lower()
+    has_digit = any(ch.isdigit() for ch in detail_slide)
+    has_marker = any(m in detail_slide for m in _INFO_CONCRETENESS_MARKERS)
+    if not (has_digit or has_marker):
+        print(
+            f"   ⚠️ Slide detail/dampak untuk tanggal {item.get('tanggal', '?')} "
+            f"sepertinya masih generik, belum ada angka/contoh konkret (cek manual): "
+            f'"{slide_texts[-2]}"'
+        )
+
+
 def _warn_if_invalid_slide_count(item: Dict[str, Any]) -> None:
     """
-    Pengecekan ringan untuk memastikan jumlah slide berada di rentang 5-7
+    Pengecekan ringan untuk memastikan jumlah slide berada di rentang 5-8
     dan jumlah slide_texts sama dengan image_prompts.
     """
     slide_texts = item.get("slide_texts", [])
@@ -1134,10 +1433,15 @@ def generate_weekly_plan(
         previous_visual_objects,
     )
 
-    # Memanggil Gemini -- aktifkan google_search HANYA kalau ada hari "info_terkini"
-    # di batch ini (lihat _call_gemini untuk catatan biaya/kuota).
+    # Ambil konteks berita via Tavily HANYA kalau ada hari "info_terkini" di
+    # batch ini (menggantikan tool google_search -- lihat catatan migrasi v9
+    # di bagian atas file & docstring _fetch_tavily_context).
     needs_search = "info_terkini" in category_assignments
-    response_text = _call_gemini(system_instruction, prompt_user, needs_search)
+    if needs_search:
+        search_context = _fetch_tavily_context(start_date)
+        prompt_user = f"{prompt_user}\n\n{search_context}"
+
+    response_text = _call_gemini(system_instruction, prompt_user)
 
     # Parse dan validasi hasil
     parsed_data = _parse_json_response(response_text)
@@ -1150,9 +1454,13 @@ def generate_weekly_plan(
             category_assignments[i] if i < len(category_assignments) else "tips_hp"
         )
         _warn_if_missing_tip(item, category)
+        _warn_if_info_detail_too_generic(item, category)
         _warn_if_invalid_slide_count(item)
+        _log_and_strip_complexity_analysis(item, category)
         _strip_emoji_from_slide_texts(item)
         _apply_rotating_tagline(item, i)
+
+    _log_slide_count_distribution(parsed_data)
 
     return parsed_data
 
@@ -1238,10 +1546,15 @@ def regenerate_single_day(
         previous_visual_objects,
     )
 
-    # Memanggil Gemini -- aktifkan google_search HANYA kalau kategori hari ini
-    # "info_terkini" (lihat _call_gemini untuk catatan biaya/kuota).
+    # Ambil konteks berita via Tavily HANYA kalau kategori hari ini "info_terkini"
+    # (menggantikan tool google_search -- lihat catatan migrasi v9 & docstring
+    # _fetch_tavily_context).
     needs_search = resolved_category == "info_terkini"
-    response_text = _call_gemini(system_instruction, prompt_user, needs_search)
+    if needs_search:
+        search_context = _fetch_tavily_context(target_date)
+        prompt_user = f"{prompt_user}\n\n{search_context}"
+
+    response_text = _call_gemini(system_instruction, prompt_user)
 
     # Parse hasil
     parsed_data = _parse_json_response(response_text)
@@ -1255,7 +1568,9 @@ def regenerate_single_day(
         raise ValueError("❌ Format JSON dari Gemini untuk single day tidak valid.")
 
     _warn_if_missing_tip(result, resolved_category)
+    _warn_if_info_detail_too_generic(result, resolved_category)
     _warn_if_invalid_slide_count(result)
+    _log_and_strip_complexity_analysis(result, resolved_category)
     _strip_emoji_from_slide_texts(result)
     _apply_rotating_tagline(result, target_date.toordinal())
     return result
