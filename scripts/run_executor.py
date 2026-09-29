@@ -1,93 +1,183 @@
 # scripts/run_executor.py
-import sys
+#
+# Env opsional:
+#   DRY_RUN=1                 -> hanya validasi & ringkasan; TIDAK membuat gambar, TIDAK kirim
+#                                ke Telegram, TIDAK mengubah database.
+#   ALLOW_PARTIAL_CAROUSEL=1  -> tetap kirim carousel walau ada slide yang gagal dibuat
+#                                (default: batal, supaya cerita tidak terpotong).
+import html
 import os
+import sys
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from src import db, tg_bot, image_gen
-from src.tg_bot import parse_thread_script, send_thread
+from src import db, image_gen, tg_bot
+from src.tg_bot import CAPTION_LIMIT, parse_thread_script, send_thread
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "y")
+
+
+def _notify(tg_token: str, tg_chat: str, text: str) -> None:
+    """Kirim pesan Telegram tanpa menutupi error asli kalau pengiriman ikut gagal."""
+    try:
+        tg_bot.send_text_message(tg_token, tg_chat, text)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ Gagal mengirim pesan ke Telegram: {e}")
+
+
+def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
+    """
+    Memproses SATU rencana. Mengembalikan "ok", "partial" (carousel terkirim tapi ada
+    yang tidak beres, mis. thread gagal), atau "failed" (carousel tidak terkirim).
+    """
+    plan_id = plan["id"]
+    brand = plan.get("brands") or {}
+    brand_name = brand.get("brand_name", "?")
+    tg_token = brand.get("tg_bot_token")
+    tg_chat = brand.get("tg_chat_id")
+
+    print(f"\n--- Memposting untuk Brand: {brand_name} (ID: {plan_id}) ---")
+
+    downloaded_images: list = []
+    carousel_sent = False
+    try:
+        if not (tg_token and tg_chat):
+            raise Exception("Data brand (token/chat Telegram) tidak lengkap.")
+
+        caption = plan.get("caption") or ""
+        prompts = plan.get("image_prompts") or []
+        slide_texts = plan.get("slide_texts") or []
+        tweets = parse_thread_script(plan.get("thread_script"))
+
+        # Validasi: slide_texts harus ada dan jumlahnya sama dengan prompts
+        if not slide_texts or len(slide_texts) != len(prompts):
+            raise Exception(
+                f"Jumlah slide_texts ({len(slide_texts)}) tidak sama dengan "
+                f"image_prompts ({len(prompts)}). Data tidak valid."
+            )
+
+        caption_len = len(html.escape(caption, quote=False))
+        if caption_len > CAPTION_LIMIT:
+            print(
+                f"⚠️ Caption {caption_len} karakter (> {CAPTION_LIMIT}); bagian akhir "
+                f"(hashtag) akan terpotong oleh Telegram."
+            )
+
+        if dry_run:
+            print(
+                f"🧪 [DRY RUN] topik: {plan.get('topik')}\n"
+                f"   slide: {len(slide_texts)} | prompt: {len(prompts)} | "
+                f"caption: {caption_len} karakter | thread: {len(tweets)} tweet | "
+                f"status: {plan.get('status')}"
+            )
+            return "ok"
+
+        # A. Generate gambar dengan text overlay
+        print("🖼️  Memulai generate gambar dengan text overlay...")
+        downloaded_images = image_gen.generate_images(
+            prompts, slide_texts, brand_name, plan_id
+        )
+
+        if len(downloaded_images) < 2:
+            raise Exception(
+                "Jumlah gambar yang berhasil dibuat kurang dari 2. Tidak bisa membuat carousel."
+            )
+        if len(downloaded_images) < len(prompts):
+            msg = (
+                f"Hanya {len(downloaded_images)}/{len(prompts)} gambar berhasil dibuat."
+            )
+            if not allow_partial:
+                raise Exception(
+                    msg
+                    + " Carousel tidak dikirim supaya cerita tidak terpotong "
+                    + "(jalankan ulang, atau set ALLOW_PARTIAL_CAROUSEL=1)."
+                )
+            print(f"⚠️ {msg} Tetap dikirim karena ALLOW_PARTIAL_CAROUSEL aktif.")
+
+        # B. Kirim carousel
+        print("📤 Mengirim carousel ke Telegram...")
+        tg_bot.send_carousel(tg_token, tg_chat, caption, downloaded_images)
+        carousel_sent = True
+
+        # C. Tandai 'done' SEGERA setelah carousel terkirim. Kalau thread gagal nanti,
+        # menjalankan ulang executor tidak akan memposting carousel yang sama dua kali.
+        status = "ok"
+        print("✅ Menandai konten sebagai 'done'...")
+        try:
+            db.mark_plan_as_done(plan_id)
+        except Exception as e:  # noqa: BLE001
+            status = "partial"
+            print(f"❌ Carousel terkirim tapi gagal menandai 'done': {e}")
+            _notify(
+                tg_token,
+                tg_chat,
+                f"⚠️ <b>Executor:</b> carousel {html.escape(brand_name)} SUDAH terkirim, "
+                f"tetapi status di database gagal diubah ke 'done'. Ubah manual di "
+                f"Supabase supaya tidak terkirim ulang.\n\nDetail: {html.escape(str(e)[:200])}",
+            )
+
+        # D. Kirim draf thread (terisolasi: kegagalannya tidak membatalkan carousel)
+        if tweets:
+            print(f"🧵 Mengirim draf Thread ke Telegram ({len(tweets)} tweet)...")
+            try:
+                sent = send_thread(tg_token, tg_chat, plan.get("topik") or "", tweets)
+                print(f"✅ Draf Thread berhasil dikirim! ({sent} tweet)")
+            except Exception as e:  # noqa: BLE001
+                status = "partial"
+                print(f"❌ Draf thread gagal/terpotong: {e}")
+                _notify(
+                    tg_token,
+                    tg_chat,
+                    f"⚠️ <b>Executor:</b> carousel {html.escape(brand_name)} terkirim, "
+                    f"tetapi draf thread gagal/terpotong. Teks lengkap thread ada di "
+                    f"kolom thread_script (Supabase).\n\nDetail: {html.escape(str(e)[:200])}",
+                )
+        else:
+            print("⚠️ Tidak ada thread_script untuk hari ini.")
+
+        print(f"🎉 Brand {brand_name} berhasil diposting!")
+        return status
+
+    except Exception as e:  # noqa: BLE001
+        print(f"❌ Gagal memposting untuk {brand_name}: {e}")
+        if tg_token and tg_chat:
+            _notify(
+                tg_token,
+                tg_chat,
+                f"❌ <b>Error Executor:</b> Gagal posting konten hari ini untuk "
+                f"{html.escape(brand_name)}.\n\nDetail: {html.escape(str(e)[:200])}",
+            )
+        return "partial" if carousel_sent else "failed"
+    finally:
+        if downloaded_images:
+            print("🧹 Membersihkan file gambar sementara...")
+            image_gen.cleanup_images(downloaded_images)
 
 
 def main():
-    print("📤 [EXECUTOR] Memulai proses posting harian...")
+    dry_run = _env_flag("DRY_RUN")
+    allow_partial = _env_flag("ALLOW_PARTIAL_CAROUSEL")
 
-    # 1. Ambil rencana konten untuk hari ini
+    print(
+        "📤 [EXECUTOR] Memulai proses posting harian..."
+        + (" (DRY RUN)" if dry_run else "")
+    )
+
     today_plans = db.get_today_plans()
-
     if not today_plans:
         print("⚠️ Tidak ada rencana konten untuk hari ini. Selesai.")
         return
 
     print(f"📋 Ditemukan {len(today_plans)} konten untuk diposting hari ini.")
 
-    # 2. Looping untuk setiap konten
-    for plan in today_plans:
-        plan_id = plan["id"]
-        brand_name = plan["brands"]["brand_name"]
-        tg_token = plan["brands"]["tg_bot_token"]
-        tg_chat = plan["brands"]["tg_chat_id"]
-        caption = plan["caption"]
-        prompts = plan["image_prompts"]
-        slide_texts = plan.get("slide_texts") or []  # Ambil slide_texts dari database
-
-        print(f"\n--- Memposting untuk Brand: {brand_name} (ID: {plan_id}) ---")
-
-        downloaded_images = []
-
-        try:
-            # Validasi: Pastikan slide_texts ada dan jumlahnya sama dengan prompts
-            if not slide_texts or len(slide_texts) != len(prompts):
-                raise Exception(
-                    f"Jumlah slide_texts ({len(slide_texts)}) tidak sama dengan image_prompts ({len(prompts)}). Data tidak valid."
-                )
-
-            # A. Generate Gambar dengan Text Overlay dari Pollinations
-            print("🖼️  Memulai generate gambar dengan text overlay...")
-            downloaded_images = image_gen.generate_images(
-                prompts, slide_texts, brand_name, plan_id
-            )
-
-            if len(downloaded_images) < 2:
-                raise Exception(
-                    "Jumlah gambar yang berhasil dibuat kurang dari 2. Tidak bisa membuat carousel."
-                )
-
-            # B. Kirim Carousel ke Telegram
-            print("📤 Mengirim carousel ke Telegram...")
-            tg_bot.send_carousel(tg_token, tg_chat, caption, downloaded_images)
-
-            # B2. Kirim Draf Thread ke Telegram (jika ada)
-            thread_script = plan.get("thread_script")
-            if thread_script:
-                print(" Mengirim draf Thread ke Telegram...")
-                tweets = parse_thread_script(thread_script)
-                sent = send_thread(tg_token, tg_chat, plan["topik"], tweets)
-                print(f"✅ Draf Thread berhasil dikirim! ({sent} tweet)")
-            else:
-                print("⚠️ Tidak ada thread_script untuk hari ini.")
-
-            # C. Tandai sebagai 'done' di Database
-            print("✅ Menandai konten sebagai 'done'...")
-            db.mark_plan_as_done(plan_id)
-            print(f"🎉 Brand {brand_name} berhasil diposting!")
-
-        except Exception as e:
-            print(f"❌ Gagal memposting untuk {brand_name}: {e}")
-            try:
-                tg_bot.send_text_message(
-                    tg_token,
-                    tg_chat,
-                    f"❌ <b>Error Executor:</b> Gagal posting konten hari ini untuk {brand_name}.\n\nDetail: {str(e)[:200]}",
-                )
-            except:
-                pass
-        finally:
-            # D. Cleanup file gambar
-            if downloaded_images:
-                print("🧹 Membersihkan file gambar sementara...")
-                image_gen.cleanup_images(downloaded_images)
+    results = [process_plan(p, dry_run, allow_partial) for p in today_plans]
 
     print("\n🏁 [EXECUTOR] Selesai memproses semua konten hari ini!")
+    if any(r != "ok" for r in results):
+        print(f"⚠️ Ringkasan: {results}")
+        sys.exit(1)  # tandai run GitHub Actions sebagai gagal supaya terlihat
 
 
 if __name__ == "__main__":

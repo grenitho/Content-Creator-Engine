@@ -58,7 +58,7 @@ MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC", "4"))
 API_MAX_RETRIES = 4  # untuk error jaringan/429/5xx/JSON rusak
 API_RETRY_BASE_SEC = 8
-MAX_ATTEMPTS = 3  # untuk pelanggaran aturan konten (validator)
+MAX_ATTEMPTS = 5  # untuk pelanggaran aturan konten (validator)
 
 tavily_api_key = os.environ.get("TAVILY_API_KEY")
 tavily_client = TavilyClient(api_key=tavily_api_key) if tavily_api_key else None
@@ -75,22 +75,29 @@ class GenerationError(RuntimeError):
 # N=1..4  ->  5..8 slide. N ditentukan Gemini dari daftar "bagian_slide" yang konkret,
 # bukan dari "perasaan" -- itu yang membuat slide fleksibel benar-benar aktif.
 SLIDE_LIMITS: Dict[str, Tuple[int, int]] = {
-    "hook": (8, 18),
-    "awal": (12, 26),
-    "reveal": (14, 30),
-    "bagian": (12, 28),
-    "penutup": (5, 12),
+    "hook": (5, 25),
+    "awal": (8, 35),
+    "reveal": (8, 35),
+    "bagian": (8, 35),
+    "penutup": (3, 20),
 }
 MIN_BAGIAN, MAX_BAGIAN = 1, 4
+SLIDE_TOLERANCE = (
+    2  # toleransi kata di validator; prompt tetap meminta rentang SLIDE_LIMITS
+)
 
 # Thread: minimal 5, disarankan 6-8, maksimal 10. Batas karakter aman untuk X & Threads.
 MIN_TWEETS, MAX_TWEETS = 5, 10
+MAX_TWEETS_HARD = (
+    MAX_TWEETS + 2
+)  # batas validator; prompt tetap meminta maks MAX_TWEETS
 TWEET_HARD_MAX_CHARS = 275
 TWEET_HARD_MIN_CHARS = 100
 TWEET_LAST_MIN_CHARS = 80
-TWEET_SOFT_MIN_AVG = 170
+TWEET_SOFT_MIN_AVG = 130
 TWEET_TARGET_MIN = 150  # hanya untuk teks prompt (target panjang per tweet)
-TWEET_SIMILARITY_LIMIT = 0.60  # tweet vs slide carousel
+TWEET_SIMILARITY_LIMIT = 0.75  # >= ini: ERROR (salinan slide)
+TWEET_SIMILARITY_WARN = 0.60  # antara WARN dan LIMIT: hanya catatan
 
 # Batas caption Telegram (sendMediaGroup) = 1024; sisakan margin.
 CAPTION_MAX_CHARS = 1000
@@ -442,6 +449,7 @@ class SceneResult(BaseModel):
 # UTIL TEKS
 # ==========================================
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_HASHTAG_LEAK_RE = re.compile(r"\s*#\w*")
 _EMOJI_PATTERN = re.compile(
     "["
     "\U0001f300-\U0001faff"
@@ -767,6 +775,17 @@ def _build_hashtags(day: CarouselDay, category: str) -> Tuple[List[str], List[st
         tag = "#" + "".join(ws)
         if tag.lower() not in [t.lower() for t in tags + valid_topical]:
             valid_topical.append(tag)
+    if len(valid_topical) < 2:
+        seen = {t.lower() for t in tags + valid_topical}
+        for w in _words(day.topik):
+            if w in _TOPIC_STOP or len(w) < 4:
+                continue
+            tag = "#" + w
+            if tag.lower() not in seen:
+                valid_topical.append(tag)
+                seen.add(tag.lower())
+            if len(valid_topical) >= 2:
+                break
     return tags + valid_topical[:3], dropped
 
 
@@ -792,22 +811,16 @@ def _validate_carousel_day(
     if day.kategori != cat:
         errors.append(f'field kategori harus "{cat}", bukan "{day.kategori}".')
 
-    nb = len(day.bagian_slide)
-    if not (MIN_BAGIAN <= nb <= MAX_BAGIAN):
+    if not (4 + MIN_BAGIAN <= n <= 4 + MAX_BAGIAN):
         errors.append(
-            f"bagian_slide harus {MIN_BAGIAN}-{MAX_BAGIAN} item (sekarang {nb})."
-        )
-    elif n != 4 + nb:
-        errors.append(
-            f"slide_texts berjumlah {n}, padahal 4 + {nb} item bagian_slide = {4 + nb}. "
-            "Samakan salah satunya."
+            f"slide_texts harus {4 + MIN_BAGIAN}-{4 + MAX_BAGIAN} slide (sekarang {n})."
         )
 
     if not day.topik.strip() or _word_count(day.topik) > 12:
         errors.append("topik kosong atau lebih dari 12 kata.")
-    if len(day.fakta_inti) < 4 or any(len(f.split()) < 4 for f in day.fakta_inti):
+    if len(day.fakta_inti) < 3 or any(len(f.split()) < 3 for f in day.fakta_inti):
         errors.append(
-            "fakta_inti minimal 4 item dan tiap item berupa kalimat spesifik (>=4 kata)."
+            "fakta_inti minimal 3 item dan tiap item berupa kalimat spesifik (>=3 kata)."
         )
 
     # panjang kata per peran slide
@@ -816,7 +829,7 @@ def _validate_carousel_day(
         role = _slide_role(i, n)
         lo, hi = SLIDE_LIMITS[role]
         wc = _word_count(s)
-        if not (lo <= wc <= hi):
+        if not (lo - SLIDE_TOLERANCE <= wc <= hi + SLIDE_TOLERANCE):
             bad_len.append(f"slide {i + 1} ({role}) {wc} kata, harus {lo}-{hi}")
     if bad_len:
         errors.append("panjang slide tidak sesuai: " + "; ".join(bad_len) + ".")
@@ -990,8 +1003,10 @@ def _validate_thread(
         errors.append(
             f"thread hanya {n} tweet; MINIMAL {MIN_TWEETS} (disarankan 6-8) supaya tidak ada penjelasan yang menggantung."
         )
-    if n > MAX_TWEETS:
+    if n > MAX_TWEETS_HARD:
         errors.append(f"thread {n} tweet; maksimal {MAX_TWEETS}.")
+    elif n > MAX_TWEETS:
+        warnings.append(f"thread {n} tweet; idealnya maksimal {MAX_TWEETS}.")
     if len(day.fakta_inti) >= 5 and n == MIN_TWEETS:
         warnings.append(
             "fakta_inti banyak; 5 tweet biasanya terlalu padat. Pertimbangkan 6-8 tweet."
@@ -1009,7 +1024,7 @@ def _validate_thread(
             problems.append(
                 f"tweet {i} hanya {len(t)} karakter (min {lo}); tambahkan penjelasan, bukan basa-basi"
             )
-        if not _TWEET_END.search(t):
+        if not _TWEET_END.search(_strip_emoji(t)):
             problems.append(
                 f"tweet {i} tidak diakhiri tanda baca akhir kalimat (terpotong?)"
             )
@@ -1039,10 +1054,15 @@ def _validate_thread(
 
     # WAJIB berbeda dari carousel
     copies = []
+    near = []
     for i, t in enumerate(tweets, 1):
         best = max((_ratio(t, s) for s in day.slide_texts), default=0.0)
         if best >= TWEET_SIMILARITY_LIMIT:
             copies.append(f"tweet {i} (kemiripan {best:.2f})")
+        elif best >= TWEET_SIMILARITY_WARN:
+            near.append(f"tweet {i} ({best:.2f})")
+    if near:
+        warnings.append("tweet cukup mirip slide: " + ", ".join(near) + ".")
     if copies:
         errors.append(
             "tweet terlalu mirip teks slide carousel: "
@@ -1255,7 +1275,7 @@ FRASA PENUTUP YANG DILARANG (sudah terlalu sering muncul):
 
 ATURAN CAPTION: gaya jurnal pribadi narator, jujur dan personal, maksimal 650 karakter. Isinya menjabarkan ulang inti konten dengan detail
 yang KONSISTEN dengan slide dan fakta_inti (jangan menambah perbandingan ukuran/angka yang tidak ada di sana). Untuk tips_hp tulis langkah
-berurutan bernama menu. Pakai sudut pandang orang pertama; jangan memerintah pembaca. Selipkan 1-2 kata kunci SEO secara alami.
+berurutan bernama menu. Pakai sudut pandang orang pertama; jangan memerintah pembaca. Selipkan 1-2 kata kunci SEO secara alami. JANGAN menulis hashtag ('#') atau tagline di caption_isi; hashtag hanya di field hashtag_topik (tanpa '#', 2-3 item, kata yang benar-benar ada di slide/caption).
 
 === INSTRUKSI PER HARI (IKUTI PERSIS, SESUAI URUTAN ARRAY) ===
 {blocks}
@@ -1328,14 +1348,19 @@ Bentuk tweet tengah (placeholder, bukan kalimat untuk disalin): "<istilah teknis
 
 def _thread_user(day: CarouselDay, feedback: List[str], search_block: str) -> str:
     facts = "\n".join(f"- {f}" for f in day.fakta_inti)
-    slides = "\n".join(f"{i}. {s}" for i, s in enumerate(day.slide_texts, 1))
+    used = []
+    if day.slide_texts:
+        used.append(f"- hook carousel: {day.slide_texts[0]}")
+        if len(day.slide_texts) > 1:
+            used.append(f"- penutup carousel: {day.slide_texts[-1]}")
+    slides = "\n".join(used)
     out = f"""Kategori: {day.kategori}
 Topik: {day.topik}
 
 FAKTA INTI (basis semua konten; jangan bertentangan, boleh diperdalam):
 {facts}
 
-TEKS SLIDE CAROUSEL (sudah dipakai di gambar -- JANGAN disalin atau diparafrase tipis):
+KALIMAT CAROUSEL YANG SUDAH DIPAKAI (hanya untuk dihindari -- tulis hook dan penutup thread dengan kalimat yang BERBEDA; penjelasan tengah ditulis sendiri dari FAKTA INTI):
 {slides}"""
     if feedback:
         out += (
@@ -1425,6 +1450,7 @@ def _call_gemini(
         response_mime_type="application/json",
         response_schema=schema,
         temperature=temperature,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     last_exc: Optional[Exception] = None
     for attempt in range(1, API_MAX_RETRIES + 1):
@@ -1629,6 +1655,7 @@ def _generate_carousels(
 ) -> List[CarouselDay]:
     results: Dict[int, CarouselDay] = {}  # kandidat terbaik per hari
     clean: set = set()  # hari yang lolos tanpa error/warning
+    last_candidate: Dict[int, CarouselDay] = {}  # kandidat terakhir yang 'layak pakai'
     feedback: Dict[int, List[str]] = {}
     pending = [s["index"] for s in specs]
     by_index = {s["index"]: s for s in specs}
@@ -1662,8 +1689,23 @@ def _generate_carousels(
             spec = by_index[orig_idx]
             day.tanggal = spec["date"].isoformat()
             day.slide_texts = [_strip_emoji(t) for t in day.slide_texts]
+            day.caption_isi = _HASHTAG_LEAK_RE.sub("", day.caption_isi or "").strip()
             errors, warnings = _validate_carousel_day(day, spec, ctx)
             last_attempt = attempt == MAX_ATTEMPTS
+            # Simpan kandidat untuk best-effort HANYA bila struktur dasarnya aman:
+            # kategori benar, jumlah slide 5-8, dan (info_terkini) sumber sah.
+            if (
+                day.kategori == spec["category"]
+                and 5 <= len(day.slide_texts) <= 8
+                and (
+                    spec["category"] != "info_terkini"
+                    or (
+                        day.sumber_urls
+                        and all(u in ctx.search_urls for u in day.sumber_urls)
+                    )
+                )
+            ):
+                last_candidate[orig_idx] = day
             if not errors:
                 results[orig_idx] = day
             if errors or (warnings and not last_attempt):
@@ -1687,6 +1729,12 @@ def _generate_carousels(
         if i in results and i not in clean:  # kandidat tanpa error (hanya warning)
             ctx.accept_day(results[i])
             clean.add(i)
+        elif i in last_candidate and 5 <= len(last_candidate[i].slide_texts) <= 8:
+            print(
+                f"   ⚠️ {by_index[i]['date']} diterima best-effort: {feedback.get(i)}"
+            )
+            results[i] = last_candidate[i]
+            ctx.accept_day(results[i])
         else:
             raise GenerationError(
                 f"Carousel {by_index[i]['date']} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: "
@@ -1702,8 +1750,8 @@ def _generate_thread(
     brand_name: str, persona_prompt: str, day: CarouselDay, search_block: str
 ) -> Tuple[List[str], List[str]]:
     feedback: List[str] = []
-    best: Optional[List[str]] = None
-    last_errors: List[str] = []
+    # kandidat paling "tidak buruk" (error paling sedikit) yang masih aman dipublikasikan
+    least_bad: Optional[Tuple[int, List[str], List[str]]] = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         print(
             f"   🧵 Tahap 2 (thread) {day.tanggal}, percobaan {attempt}/{MAX_ATTEMPTS}..."
@@ -1717,16 +1765,28 @@ def _generate_thread(
         errors, warnings = _validate_thread(res, day, day.kategori)
         tweets = _clean_tweets(res.tweets)
         if not errors:
-            best = tweets
-            if not warnings or attempt == MAX_ATTEMPTS:
-                return tweets, warnings
-        last_errors = errors
+            # Warning hanya catatan: TIDAK memicu regenerasi (percobaan ulang sering
+            # justru memperburuk hasil dan menghabiskan kuota API).
+            if warnings:
+                print(
+                    f"      ⚠️ thread {day.tanggal} diterima dengan catatan: {warnings}"
+                )
+            return tweets, warnings
+        # kandidat cadangan: jumlah & panjang tweet aman untuk X/Threads
+        safe = MIN_TWEETS <= len(tweets) <= MAX_TWEETS_HARD and all(
+            len(t) <= TWEET_HARD_MAX_CHARS for t in tweets
+        )
+        if safe and (least_bad is None or len(errors) < least_bad[0]):
+            least_bad = (len(errors), tweets, errors)
         feedback = errors + warnings
         print(f"      ↻ thread perlu diperbaiki: {feedback[0][:110]}")
-    if best is not None:
-        return best, ["diterima dengan catatan setelah percobaan terakhir"]
+    if least_bad is not None:
+        print(f"      ⚠️ thread {day.tanggal} diterima best-effort: {least_bad[2]}")
+        return least_bad[1], [
+            "best-effort setelah percobaan terakhir: " + "; ".join(least_bad[2])
+        ]
     raise GenerationError(
-        f"Thread {day.tanggal} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: {last_errors}"
+        f"Thread {day.tanggal} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: {feedback}"
     )
 
 

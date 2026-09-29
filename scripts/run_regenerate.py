@@ -1,6 +1,7 @@
 # scripts/run_regenerate.py
-import sys
+import html
 import os
+import sys
 from datetime import date, timedelta
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -28,18 +29,13 @@ DAY_MAP = {
 
 def get_target_date(day_name: str) -> date:
     """
-    Menghitung tanggal untuk kejadian TERDEKAT dari hari yang dipilih --
-    termasuk HARI INI sendiri kalau hari yang dipilih sama dengan hari ini.
+    Tanggal untuk kejadian TERDEKAT dari hari yang dipilih -- termasuk HARI INI kalau
+    hari yang dipilih sama dengan hari ini (selisih 0).
 
-    PENTING (bug lama): versi sebelumnya selalu memaksa hasil minimal 8-14 hari
-    ke depan (ada blok "if days_ahead <= 7: days_ahead += 7"), jadi kalau Anda
-    pilih hari yang sama dengan hari ini bermaksud regenerate topik HARI INI,
-    yang ke-update malah baris database untuk 2 minggu ke depan -- bukan baris
-    yang sedang dipakai daily-executor hari ini. Versi ini menghitung selisih
-    hari modulo 7 (0..6), jadi kalau hari yang dipilih = hari ini, hasilnya
-    tanggal hari ini juga (raw = 0), sesuai maksud "regenerate topik hari ini".
+    Memakai db.today_local() (zona waktu Asia/Jakarta), bukan date.today(), supaya di
+    GitHub Actions (UTC) tanggalnya tidak meleset sehari.
     """
-    today = date.today()
+    today = db.today_local()
     target_weekday = DAY_MAP.get(day_name.lower())
 
     if target_weekday is None:
@@ -47,6 +43,14 @@ def get_target_date(day_name: str) -> date:
 
     days_ahead = (target_weekday - today.weekday()) % 7
     return today + timedelta(days=days_ahead)
+
+
+def _safe_send(tg_token: str, tg_chat: str, text: str) -> None:
+    """Kirim pesan Telegram tanpa menutupi error asli kalau pengiriman ikut gagal."""
+    try:
+        tg_bot.send_text_message(tg_token, tg_chat, text)
+    except Exception as send_err:  # noqa: BLE001
+        print(f"⚠️ Gagal mengirim pesan ke Telegram: {send_err}")
 
 
 def main():
@@ -67,7 +71,7 @@ def main():
         print(f"💡 Topik spesifik: {specific_topic}")
 
     # 2. Cari brand di database
-    all_brands = db.get_active_brands()  # Kita ambil semua, lalu filter
+    all_brands = db.get_active_brands()
     target_brand = next(
         (b for b in all_brands if b["brand_name"].lower() == target_brand_name.lower()),
         None,
@@ -79,6 +83,7 @@ def main():
         )
 
     brand_id = target_brand["id"]
+    brand_name = target_brand["brand_name"]  # ejaan resmi dari database
     persona = target_brand["persona_prompt"]
     tg_token = target_brand["tg_bot_token"]
     tg_chat = target_brand["tg_chat_id"]
@@ -88,13 +93,39 @@ def main():
         target_date = get_target_date(target_day)
         print(f"📅 Tanggal target: {target_date.isoformat()}")
 
-        # 4. Minta Gemini generate ulang
+        # 3b. Pastikan barisnya ada dan belum diposting -- SEBELUM memanggil Gemini
+        # (hemat kuota; dan update_specific_day_plan me-reset status ke 'draft', jadi
+        # baris 'done' yang di-regenerate akan diposting ulang oleh executor).
+        existing = db.get_existing_plan_rows(brand_id, [target_date.isoformat()])
+        if not existing:
+            raise ValueError(
+                f"Belum ada rencana untuk {target_date.isoformat()} di database. "
+                "Jalankan Weekly Planner dulu."
+            )
+        if any(e.get("status") == "done" for e in existing):
+            raise ValueError(
+                f"Rencana {target_date.isoformat()} sudah berstatus 'done' (sudah diposting), "
+                "tidak akan ditimpa."
+            )
+
+        # 4. Ambil histori (sama seperti planner) supaya topik, penutup, dan adegan
+        # gambar tidak mengulang konten sebelumnya.
+        print("📚 Mengambil histori konten sebelumnya...")
+        history = db.get_recent_content_history(brand_id)
+
+        # 5. Minta Gemini generate ulang
         print("🧠 Memanggil Gemini untuk regenerate...")
         new_plan = llm.regenerate_single_day(
-            target_brand_name, persona, target_date, specific_topic
+            brand_name,
+            persona,
+            target_date,
+            specific_topic,
+            previous_topics=history["topics"],
+            previous_visual_objects=history["visual_objects"],
+            previous_closings=history.get("closings"),
         )
 
-        # 5. Update database
+        # 6. Update database
         print("💾 Mengupdate Supabase...")
         db.update_specific_day_plan(
             brand_id=brand_id,
@@ -103,30 +134,37 @@ def main():
             new_caption=new_plan["caption"],
             new_prompts=new_plan["image_prompts"],
             new_slide_texts=new_plan.get("slide_texts"),
-            new_thread_script=new_plan.get("thread_script"),            
+            new_thread_script=new_plan.get("thread_script"),
         )
 
-        # 6. Kirim konfirmasi ke Telegram
+        # 7. Kirim konfirmasi ke Telegram (parse_mode HTML -> semua teks dinamis di-escape)
         confirm_text = (
             f"✅ <b>Topik Berhasil Di-regenerate!</b>\n\n"
-            f"🏢 Brand: <b>{target_brand_name}</b>\n"
-            f" Tanggal: {target_date.isoformat()}\n"
-            f"📌 Topik Baru: <i>{new_plan['topik']}</i>\n\n"
-            f"Caption:\n{new_plan['caption']}"
+            f"🏢 Brand: <b>{html.escape(brand_name)}</b>\n"
+            f"📅 Tanggal: {target_date.isoformat()}\n"
+            f"📌 Topik Baru: <i>{html.escape(new_plan['topik'])}</i>\n"
+            f"🖼️ {len(new_plan.get('slide_texts') or [])} slide\n\n"
+            f"Caption:\n{html.escape(new_plan['caption'])}"
         )
-    
-        # Tambahkan preview thread jika ada
-        if new_plan.get("thread_script"):
-            confirm_text += f"\n\n🧵 <b>Thread Script:</b>\n{new_plan['thread_script'][:500]}..."
-    
-        print(" Mengirim konfirmasi ke Telegram...")
+
+        thread_script = new_plan.get("thread_script") or ""
+        if thread_script:
+            preview = thread_script[:500]
+            more = "..." if len(thread_script) > 500 else ""
+            confirm_text += (
+                f"\n\n🧵 <b>Thread Script:</b>\n{html.escape(preview)}{more}"
+            )
+
+        print("📤 Mengirim konfirmasi ke Telegram...")
         tg_bot.send_text_message(tg_token, tg_chat, confirm_text)
         print("🎉 [REGENERATE] Selesai!")
 
     except Exception as e:
         print(f"❌ Gagal regenerate: {e}")
-        tg_bot.send_text_message(
-            tg_token, tg_chat, f"❌ <b>Error Regenerate:</b> {str(e)[:300]}"
+        _safe_send(
+            tg_token,
+            tg_chat,
+            f"❌ <b>Error Regenerate:</b> {html.escape(str(e)[:300])}",
         )
         raise
 
