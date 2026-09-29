@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       target_day:
-        description: 'Pilih Hari yang ingin di-regenerate'
+        description: 'Pilih Hari yang ingin di-regenerate (tanggal terdekat, termasuk hari ini)'
         required: true
         type: choice
         options:
@@ -25,9 +25,15 @@ on:
         required: false
         type: string
 
+# Planner dan Regenerate sama-sama menulis content_plans: jangan jalan bersamaan.
+concurrency:
+  group: content-plan-writes
+  cancel-in-progress: false
+
 jobs:
   run-regenerate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,6 +42,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Install dependencies
         run: pip install -r requirements.txt
@@ -43,9 +50,10 @@ jobs:
       - name: Run Regenerate Script
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          # Mengirim input dari form GitHub ke Environment Variables Python
+          # Input dari form GitHub -> environment variable Python
           TARGET_BRAND: ${{ github.event.inputs.target_brand }}
           TARGET_DAY: ${{ github.event.inputs.target_day }}
           SPECIFIC_TOPIC: ${{ github.event.inputs.specific_topic }}

@@ -27,8 +27,10 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 # Kompatibilitas mundur: kalau tidak ada CLOUDFLARE_ACCOUNT_ID_1 di .env, tapi ada
 # CLOUDFLARE_ACCOUNT_ID (tanpa angka) dari setup lama, itu otomatis dipakai sebagai
 # akun tunggal (akun-1) -- tidak perlu migrasi paksa.
-CLOUDFLARE_IMAGE_MODEL = os.environ.get(
-    "CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"
+# "or" (bukan default get): GitHub Actions mengirim secret yang tidak ada sebagai string KOSONG,
+# dan os.environ.get(nama, default) mengembalikan "" (bukan default) kalau variabelnya ada tapi kosong.
+CLOUDFLARE_IMAGE_MODEL = (
+    os.environ.get("CLOUDFLARE_IMAGE_MODEL") or "@cf/black-forest-labs/flux-1-schnell"
 )
 CLOUDFLARE_REQUEST_TIMEOUT = 60
 
@@ -44,9 +46,7 @@ def _load_cloudflare_accounts() -> List[dict]:
         acc_id = os.environ.get(f"CLOUDFLARE_ACCOUNT_ID_{i}")
         token = os.environ.get(f"CLOUDFLARE_API_TOKEN_{i}")
         if acc_id and token:
-            model = os.environ.get(
-                f"CLOUDFLARE_IMAGE_MODEL_{i}", CLOUDFLARE_IMAGE_MODEL
-            )
+            model = os.environ.get(f"CLOUDFLARE_IMAGE_MODEL_{i}") or CLOUDFLARE_IMAGE_MODEL
             accounts.append(
                 {"id": acc_id, "token": token, "model": model, "label": f"akun-{i}"}
             )
@@ -96,7 +96,7 @@ REQUEST_TIMEOUT = 120
 # Flux juga jauh lebih kuat di foto semi-realistis dibanding gaya vektor/doodle ketat,
 # yang cocok dengan gaya visual "lifestyle photography" yang kita pakai sekarang.
 # Bisa dioverride lewat environment variable POLLINATIONS_IMAGE_MODEL tanpa ubah kode.
-IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "flux")
+IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL") or "flux"
 
 # Opsional: API key gratis dari https://enter.pollinations.ai. Tidak wajib (endpoint ini
 # tetap bisa dipakai tanpa key), tapi API key biasanya memberi antrian/kestabilan lebih

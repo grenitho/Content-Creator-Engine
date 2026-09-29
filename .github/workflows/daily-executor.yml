@@ -1,11 +1,24 @@
 name: C. Daily Content Executor
 
 on:
-  workflow_dispatch: # Hanya bisa dipicu manual atau via API (cron-job.org)
+  workflow_dispatch: # Dipicu via API (cron-job.org) atau manual dari tab Actions
+    inputs:
+      dry_run:
+        description: 'Dry run: hanya validasi & ringkasan, TIDAK posting, TIDAK ubah database'
+        required: false
+        type: boolean
+        default: false
+
+# Jangan pernah ada dua executor berjalan bersamaan (mis. pemicu ganda dari cron-job.org).
+# Run kedua menunggu; setelah run pertama menandai 'done', run kedua tidak menemukan apa-apa.
+concurrency:
+  group: daily-executor
+  cancel-in-progress: false
 
 jobs:
   run-executor:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -14,13 +27,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
       - name: Run Daily Executor Script
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CLOUDFLARE_ACCOUNT_ID_1: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_1 }}
@@ -30,4 +43,6 @@ jobs:
           CLOUDFLARE_API_TOKEN_2: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
           CLOUDFLARE_API_TOKEN_3: ${{ secrets.CLOUDFLARE_API_TOKEN_3 }}
           CLOUDFLARE_IMAGE_MODEL: ${{ secrets.CLOUDFLARE_IMAGE_MODEL }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: python scripts/run_executor.py

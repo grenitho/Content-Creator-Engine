@@ -52,10 +52,10 @@ if not api_key:
 client = genai.Client(api_key=api_key)
 
 # Bisa dioverride lewat env GEMINI_MODEL tanpa ubah kode.
-MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 
 # Jeda minimum antar panggilan (detik) -- menjaga free tier tetap di bawah batas RPM.
-GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC", "4"))
+GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
 API_MAX_RETRIES = 4  # untuk error jaringan/429/5xx/JSON rusak
 API_RETRY_BASE_SEC = 8
 MAX_ATTEMPTS = 5  # untuk pelanggaran aturan konten (validator)
