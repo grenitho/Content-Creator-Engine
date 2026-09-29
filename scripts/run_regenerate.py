@@ -103,18 +103,23 @@ def main():
             new_caption=new_plan["caption"],
             new_prompts=new_plan["image_prompts"],
             new_slide_texts=new_plan.get("slide_texts"),
+            new_thread_script=new_plan.get("thread_script"),            
         )
 
         # 6. Kirim konfirmasi ke Telegram
         confirm_text = (
             f"✅ <b>Topik Berhasil Di-regenerate!</b>\n\n"
             f"🏢 Brand: <b>{target_brand_name}</b>\n"
-            f"📅 Tanggal: {target_date.isoformat()}\n"
+            f" Tanggal: {target_date.isoformat()}\n"
             f"📌 Topik Baru: <i>{new_plan['topik']}</i>\n\n"
             f"Caption:\n{new_plan['caption']}"
         )
-
-        print("📤 Mengirim konfirmasi ke Telegram...")
+    
+        # Tambahkan preview thread jika ada
+        if new_plan.get("thread_script"):
+            confirm_text += f"\n\n🧵 <b>Thread Script:</b>\n{new_plan['thread_script'][:500]}..."
+    
+        print(" Mengirim konfirmasi ke Telegram...")
         tg_bot.send_text_message(tg_token, tg_chat, confirm_text)
         print("🎉 [REGENERATE] Selesai!")
 

@@ -48,6 +48,7 @@ def _normalize_plan_keys(plan: dict) -> dict:
         "caption": plan.get("caption"),
         "image_prompts": plan.get("image_prompts"),
         "slide_texts": plan.get("slide_texts", []),
+        "thread_script": plan.get("thread_script"),  # <-- TAMBAHKAN INI
     }
 
 
@@ -107,6 +108,7 @@ def main():
                 num_days=num_days,
                 previous_topics=history["topics"],
                 previous_visual_objects=history["visual_objects"],
+                previous_closings=history.get("closings"),
             )
 
             # C. Normalisasi key JSON dari Gemini agar cocok dengan database
@@ -114,7 +116,9 @@ def main():
 
             # D. Simpan ke Database
             print("💾 Menyimpan rencana ke Supabase...")
-            db.insert_content_plans(brand_id, normalized_plans)
+            db.insert_content_plans(
+                brand_id, normalized_plans, on_existing="replace"
+            )
 
             # E. Buat Artikel Telegraph
             print("📰 Membuat artikel Telegraph...")

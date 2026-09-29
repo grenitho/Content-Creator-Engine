@@ -1,19 +1,77 @@
 # src/db.py
+import json
 import os
-from datetime import date
-from typing import List, Dict, Any, Optional
-from supabase import create_client, Client
-from dotenv import load_dotenv
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 
-# Memuat variabel dari file .env (Hanya berfungsi saat testing di laptop/lokal).
-# Saat berjalan di GitHub Actions, ini akan diabaikan dan membaca dari GitHub Secrets.
+from dotenv import load_dotenv
+from supabase import Client, create_client
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python < 3.9
+    ZoneInfo = None
+
+# Memuat variabel dari file .env (hanya berfungsi saat testing lokal).
+# Di GitHub Actions ini diabaikan dan membaca dari GitHub Secrets.
 load_dotenv()
+
+
+# ==========================================
+# HELPER: WAKTU LOKAL & PARSING LIST
+# ==========================================
+def _local_tz():
+    """
+    GitHub Actions berjalan di UTC. Tanpa ini, 'hari ini' dan 'Senin depan' bisa meleset
+    sehari kalau cron jalan dini hari waktu Indonesia. Zona bisa diganti lewat APP_TIMEZONE.
+    """
+    name = os.environ.get("APP_TIMEZONE", "Asia/Jakarta")
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(name)
+        except Exception:
+            pass
+    return timezone(timedelta(hours=7))  # fallback WIB
+
+
+def today_local() -> date:
+    return datetime.now(_local_tz()).date()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def as_list(value: Any) -> List[Any]:
+    """
+    Memastikan nilai kolom list (slide_texts / image_prompts) benar-benar berupa list.
+
+    Kalau kolom di Supabase bertipe TEXT, nilainya kembali sebagai STRING JSON
+    ('["a", "b"]'), bukan list. Tanpa konversi ini:
+      - len(value) menghitung karakter, bukan elemen;
+      - list.extend(value) menambahkan HURUF satu per satu (histori visual jadi sampah).
+    """
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+        return [text]
+    return list(value) if isinstance(value, (tuple, set)) else [value]
 
 
 def get_supabase_client() -> Client:
     """
-    Menginisialisasi dan mengembalikan client Supabase.
-    Menggunakan SERVICE_ROLE_KEY untuk hak akses penuh (bypass RLS)
+    Menginisialisasi client Supabase dengan SERVICE_ROLE_KEY (bypass RLS)
     karena ini adalah backend automation.
     """
     url: str = os.environ.get("SUPABASE_URL")
@@ -27,7 +85,7 @@ def get_supabase_client() -> Client:
     return create_client(url, key)
 
 
-# Inisialisasi client secara global agar koneksi dibuat hanya sekali saat script dimulai
+# Client global agar koneksi dibuat sekali saat script dimulai
 supabase: Client = get_supabase_client()
 
 
@@ -37,36 +95,29 @@ supabase: Client = get_supabase_client()
 
 
 def get_active_brands() -> List[Dict[str, Any]]:
-    """
-    Mengambil semua brand yang aktif (is_active = true).
-    Digunakan oleh Planner untuk melakukan looping pembuatan konten.
-    """
+    """Mengambil semua brand yang aktif (is_active = true)."""
     response = supabase.table("brands").select("*").eq("is_active", True).execute()
     return response.data
 
 
 def get_recent_content_history(
-    brand_id: str, topic_limit: int = 365, visual_object_limit: int = 25
+    brand_id: str,
+    topic_limit: int = 365,
+    visual_object_limit: int = 25,
+    closing_limit: int = 30,
 ) -> Dict[str, List[str]]:
     """
-    Mengambil topik & image_prompts dari konten-konten terakhir suatu brand
-    (diurutkan dari yang paling baru), untuk dikirim ke Gemini sebagai konteks
-    "jangan ulangi ini" saat membuat rencana baru.
-
-    'topic_limit' (default 365, ~1 tahun kalau posting harian) SENGAJA jauh lebih
-    besar dari 'visual_object_limit' (default 25, ~beberapa minggu terakhir):
-    - topik itu teks PENDEK (beberapa kata), jadi aman diambil sampai 1 tahun
-      tanpa bikin prompt ke Gemini membengkak.
-    - image_prompts itu teks PANJANG (kalimat deskripsi visual bahasa Inggris x
-      5-7 slide), kalau ikut diambil sampai 1 tahun, prompt ke Gemini bisa jadi
-      sangat panjang dan justru menurunkan kepatuhan terhadap instruksi lain
-      (lihat catatan soal "instruction overload" di llm.py). Jadi utuk objek
-      visual, cukup histori yang beneran masih relevan/baru saja.
+    Mengambil histori konten terakhir suatu brand (terbaru dulu) sebagai konteks
+    "jangan ulangi ini":
+      - topics:         topik (teks pendek, aman sampai ~1 tahun)
+      - visual_objects: image_prompts dari `visual_object_limit` baris terbaru (sudah diratakan)
+      - closings:       slide PENUTUP dari `closing_limit` baris terbaru, untuk mencegah
+                        kalimat penutup yang sama berulang.
     """
-    fetch_limit = max(topic_limit, visual_object_limit)
+    fetch_limit = max(topic_limit, visual_object_limit, closing_limit)
     response = (
         supabase.table("content_plans")
-        .select("topik, image_prompts")
+        .select("topik, image_prompts, slide_texts")
         .eq("brand_id", brand_id)
         .order("tanggal_rencana", desc=True)
         .limit(fetch_limit)
@@ -76,29 +127,69 @@ def get_recent_content_history(
     rows = response.data or []
     topics = [r["topik"] for r in rows[:topic_limit] if r.get("topik")]
 
-    # image_prompts adalah list per row; ratakan jadi satu list string, HANYA dari
-    # baris-baris terbaru (visual_object_limit), bukan dari semua 'rows'.
     visual_objects: List[str] = []
     for r in rows[:visual_object_limit]:
-        prompts = r.get("image_prompts") or []
-        visual_objects.extend(prompts)
+        visual_objects.extend(
+            p for p in as_list(r.get("image_prompts")) if isinstance(p, str)
+        )
 
-    return {"topics": topics, "visual_objects": visual_objects}
+    closings: List[str] = []
+    for r in rows[:closing_limit]:
+        slides = as_list(r.get("slide_texts"))
+        if slides and isinstance(slides[-1], str):
+            closings.append(slides[-1])
+
+    return {"topics": topics, "visual_objects": visual_objects, "closings": closings}
 
 
-def insert_content_plans(brand_id: str, plans: List[Dict[str, Any]]) -> None:
+def get_existing_plan_rows(brand_id: str, dates: List[str]) -> List[Dict[str, Any]]:
+    """Baris content_plans yang sudah ada untuk tanggal-tanggal tertentu (id, tanggal, status)."""
+    if not dates:
+        return []
+    response = (
+        supabase.table("content_plans")
+        .select("id, tanggal_rencana, status")
+        .eq("brand_id", brand_id)
+        .in_("tanggal_rencana", dates)
+        .execute()
+    )
+    return response.data or []
+
+
+def insert_content_plans(
+    brand_id: str, plans: List[Dict[str, Any]], on_existing: str = "error"
+) -> None:
     """
-    Menyimpan daftar rencana konten (biasanya 7 hari) ke database.
-    Input 'plans' adalah list of dictionary berisi: tanggal_rencana, topik, caption, image_prompts.
+    Menyimpan daftar rencana konten ke database.
+
+    on_existing menentukan perilaku kalau tanggal yang sama sudah ada untuk brand ini:
+      - "error"   (default): berhenti dengan pesan jelas -- tidak ada duplikat diam-diam.
+      - "replace": hapus baris lama (HANYA yang belum 'done') lalu insert yang baru.
     """
-    # Menambahkan brand_id ke setiap dictionary di dalam list
-    for plan in plans:
-        plan["brand_id"] = brand_id
-        plan["status"] = "draft"  # Default status saat pertama kali dibuat
+    rows = [
+        dict(p, brand_id=brand_id, status="draft") for p in plans
+    ]  # tidak memutasi input
+    dates = [r["tanggal_rencana"] for r in rows]
 
-    # Insert data ke Supabase
-    response = supabase.table("content_plans").insert(plans).execute()
+    existing = get_existing_plan_rows(brand_id, dates)
+    if existing:
+        if on_existing != "replace":
+            listed = ", ".join(sorted(e["tanggal_rencana"] for e in existing))
+            raise Exception(
+                f"❌ Sudah ada rencana untuk tanggal: {listed}. Hapus dulu barisnya, "
+                f"atau jalankan dengan PLAN_ON_EXISTING=replace."
+            )
+        protected = [e for e in existing if e.get("status") == "done"]
+        if protected:
+            listed = ", ".join(sorted(e["tanggal_rencana"] for e in protected))
+            raise Exception(
+                f"❌ Tanggal berikut sudah berstatus 'done' dan tidak akan ditimpa: {listed}."
+            )
+        supabase.table("content_plans").delete().eq("brand_id", brand_id).in_(
+            "tanggal_rencana", dates
+        ).execute()
 
+    response = supabase.table("content_plans").insert(rows).execute()
     if not response.data:
         raise Exception(
             f"❌ Gagal memasukkan rencana konten untuk brand_id: {brand_id}"
@@ -117,26 +208,26 @@ def update_specific_day_plan(
     new_caption: str,
     new_prompts: List[str],
     new_slide_texts: Optional[List[str]] = None,
+    new_thread_script: Optional[str] = None,
 ) -> None:
     """
-    Menimpa (overwrite) rencana konten untuk satu hari spesifik dari brand tertentu.
-    Digunakan saat admin melakukan regenerate manual via GitHub Actions.
+    Menimpa rencana konten untuk satu hari spesifik.
 
-    'new_slide_texts' opsional (default None -> kolom slide_texts TIDAK disentuh)
-    supaya pemanggilan lama yang belum mengirim parameter ini tetap jalan tanpa
-    error. Tapi run_regenerate.py SEHARUSNYA selalu mengirim slide_texts baru
-    juga -- kalau tidak, teks yang ditempel di gambar akan tetap teks LAMA yang
-    sudah tidak nyambung dengan topik/caption yang baru saja di-regenerate.
+    'new_slide_texts' dan 'new_thread_script' opsional (None -> kolom tidak disentuh),
+    tapi run_regenerate.py SEHARUSNYA selalu mengirim keduanya -- kalau tidak, slide dan
+    thread lama tidak akan nyambung dengan topik/caption baru.
     """
-    update_fields = {
+    update_fields: Dict[str, Any] = {
         "topik": new_topik,
         "caption": new_caption,
         "image_prompts": new_prompts,
-        "status": "draft",  # Reset ke draft agar bisa direview ulang
-        "updated_at": "now()",
+        "status": "draft",
+        "updated_at": _now_iso(),
     }
     if new_slide_texts is not None:
         update_fields["slide_texts"] = new_slide_texts
+    if new_thread_script is not None:
+        update_fields["thread_script"] = new_thread_script
 
     response = (
         supabase.table("content_plans")
@@ -146,9 +237,11 @@ def update_specific_day_plan(
         .execute()
     )
 
-    if response.count == 0:
+    # supabase-py tidak mengisi response.count kecuali diminta; cek data yang dikembalikan.
+    if not response.data:
         print(
-            f"⚠️ Peringatan: Tidak ada data yang diupdate. Pastikan tanggal {target_date} sudah ada di database untuk brand ini."
+            f"⚠️ Peringatan: Tidak ada data yang diupdate. Pastikan tanggal {target_date} "
+            f"sudah ada di database untuk brand ini."
         )
 
 
@@ -159,12 +252,11 @@ def update_specific_day_plan(
 
 def get_today_plans() -> List[Dict[str, Any]]:
     """
-    Mengambil rencana konten untuk HARI INI yang berstatus 'draft' atau 'approved'.
-    Digunakan oleh Executor untuk diproses dan diposting.
+    Mengambil rencana konten untuk HARI INI (zona waktu lokal, bukan UTC) yang berstatus
+    'draft' atau 'approved'. slide_texts & image_prompts dijamin berupa list.
     """
-    today_str = date.today().isoformat()
+    today_str = today_local().isoformat()
 
-    # Kita gunakan filter .in_ untuk mengambil status draft atau approved
     response = (
         supabase.table("content_plans")
         .select("*, brands(brand_name, tg_bot_token, tg_chat_id)")
@@ -173,13 +265,15 @@ def get_today_plans() -> List[Dict[str, Any]]:
         .execute()
     )
 
-    return response.data
+    plans = response.data or []
+    for plan in plans:
+        plan["slide_texts"] = as_list(plan.get("slide_texts"))
+        plan["image_prompts"] = as_list(plan.get("image_prompts"))
+    return plans
 
 
 def mark_plan_as_done(plan_id: str) -> None:
-    """
-    Mengubah status rencana konten menjadi 'done' setelah berhasil diposting ke Telegram.
-    """
+    """Mengubah status rencana menjadi 'done' setelah carousel berhasil diposting ke Telegram."""
     supabase.table("content_plans").update(
-        {"status": "done", "updated_at": "now()"}
+        {"status": "done", "updated_at": _now_iso()}
     ).eq("id", plan_id).execute()

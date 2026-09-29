@@ -5,6 +5,7 @@ import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src import db, tg_bot, image_gen
+from src.tg_bot import parse_thread_script, send_thread
 
 
 def main():
@@ -54,6 +55,16 @@ def main():
             # B. Kirim Carousel ke Telegram
             print("📤 Mengirim carousel ke Telegram...")
             tg_bot.send_carousel(tg_token, tg_chat, caption, downloaded_images)
+
+            # B2. Kirim Draf Thread ke Telegram (jika ada)
+            thread_script = plan.get("thread_script")
+            if thread_script:
+                print(" Mengirim draf Thread ke Telegram...")
+                tweets = parse_thread_script(thread_script)
+                sent = send_thread(tg_token, tg_chat, plan["topik"], tweets)
+                print(f"✅ Draf Thread berhasil dikirim! ({sent} tweet)")
+            else:
+                print("⚠️ Tidak ada thread_script untuk hari ini.")
 
             # C. Tandai sebagai 'done' di Database
             print("✅ Menandai konten sebagai 'done'...")

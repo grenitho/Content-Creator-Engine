@@ -9,3 +9,4 @@ env/
 venv/
 .venv/
 .telegraph_token
+.test_thread_send.py
