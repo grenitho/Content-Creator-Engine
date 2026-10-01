@@ -42,6 +42,11 @@
 # 7. (v11.1) Kata/ungkapan TERKEJUT (waduh, wah, ternyata, takjub, dst) dan tanda seru dilarang di
 #    SLIDE, CAPTION, dan TWEET -- dicek validator + dibersihkan otomatis (!). Deskripsi arc yang
 #    mendorong nada kaget ditulis ulang. Nada diganti "storytelling soft".
+# 9. (v11.2) BAHASA TERLALU TEKNIS: akar masalah ada di prompt thread ("LEBIH DETAIL dan LEBIH TEKNIS",
+#    "sebut istilah teknis aslinya", field istilah_dijelaskan yang menyuruh daftar istilah teknis, batas
+#    minimal 100 karakter/tweet yang memaksa "mengisi" dengan jargon). Semuanya diganti: thread = lebih
+#    LENGKAP dan BERCERITA, bukan lebih teknis. Validator baru: daftar jargon (HARD=error, SOFT=maks 2),
+#    rasio kata panjang, istilah_dijelaskan maks 2. Batas panjang tweet dilonggarkan.
 # 8. (v11.1) SEO: field baru kata_kunci_seo (frasa yang diketik orang). Kata kunci utama wajib ada di
 #    kalimat pertama caption dan di tweet 1-2; frasa lain tersebar natural; ada batas anti-stuffing.
 
@@ -114,10 +119,10 @@ MAX_TWEETS_HARD = (
     MAX_TWEETS + 2
 )  # batas validator; prompt tetap meminta maks MAX_TWEETS
 TWEET_HARD_MAX_CHARS = 275
-TWEET_HARD_MIN_CHARS = 100
-TWEET_LAST_MIN_CHARS = 80
-TWEET_SOFT_MIN_AVG = 130
-TWEET_TARGET_MIN = 150  # hanya untuk teks prompt (target panjang per tweet)
+TWEET_HARD_MIN_CHARS = 70
+TWEET_LAST_MIN_CHARS = 60
+TWEET_SOFT_MIN_AVG = 100
+TWEET_TARGET_MIN = 110  # hanya untuk teks prompt (target panjang per tweet)
 TWEET_SIMILARITY_LIMIT = 0.75  # >= ini: ERROR (salinan slide)
 TWEET_SIMILARITY_WARN = 0.60  # antara WARN dan LIMIT: hanya catatan
 
@@ -563,8 +568,9 @@ class CarouselBatch(BaseModel):
 class ThreadResult(BaseModel):
     istilah_dijelaskan: List[str] = Field(
         description=(
-            "Isi DULU sebelum menulis tweets. Daftar istilah teknis/angka/klaim yang akan Anda "
-            "perkenalkan, ditulis persis seperti muncul di tweet. Semuanya WAJIB dijelaskan maknanya."
+            "Isi DULU sebelum menulis tweets. MAKSIMAL 2 istilah, hanya yang benar-benar tidak punya padanan "
+            "kata sehari-hari; boleh kosong (lebih baik kosong). Tulis persis seperti muncul di tweet; "
+            "tiap istilah wajib dijelaskan dengan kata biasa di tweet yang sama."
         )
     )
     tweets: List[str] = Field(
@@ -666,6 +672,114 @@ SURPRISE_DISPLAY = (
     "Waduh, Wah, Loh, Lho, Astaga, Ya ampun, Wow, Ternyata, kok bisa, takjub, kagum, kaget, "
     "terkejut, mengejutkan, mencengangkan, tak disangka, nggak nyangka, heran, gila"
 )
+# Bahasa terlalu teknis untuk narator bapak-bapak (v11.2).
+# HARD = satuan & istilah yang tidak mungkin keluar dari mulut bapak biasa -> error.
+# SOFT = istilah semi-teknis yang masih mungkin muncul sesekali -> maksimal 2 per konten.
+# Kata yang ikut ada di kata_kunci_seo dikecualikan (SEO kadang butuh istilah itu).
+JARGON_HARD = (
+    "megawatt",
+    "gigawatt",
+    "kilowatt",
+    "terabyte",
+    "gigabyte",
+    "megabyte",
+    "mbps",
+    "gbps",
+    "gigahertz",
+    "teraflop",
+    "petaflop",
+    "exaflop",
+    "nanometer",
+    "voltase",
+    "litium",
+    "lithium",
+    "grid",
+    "algoritma",
+    "enkripsi",
+    "latensi",
+    "bandwidth",
+    "protokol",
+    "semikonduktor",
+    "transistor",
+    "komputasi",
+    "inferensi",
+    "firmware",
+    "kriptografi",
+    "topologi",
+    "redundansi",
+    "elektrolit",
+    "throughput",
+    "frekuensi",
+    "skalabilitas",
+    "arsitektur",
+    "paralel",
+    "dataset",
+    "parameter",
+    "konduktor",
+    "serat optik",
+    "fiber optik",
+    "machine learning",
+    "neural",
+)
+JARGON_SOFT = (
+    "server",
+    "cloud",
+    "sensor",
+    "prosesor",
+    "infrastruktur",
+    "kapasitas",
+    "efisiensi",
+    "optimal",
+    "implementasi",
+    "integrasi",
+    "otomatisasi",
+    "platform",
+    "ekosistem",
+    "modul",
+    "konfigurasi",
+    "autentikasi",
+    "orbit",
+    "gelombang",
+    "kinerja",
+    "sistem terpadu",
+)
+LONG_WORD_MAX = (
+    0.10  # porsi kata >= 11 huruf; di atas ini terdengar seperti buku/artikel
+)
+
+
+def _term_re(terms) -> "re.Pattern":
+    ordered = sorted(terms, key=len, reverse=True)
+    return re.compile(
+        r"\b(" + "|".join(re.escape(t) for t in ordered) + r")\b", re.IGNORECASE
+    )
+
+
+_JARGON_HARD_RE = _term_re(JARGON_HARD)
+_JARGON_SOFT_RE = _term_re(JARGON_SOFT)
+
+
+def _jargon_hits(
+    texts: List[str], seo_keywords: List[str]
+) -> Tuple[List[str], List[str]]:
+    blob = " ".join(texts)
+    allow = " ".join(seo_keywords or []).lower()
+    hard = sorted(
+        {m.group(0).lower() for m in _JARGON_HARD_RE.finditer(blob)}
+        - {t for t in JARGON_HARD if t in allow}
+    )
+    soft = sorted(
+        {m.group(0).lower() for m in _JARGON_SOFT_RE.finditer(blob)}
+        - {t for t in JARGON_SOFT if t in allow}
+    )
+    return hard, soft
+
+
+def _long_word_ratio(text: str) -> float:
+    ws = re.findall(r"[A-Za-z]+", text or "")
+    return (sum(1 for w in ws if len(w) >= 11) / len(ws)) if ws else 0.0
+
+
 _SURPRISE_RE = re.compile(
     r"\b(waduh|wah|loh|lho|astaga|astagfirullah|ya ampun|ya allah|wow|woah|ternyata|kok bisa|"
     r"takjub|kagum|kaget|terkejut|mengejutkan|mencengangkan|terperangah|melongo|geleng-geleng|"
@@ -1111,6 +1225,22 @@ def _validate_carousel_day(
             "momen_narator terlalu singkat/generik; tulis kejadian kecil yang spesifik (siapa, di mana, sedang apa)."
         )
 
+    # ---- bahasa terlalu teknis (v11.2) ----
+    _txts = slides + [day.caption_isi]
+    j_hard, j_soft = _jargon_hits(_txts, day.kata_kunci_seo)
+    if j_hard:
+        errors.append(
+            f"istilah/satuan terlalu teknis untuk narator bapak-bapak: {j_hard}. Ganti dengan kata sehari-hari atau perbandingan biasa (setara berapa rumah, berapa lama dicas), atau buang angkanya."
+        )
+    if len(j_soft) > 2:
+        errors.append(
+            f"terlalu banyak istilah semi-teknis {j_soft}; maksimal 2 per konten, selebihnya pakai kata biasa."
+        )
+    _lw = _long_word_ratio(" ".join(_txts))
+    if _lw > LONG_WORD_MAX:
+        errors.append(
+            f"bahasa terlalu formal ({_lw:.0%} kata panjang); pakai kata pendek yang biasa diucapkan di obrolan."
+        )
     # ---- kata terkejut & SEO (v11.1) ----
     hits = sorted({h for t in slides + [day.caption_isi] for h in _surprise_hits(t)})
     if hits:
@@ -1334,6 +1464,24 @@ def _validate_thread(
     for c in AI_CLICHES:
         if c in blob:
             errors.append(f'klise AI terlarang muncul di thread: "{c}".')
+    j_hard, j_soft = _jargon_hits(tweets, day.kata_kunci_seo)
+    if j_hard:
+        errors.append(
+            f"istilah/satuan terlalu teknis untuk narator bapak-bapak: {j_hard}. Ganti dengan kata sehari-hari atau perbandingan biasa, atau buang angkanya."
+        )
+    if len(j_soft) > 3:
+        errors.append(
+            f"terlalu banyak istilah semi-teknis di thread {j_soft}; maksimal 3, selebihnya pakai kata biasa."
+        )
+    _lw = _long_word_ratio(" ".join(tweets))
+    if _lw > LONG_WORD_MAX:
+        errors.append(
+            f"bahasa thread terlalu formal ({_lw:.0%} kata panjang); pakai kata pendek yang biasa diucapkan di obrolan."
+        )
+    if len([t for t in res.istilah_dijelaskan if t.strip()]) > 2:
+        errors.append(
+            "istilah_dijelaskan maksimal 2 (hanya yang benar-benar tak punya padanan sehari-hari)."
+        )
     t_hits = sorted({h for t in tweets for h in _surprise_hits(t)})
     if t_hits:
         errors.append(
@@ -1374,7 +1522,7 @@ def _validate_thread(
         errors.append(
             "tweet terlalu mirip teks slide carousel: "
             + ", ".join(copies)
-            + ". Tulis ulang dengan penjelasan yang LEBIH detail dan teknis, bukan salinan slide."
+            + ". Tulis ulang dengan sudut cerita dan contoh sehari-hari yang berbeda, bukan salinan slide."
         )
 
     if category == "tips_hp":
@@ -1384,7 +1532,7 @@ def _validate_thread(
     avg = sum(len(t) for t in tweets) / n if n else 0
     if n and avg < TWEET_SOFT_MIN_AVG:
         warnings.append(
-            f"rata-rata panjang tweet {avg:.0f} karakter; tambahkan detail teknis (target ~{TWEET_SOFT_MIN_AVG}-260)."
+            f"rata-rata panjang tweet {avg:.0f} karakter; tambahkan cerita atau contoh sehari-hari (target ~{TWEET_SOFT_MIN_AVG}-260), bukan istilah teknis."
         )
     missing = [
         t for t in res.istilah_dijelaskan if t.strip() and t.strip().lower() not in blob
@@ -1504,14 +1652,15 @@ CARA MENULIS
 - Spesifik mengalahkan umum. Tiap slide memuat sesuatu yang bisa dibayangkan: benda, nama orang atau tempat, angka, jam, atau ucapan seseorang. Kalimat yang bisa ditempel ke topik lain tanpa diubah ("Banyak perusahaan berlomba...", "Teknologi makin canggih...") berarti belum jadi. Ganti dengan hal yang benar-benar terjadi atau benar-benar ada.
 - Narator boleh punya perasaan, tapi disampaikan tenang: lewat detail yang dia perhatikan atau candaan kecil pada dirinya sendiri. Tidak perlu netral seperti berita, tidak perlu heboh.
 - Satu slide, satu hal. Jangan merangkum dan jangan menyimpulkan dengan nada menggurui.
-- Istilah teknis boleh, asal langsung dijelaskan dengan kata sehari-hari. Analogi hanya kalau langsung klik, maksimal SATU per konten.
+- Pakai kata yang biasa diucapkan bapak-bapak di warung kopi atau grup WhatsApp. Kalau sebuah hal punya nama teknis, ceritakan dulu dengan kata biasa ("bagian yang menyimpan listrik"), nama aslinya boleh disebut SEKALI saja kalau memang perlu dan langsung diterangkan. Satuan teknis (megawatt, gigabyte, Mbps) diganti perbandingan sehari-hari (setara berapa rumah, berapa lama HP dicas) atau angkanya dibuang. Analogi hanya kalau langsung klik, maksimal SATU per konten.
+- Tingkat bahasa: setara obrolan, bukan buku pelajaran. Kalimat rata-rata di bawah 18 kata, kata pendek lebih disukai daripada kata berimbuhan panjang.
 - Variasi itu nyata: pembuka tiap slide, panjang kalimat, dan cara menutup tidak boleh seragam. Jangan membuka dua slide dengan kata yang sama.
 
 SEO (caption dan thread)
 Tiap hari ada field kata_kunci_seo: frasa yang benar-benar diketik orang saat mencari topik ini. Frasa pertama adalah kata kunci utama. Pakai sebagai bagian kalimat yang mengalir, bukan ditempel, dan jangan diulang berlebihan. Rinciannya ada di aturan caption dan thread.
 
 UJI SEBELUM DISERAHKAN
-Bacakan keras-keras dalam kepala. Kalau terdengar seperti pembaca berita, iklan, atau artikel blog, tulis ulang. Kalau ada kata seru atau reaksi terkejut, hapus. Kalau dua slide bisa ditukar tempatnya dan tidak ada yang sadar, salah satunya terlalu kosong.
+Uji bapak-bapak: bayangkan istri atau teman ronda membacanya. Kata apa pun yang bikin mereka bertanya "apaan tuh?" harus diganti dengan kata biasa. Lalu bacakan keras-keras dalam kepala. Kalau terdengar seperti pembaca berita, iklan, atau artikel blog, tulis ulang. Kalau ada kata seru atau reaksi terkejut, hapus. Kalau dua slide bisa ditukar tempatnya dan tidak ada yang sadar, salah satunya terlalu kosong.
 
 HINDARI (kebiasaan mesin): {cliches}; kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus..."); kalimat yang menyiratkan pembaca gaptek; pertanyaan retoris besar tentang masa depan di akhir.
 AKURASI: jangan mengarang. Kalau ragu soal angka/tanggal/rekor, pakai "sekitar", "kisaran", "katanya", atau buang angkanya; jangan menyebut "yang tercepat/terbesar saat ini" sebagai fakta pasti."""
@@ -1605,6 +1754,7 @@ ATURAN SLIDE:
 - URUTAN WAKTU: susun dulu kronologi kejadian nyata dari awal ke akhir, baru petakan ke slide. Jangan membocorkan resolusi di slide 1-2.
 - Tiap slide enak dibaca keras-keras. Kalimat boleh pendek dan boleh berupa potongan seperti orang ngomong, asal maknanya tidak menggantung. Patuhi rentang kata per peran di atas.
 - Hook cukup membuka cerita dengan tenang dan bikin orang ingin tahu kelanjutannya; tidak perlu pura-pura kaget atau heboh.
+- Bahasa slide setara obrolan warung kopi: kata pendek yang biasa diucapkan, satuan teknis diganti perbandingan sehari-hari. Kalau istri atau teman ronda akan bertanya "apaan tuh?", ganti katanya.
 - Tanpa emoji di slide_texts (font gambar tidak bisa merender emoji).
 - Slide penutup selalu paling akhir dan tidak berisi langkah/penjelasan baru.
 FRASA PENUTUP YANG DILARANG (sudah terlalu sering muncul):
@@ -1655,7 +1805,7 @@ def _thread_system(brand_name: str, persona_prompt: str, category: str) -> str:
         )
     else:
         cat_rules = (
-            "Jelaskan cara kerja/latarnya bertahap. Sebut istilah teknis aslinya lalu langsung jelaskan maknanya dengan kata awam. "
+            "Jelaskan cara kerja/latarnya bertahap. Jelaskan dengan kata sehari-hari lebih dulu; istilah aslinya hanya bila benar-benar perlu, maksimal sekali dan langsung diterangkan. "
             "Pakai angka/nama negara/perusahaan yang ada di fakta_inti (dihedge bila perlu). Tambahkan dampak untuk orang biasa dan "
             "batasannya (tidak selalu berlaku di semua kasus)."
         )
@@ -1664,8 +1814,9 @@ def _thread_system(brand_name: str, persona_prompt: str, category: str) -> str:
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
 === TUGAS: THREAD X/THREADS (miniblog yang berdiri sendiri, TANPA gambar) ===
-Thread ini menjelaskan topik yang SAMA dengan carousel, tetapi LEBIH DETAIL dan LEBIH TEKNIS. Carousel hanya ringkasan visual;
-thread adalah penjelasan lengkapnya. DILARANG menyalin atau memparafrase tipis kalimat slide carousel.
+Thread ini menceritakan topik yang SAMA dengan carousel, tetapi LEBIH LENGKAP dan LEBIH BERCERITA, bukan lebih teknis. Carousel ringkasan visual;
+thread menceritakan prosesnya: apa yang narator baca, tanyakan, dan pahami, dengan kata sehari-hari. Kalau satu penjelasan terasa butuh istilah rumit,
+cari cara bicara yang lebih sederhana, bukan menambah istilah. DILARANG menyalin atau memparafrase tipis kalimat slide carousel.
 
 JUMLAH: minimal {MIN_TWEETS} tweet, disarankan 6-8, maksimal {MAX_TWEETS}. Tentukan dari fakta_inti: kira-kira 2 tweet pembuka/konteks +
 satu tweet per fakta yang butuh penjelasan sendiri + 1 tweet dampak/batasan + 1 penutup. Tidak boleh ada penjelasan yang menggantung:
@@ -1682,8 +1833,8 @@ ALUR:
 5. Tweet terakhir: penutup singkat + SATU pertanyaan ringan yang mudah dijawab. Kalimatnya harus baru; hindari frasa terlarang:
    {"; ".join(f'"{p}"' for p in CLOSING_BANNED_PHRASES)}.
 
-Isi field istilah_dijelaskan DULU, baru tweets.
-Bentuk tweet tengah (placeholder, bukan kalimat untuk disalin): "<istilah teknis> itu maksudnya <penjelasan awam>. Di <contoh nyata>, <fakta/angka>.\""""
+Isi field istilah_dijelaskan DULU (maksimal 2 istilah, hanya yang benar-benar tak punya padanan sehari-hari; boleh kosong), baru tweets.
+Bentuk tweet tengah (placeholder, bukan kalimat untuk disalin): <kata sehari-hari untuk hal itu>. Di <contoh nyata dekat narator>, <fakta atau angka dalam perbandingan biasa>."""
 
 
 def _thread_user(day: CarouselDay, feedback: List[str], search_block: str) -> str:
