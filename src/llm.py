@@ -1,4 +1,4 @@
-# src/llm.py  (v10)
+# src/llm.py  (v11)
 #
 # RINGKASAN PERUBAHAN DARI v9
 # ---------------------------
@@ -22,6 +22,28 @@
 #    mentah-mentah). Yang ada hanya daftar frasa TERLARANG + cek kemiripan terhadap histori.
 # 7. "info_terkini": sumber (URL) wajib berasal dari hasil Tavily; kalau Tavily gagal,
 #    hari itu otomatis turun jadi "info_teknologi" (tidak menggagalkan seluruh planner).
+
+# RINGKASAN PERUBAHAN v11 (suara lebih manusiawi, tidak templated)
+# ----------------------------------------------------------------
+# 1. AKAR "Loh, kok ...": (a) arc "kok_bisa_info" & "penasaran_dulu" memang menyuruh hook berbentuk
+#    keheranan; (b) histori yang dikirim ke model hanya topik & penutup, BUKAN hook, jadi model tidak
+#    tahu kemarin sudah membuka dengan kata yang sama; (c) "iseng baca berita" tertulis sebagai
+#    sumber tetap narator untuk semua topik info.
+# 2. Python sekarang memilih per hari: PEMICU cerita (kejadian kecil yang selalu berbeda) dan GAYA
+#    PEMBUKA hook (deskripsi abstrak, tanpa kalimat contoh). Model menulis field baru "momen_narator"
+#    lebih dulu, jadi slide berangkat dari kejadian spesifik, bukan dari ringkasan umum.
+# 3. Histori hook disimpan otomatis di hook_history.json (run_planner.py tidak perlu diubah) dan
+#    dikirim ke prompt. Validator menolak hook berseru klise, kata pembuka yang baru dipakai,
+#    slide dengan kata pembuka kembar, dan "ternyata" berulang.
+# 4. Aturan persona ditulis ulang: lebih sedikit larangan, lebih banyak arahan "tulis seperti bicara",
+#    spesifik mengalahkan umum, kerendahan hati lewat kejadian (bukan kalimat "sebagai orang awam").
+# 5. Penutup berbentuk pertanyaan jadi jatah acak (~25% hari), bukan default.
+# 6. Em dash & markdown tebal dibuang otomatis dari slide/caption.
+# 7. (v11.1) Kata/ungkapan TERKEJUT (waduh, wah, ternyata, takjub, dst) dan tanda seru dilarang di
+#    SLIDE, CAPTION, dan TWEET -- dicek validator + dibersihkan otomatis (!). Deskripsi arc yang
+#    mendorong nada kaget ditulis ulang. Nada diganti "storytelling soft".
+# 8. (v11.1) SEO: field baru kata_kunci_seo (frasa yang diketik orang). Kata kunci utama wajib ada di
+#    kalimat pertama caption dan di tweet 1-2; frasa lain tersebar natural; ada batas anti-stuffing.
 
 import difflib
 import json
@@ -156,35 +178,41 @@ SCENE_SAME_DAY_THRESHOLD = 0.45
 TIPS_ARC_TEMPLATES: List[Dict[str, str]] = [
     {
         "name": "penasaran_dulu",
-        "hook": "rasa penasaran/kebingungan awal narator",
+        "hook": "satu hal kecil yang bikin narator mengernyit (detail aneh, bunyi, tampilan layar), belum berupa kesimpulan",
         "awal": "apa yang tadinya dia kira atau salah pahami",
-        "reveal": "apa yang ternyata terjadi, dijelaskan langsung dengan bahasa awam",
+        "reveal": "apa yang sebenarnya terjadi, dijelaskan langsung dengan bahasa awam",
     },
     {
         "name": "kejadian_dulu",
         "hook": "momen kejadian/kesalahan konyol yang baru terjadi",
         "awal": "akibat dari 'belum tahu' itu, diceritakan lebih detail",
-        "reveal": "ternyata ada fitur/cara yang bisa mencegah atau mengatasinya",
+        "reveal": "ada fitur/cara yang bisa mencegah atau mengatasinya",
     },
     {
         "name": "fakta_mengejutkan",
-        "hook": "satu fakta/pernyataan mengejutkan yang bikin lanjut baca",
-        "awal": "reaksi awal narator saat menemukan fakta itu",
+        "hook": "satu fakta/pernyataan spesifik yang disebut datar dan bikin ingin lanjut baca",
+        "awal": "apa yang narator lakukan atau pikirkan setelah menemukan fakta itu",
         "reveal": "kenapa itu bisa terjadi, dijelaskan dengan bahasa awam",
     },
     {
         "name": "dulu_vs_sekarang",
         "hook": "cara lama yang ribet yang selama ini dia lakukan",
         "awal": "ribetnya cara lama atau masalah yang sering muncul karenanya",
-        "reveal": "ternyata ada cara yang lebih simpel, dijelaskan langsung",
+        "reveal": "ada cara yang lebih simpel, dijelaskan langsung",
+    },
+    {
+        "name": "ditegur_orang_rumah",
+        "hook": "momen kecil ketika istri/anak menegur atau menertawakan cara narator memakai HP",
+        "awal": "narator awalnya membela diri dan merasa caranya sudah benar",
+        "reveal": "ada cara yang lebih pas, dijelaskan langsung",
     },
 ]
 
 INFO_ARC_TEMPLATES: List[Dict[str, str]] = [
     {
         "name": "fakta_mengejutkan_info",
-        "hook": "satu fakta/angka yang bikin kaget soal topik ini",
-        "awal": "reaksi awal narator saat pertama membaca fakta itu",
+        "hook": "satu fakta atau angka spesifik soal topik ini, disebut datar",
+        "awal": "narator mencatat fakta itu dan mencoba memahaminya pelan-pelan",
         "reveal": "kenapa/bagaimana itu bisa terjadi, dijelaskan dengan bahasa awam",
     },
     {
@@ -195,7 +223,7 @@ INFO_ARC_TEMPLATES: List[Dict[str, str]] = [
     },
     {
         "name": "kok_bisa_info",
-        "hook": "pertanyaan 'kok bisa...' yang memancing penasaran",
+        "hook": "pertanyaan polos soal satu benda/kejadian konkret di sekitar narator, tanpa seruan di depan",
         "awal": "momen narator mulai cari tahu jawabannya (baca berita/buku/browsing)",
         "reveal": "jawaban intinya, dijelaskan dengan bahasa awam",
     },
@@ -203,19 +231,32 @@ INFO_ARC_TEMPLATES: List[Dict[str, str]] = [
         "name": "perbandingan_info",
         "hook": "dua hal yang sering dibandingkan orang terkait topik ini",
         "awal": "narator awalnya mengira salah satu jauh lebih unggul",
-        "reveal": "ternyata perbandingannya lebih rumit, bedanya dijelaskan awam",
+        "reveal": "perbandingannya lebih rumit dari dugaan, bedanya dijelaskan awam",
+    },
+    {
+        "name": "tebakan_meleset_info",
+        "hook": "narator menebak sebuah angka/ukuran/urutan soal topik ini",
+        "awal": "jawaban sebenarnya berbeda dari tebakannya",
+        "reveal": "kenapa angkanya segitu, dijelaskan dengan bahasa awam",
+    },
+    {
+        "name": "momen_kecil_info",
+        "hook": "satu kejadian kecil sehari-hari yang memantik rasa ingin tahu pada topik ini",
+        "awal": "narator mulai membayangkan apa yang ada di balik kejadian itu",
+        "reveal": "penjelasan intinya, dengan bahasa awam",
     },
 ]
 
 # Jenis penutup (DESKRIPSI abstrak, tanpa kalimat contoh -- supaya tidak disalin).
 CLOSING_TYPES: List[str] = [
-    "takjub polos karena baru sadar skalanya/kerumitannya",
+    "perenungan tenang tentang skala/kerumitannya",
     "penasaran lanjut yang mengarah ke hal di sekitar pembaca",
     "refleksi kecil yang jujur tentang diri narator",
     "mengakui masih belum paham sebagian, sambil menyilakan pembaca mengoreksi",
     "rasa syukur sederhana yang spesifik pada topik hari ini",
-    "satu pertanyaan ringan yang mudah dijawab pembaca",
 ]
+
+CLOSING_QUESTION_TYPE = "satu pertanyaan ringan yang mudah dijawab pembaca"
 
 # Frasa penutup yang sudah terlalu sering muncul (hasil audit) -- DILARANG.
 CLOSING_BANNED_PHRASES: List[str] = [
@@ -243,7 +284,96 @@ AI_CLICHES: List[str] = [
     "penasaran? simak",
     "pernahkah kamu",
     "pernahkah anda",
+    # v11: kebiasaan yang muncul di hasil nyata
+    "sebagai orang awam",
+    "orang awam",
+    "manggut-manggut",
+    "iseng baca berita",
+    "makin canggih",
+    "semakin canggih",
+    "bukan sekadar",
+    "di balik layar",
+    "mengubah cara kita",
+    "tidak bisa dipungkiri",
+    "lompatan besar",
+    "teknologi zaman sekarang",
+    "bikin takjub",
 ]
+
+# ==========================================
+# SUARA MANUSIA (v11): PEMBUKA, PEMICU, PENUTUP
+# ==========================================
+# Kata pembuka hook yang sudah jadi "tanda tangan AI" di akun ini. Dicek validator.
+HOOK_BANNED_OPENERS = {
+    "loh",
+    "lho",
+    "kok",
+    "ternyata",
+    "wah",
+    "waduh",
+    "eh",
+    "astaga",
+    "ya ampun",
+    "tahukah",
+    "pernahkah",
+    "mengapa",
+    "kenapa",
+}
+
+# GAYA PEMBUKA hook. Sengaja deskripsi abstrak, BUKAN kalimat contoh (model kecil menyalin
+# contoh mentah-mentah). Python memilih satu per hari, tanpa pengulangan dalam satu batch.
+HOOK_MODES: List[str] = [
+    "mulai dari satu detail kecil yang janggal pada momen pemicu (benda, bunyi, angka di layar, ucapan seseorang), bukan dari kesimpulan",
+    "mulai dengan angka atau fakta spesifik yang disebut datar, tanpa kata seru",
+    "mulai dari kutipan singkat ucapan orang lain (istri, anak, rekan kerja, tukang ojek) yang bikin narator terdiam",
+    "mulai dengan pengakuan jujur yang agak memalukan tentang kebiasaan atau kesalahan narator",
+    "mulai di tengah kejadian, narator sedang melakukan sesuatu, tanpa kalimat pengantar",
+    "mulai dengan pernyataan datar yang agak nyeleneh, seperti orang bergumam pelan",
+    "mulai dengan menyandingkan dua hal sehari-hari yang tadinya tidak pernah dia bandingkan",
+    "mulai dengan pertanyaan polos yang sangat spesifik pada satu benda atau kejadian (bukan pertanyaan umum soal teknologi)",
+    "mulai dengan keterangan waktu atau tempat yang spesifik (jam, hari, lokasi), lalu satu kejadian",
+]
+
+# PEMICU cerita: kejadian kecil yang membuat narator tahu/kepikiran. Dipilih Python per hari
+# supaya tidak selalu "iseng baca berita". Model wajib merinci jadi kejadian spesifik (momen_narator).
+PEMICU_POOL: Dict[str, List[str]] = {
+    "tips_hp": [
+        "istri minta tolong sesuatu di HP lalu narator baru sadar ada fitur itu",
+        "anak remaja menegur atau menertawakan cara narator memakai HP",
+        "anak magang di kantor menunjukkan sekilas, narator pura-pura sudah tahu",
+        "HP narator mendadak berulah di saat yang nggak pas",
+        "sempat melirik layar HP teman atau tetangga saat menunggu antrean",
+        "ada yang membahasnya di grup WhatsApp RT atau keluarga",
+        "salah pencet lalu nggak sengaja menemukan menu itu",
+        "keponakan atau adik mengajari lewat telepon",
+    ],
+    "info_teknologi": [
+        "obrolan di warung kopi atau pos ronda",
+        "anak bertanya soal PR dan narator tidak bisa menjawab",
+        "video pendek yang lewat sendiri di beranda",
+        "menonton berita TV sambil makan malam",
+        "ngobrol dengan rekan kantor saat istirahat makan siang",
+        "melihat benda atau tempat nyata di jalan yang bikin penasaran (menara, kabel, truk, pembangkit)",
+        "membuka buku atau majalah bekas di rumah mertua",
+        "pertanyaan polos dari keponakan atau cucu",
+    ],
+    "info_terkini": [
+        "judul berita yang lewat di beranda lalu dibaca sampai habis",
+        "berita dikirim di grup WhatsApp, narator cek sendiri ke sumbernya",
+        "membaca di ruang tunggu (bengkel, dokter, bank)",
+        "anak menyodorkan berita sambil bertanya apakah ini benar",
+    ],
+}
+
+# Penutup berbentuk pertanyaan jadi JATAH ACAK (bukan default) -- tanda tangan AI lainnya.
+CLOSING_QUESTION_CHANCE = 0.25
+
+# Histori hook disimpan otomatis ke file ini supaya hari/batch berikutnya tahu pembuka yang
+# sudah dipakai (run_planner.py tidak perlu diubah). Override lewat env HOOK_HISTORY_PATH.
+HOOK_HISTORY_MAX = 40
+HOOK_HISTORY_PATH = os.environ.get("HOOK_HISTORY_PATH") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "hook_history.json"
+)
 
 # ==========================================
 # PERSONA
@@ -372,6 +502,21 @@ class CarouselDay(BaseModel):
     topik: str = Field(
         description="Judul singkat maksimal 10 kata dari sudut pandang 'baru nemu/baru ngerti'."
     )
+    kata_kunci_seo: List[str] = Field(
+        description=(
+            "Isi SETELAH topik. 2-4 frasa bahasa Indonesia (2-4 kata per frasa) yang benar-benar diketik orang di "
+            "Google/Instagram/YouTube saat mencari topik ini. Frasa pertama = kata kunci utama. Semuanya harus muncul "
+            "PERSIS seperti tertulis di caption_isi (frasa pertama di kalimat pertama), dan kata kunci utama juga di "
+            "thread. Tanpa tanda baca."
+        )
+    )
+    momen_narator: str = Field(
+        description=(
+            "Isi SETELAH topik dan SEBELUM fakta_inti. 1-2 kalimat kejadian kecil yang spesifik di hidup narator "
+            "yang memicu cerita hari ini, dirinci dari 'pemicu' di instruksi hari itu: siapa, di mana, sedang apa, "
+            "apa yang dilihat/diucapkan. Bukan ringkasan topik. Slide 1-2 berangkat dari sini."
+        )
+    )
     fakta_inti: List[str] = Field(
         description=(
             "4-7 fakta/langkah KONKRET yang menjadi dasar SEMUA konten hari ini (slide, caption, "
@@ -394,8 +539,9 @@ class CarouselDay(BaseModel):
     )
     caption_isi: str = Field(
         description=(
-            "Isi caption gaya jurnal pribadi narator, maksimal 650 karakter, memuat 1-2 kata kunci "
-            "SEO alami. HANYA fakta dari fakta_inti/slide. Tanpa hashtag dan tanpa tagline "
+            "Caption storytelling soft sudut pandang orang pertama, maksimal 650 karakter. Kalimat pertama memuat "
+            "kata_kunci_seo[0] persis; minimal satu frasa kata_kunci_seo lain muncul natural di tengah. Tanpa kata "
+            "terkejut dan tanpa tanda seru. HANYA fakta dari fakta_inti/slide. Tanpa hashtag dan tanpa tagline "
             "(ditambah sistem). Emoji 0-2 saja, sesuai isi."
         )
     )
@@ -507,6 +653,59 @@ def _strip_fences(text: str) -> str:
         text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
     return text.strip()
+
+
+_HOOK_BANNED_RE = re.compile(r"\b(loh|lho|kok bisa)\b", re.IGNORECASE)
+_GENERIC_START_RE = re.compile(
+    r"^(banyak|semakin|makin|zaman sekarang|sekarang ini|di zaman)\b", re.IGNORECASE
+)
+_DASH_RE = re.compile(r"\s*[—–]\s*")
+
+# Ungkapan terkejut/seruan: dilarang di slide, caption, dan tweet.
+SURPRISE_DISPLAY = (
+    "Waduh, Wah, Loh, Lho, Astaga, Ya ampun, Wow, Ternyata, kok bisa, takjub, kagum, kaget, "
+    "terkejut, mengejutkan, mencengangkan, tak disangka, nggak nyangka, heran, gila"
+)
+_SURPRISE_RE = re.compile(
+    r"\b(waduh|wah|loh|lho|astaga|astagfirullah|ya ampun|ya allah|wow|woah|ternyata|kok bisa|"
+    r"takjub|kagum|kaget|terkejut|mengejutkan|mencengangkan|terperangah|melongo|geleng-geleng|"
+    r"tak disangka|tidak disangka|nggak nyangka|gak nyangka|tidak menyangka|heran|gila|edan|buset|busyet)\b",
+    re.IGNORECASE,
+)
+
+
+def _surprise_hits(text: str) -> List[str]:
+    return sorted({m.group(0).lower() for m in _SURPRISE_RE.finditer(text or "")})
+
+
+def _clean_prose(text: str) -> str:
+    """Buang kebiasaan ketik mesin: em/en dash dan markdown tebal."""
+    t = _DASH_RE.sub(", ", text or "")
+    t = t.replace("**", "").replace("*", "")
+    t = re.sub(r"\?!+", "?", t)
+    t = re.sub(r"!+(?:[ \t]*\.)?", ".", t)  # tanpa tanda seru
+    return re.sub(r"[ \t]{2,}", " ", t).strip()
+
+
+def _opener(text: str, n: int = 1) -> str:
+    return " ".join(_words(text)[:n])
+
+
+def _load_hook_history() -> List[str]:
+    try:
+        with open(HOOK_HISTORY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return [h for h in data if isinstance(h, str) and h.strip()][-HOOK_HISTORY_MAX:]
+    except (OSError, ValueError):
+        return []
+
+
+def _save_hook_history(hooks: List[str]) -> None:
+    try:
+        with open(HOOK_HISTORY_PATH, "w", encoding="utf-8") as f:
+            json.dump(hooks[-HOOK_HISTORY_MAX:], f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        print(f"   ⚠️ Gagal menyimpan histori hook: {e}")
 
 
 _TOPIC_STOP = {
@@ -656,6 +855,7 @@ class _Ctx:
         previous_visual_objects: Optional[List[str]],
         search_urls: Optional[List[str]] = None,
         enforce_topic_dedupe: bool = True,
+        previous_hooks: Optional[List[str]] = None,
     ):
         self.history_topics = [
             t for t in (previous_topics or []) if isinstance(t, str) and t
@@ -667,6 +867,12 @@ class _Ctx:
         self.enforce_topic_dedupe = enforce_topic_dedupe
         self.topics_seen: List[str] = list(self.history_topics)
         self.closings_seen: List[str] = list(self.history_closings)
+        hist_hooks = _load_hook_history()
+        for h in previous_hooks or []:
+            if isinstance(h, str) and h and h not in hist_hooks:
+                hist_hooks.append(h)
+        self.history_hooks = hist_hooks
+        self.hooks_seen: List[str] = list(hist_hooks)
         self.overused_hits = 0
         self.scenes_taken: List[str] = _history_scene_signatures(
             previous_visual_objects
@@ -678,6 +884,8 @@ class _Ctx:
         self.topics_seen.append(day.topik)
         if day.slide_texts:
             self.closings_seen.append(day.slide_texts[-1])
+            self.hooks_seen.append(day.slide_texts[0])
+            _save_hook_history(self.hooks_seen)
         if _is_overused_tip(day):
             self.overused_hits += 1
 
@@ -855,6 +1063,82 @@ def _validate_carousel_day(
                 )
                 break
 
+    # ---- suara manusia (v11) ----
+    if slides:
+        hook = slides[0]
+        hw = _words(hook)
+        first = hw[0] if hw else ""
+        first2 = " ".join(hw[:2])
+        mode_hint = (spec.get("hook_mode") or "")[:70]
+        if first in HOOK_BANNED_OPENERS or first2 in HOOK_BANNED_OPENERS:
+            errors.append(
+                f'hook diawali kata seru/klise "{first}". Buka sesuai gaya pembuka hari ini: {mode_hint}...'
+            )
+        if _HOOK_BANNED_RE.search(hook):
+            errors.append(
+                'hook memakai pola "Loh/Lho/kok bisa" yang sudah terlalu sering dipakai; ganti cara membukanya.'
+            )
+        if first and any(_opener(h) == first for h in ctx.hooks_seen[-6:]):
+            errors.append(
+                f'hook diawali kata "{first}" yang baru saja dipakai hook sebelumnya; pilih kata pembuka lain.'
+            )
+        elif first2 and any(_opener(h, 2) == first2 for h in ctx.hooks_seen[-14:]):
+            errors.append(
+                f'hook diawali "{first2}" yang sudah pernah dipakai; pilih pembuka lain.'
+            )
+        firsts = [(_words(s) or [""])[0] for s in slides]
+        same = [w for w, c in Counter(firsts).items() if w and c > 1]
+        if same:
+            errors.append(
+                f"beberapa slide dibuka dengan kata yang sama {same}; variasikan pembuka tiap slide."
+            )
+        q_idx = [i for i, s in enumerate(slides) if s.rstrip().endswith("?")]
+        if len(q_idx) > 2 or (0 in q_idx and (n - 1) in q_idx):
+            errors.append(
+                "terlalu banyak slide berupa pertanyaan (hook dan penutup tidak boleh sama-sama pertanyaan)."
+            )
+        if (n - 1) in q_idx and not spec.get("allow_q_closing", False):
+            errors.append(
+                "penutup hari ini tidak boleh pertanyaan; tulis sebagai pernyataan."
+            )
+        generic = [s[:40] for s in slides if _GENERIC_START_RE.match(s)]
+        if generic:
+            warnings.append(
+                f'slide dibuka dengan generalisasi kosong ("Banyak...", "Semakin...", dst): {generic[:2]}. Ganti dengan hal konkret.'
+            )
+    if _word_count(day.momen_narator) < 6:
+        errors.append(
+            "momen_narator terlalu singkat/generik; tulis kejadian kecil yang spesifik (siapa, di mana, sedang apa)."
+        )
+
+    # ---- kata terkejut & SEO (v11.1) ----
+    hits = sorted({h for t in slides + [day.caption_isi] for h in _surprise_hits(t)})
+    if hits:
+        errors.append(
+            f"kata/ungkapan terkejut dilarang di slide dan caption: {hits}. Tulis tenang dan natural, tanpa seruan; tunjukkan hal menarik lewat faktanya."
+        )
+    kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
+    if not (2 <= len(kws) <= 4):
+        errors.append("kata_kunci_seo harus 2-4 frasa pencarian.")
+    else:
+        cap_l = day.caption_isi.lower()
+        if kws[0] not in cap_l[:200]:
+            errors.append(
+                f'kata kunci utama "{kws[0]}" harus muncul persis di kalimat pertama caption (200 karakter pertama).'
+            )
+        if sum(1 for k in kws if k in cap_l) < 2:
+            errors.append(
+                "caption harus memuat minimal 2 frasa kata_kunci_seo (persis seperti tertulis) secara natural."
+            )
+        if any(cap_l.count(k) > 2 for k in kws):
+            errors.append(
+                "kata kunci SEO diulang lebih dari 2 kali di caption (terkesan ditempel)."
+            )
+        if kws[0] not in " ".join(slides).lower():
+            warnings.append(
+                "kata kunci utama sebaiknya muncul juga di salah satu slide (mis. slide 2-3)."
+            )
+
     # topik: tidak boleh mirip histori/batch; tema tips terlalu umum maksimal 1 per batch
     if ctx.enforce_topic_dedupe:
         dup = _find_similar_topic(day.topik, ctx.topics_seen)
@@ -985,7 +1269,7 @@ def _clean_tweets(raw: List[str]) -> List[str]:
             r"^\s*\[?TWEET\s*\d+\]?\s*[:.\-]?\s*", "", t.strip(), flags=re.IGNORECASE
         )
         t = re.sub(r"^\s*\d+\s*/\s*\d*\s*", "", t)
-        t = t.strip()
+        t = _clean_prose(t)
         if t:
             tweets.append(t)
     return _limit_emoji(tweets, 1)
@@ -1038,10 +1322,33 @@ def _validate_thread(
             "tweet terakhir wajib memuat satu pertanyaan ringan untuk pembaca."
         )
 
+    if tweets:
+        tw = _words(tweets[0])
+        if (tw[:1] and tw[0] in HOOK_BANNED_OPENERS) or _HOOK_BANNED_RE.search(
+            tweets[0]
+        ):
+            errors.append(
+                'tweet 1 dibuka dengan seruan klise ("Loh/Lho/Kok/Wah/Ternyata"); buka dengan cara lain.'
+            )
     blob = " ".join(tweets).lower()
     for c in AI_CLICHES:
         if c in blob:
             errors.append(f'klise AI terlarang muncul di thread: "{c}".')
+    t_hits = sorted({h for t in tweets for h in _surprise_hits(t)})
+    if t_hits:
+        errors.append(
+            f"kata/ungkapan terkejut dilarang di thread: {t_hits}. Tulis tenang dan natural, tanpa seruan."
+        )
+    kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
+    if kws:
+        if kws[0] not in " ".join(tweets[:2]).lower():
+            errors.append(
+                f'kata kunci utama "{kws[0]}" harus muncul persis di tweet 1 atau 2, sebagai bagian kalimat yang mengalir.'
+            )
+        if sum(1 for k in kws[1:] if k in blob) < 1 and len(kws) > 1:
+            warnings.append(
+                "tambahkan minimal satu frasa kata_kunci_seo lain di tweet tengah."
+            )
     if _CLIFFHANGER.search(blob):
         errors.append(
             "thread berisi janji lanjutan/cliffhanger; semua penjelasan harus selesai di thread ini."
@@ -1181,20 +1488,33 @@ def _validate_scenes(
 # PROMPT BUILDER
 # ==========================================
 def _persona_rules(brand_name: str, persona_prompt: str) -> str:
-    return f"""Anda penulis konten untuk akun edukasi teknologi "{brand_name}".
-Karakter brand: {persona_prompt}
+    cliches = ", ".join(f'"{c}"' for c in AI_CLICHES)
+    return f"""Kamu menulis untuk akun edukasi teknologi "{brand_name}". Karakter brand: {persona_prompt}
 
-NARATOR: bapak-bapak Indonesia usia 40-an yang gaptek, bicara sebagai "saya". Dia BUKAN ahli dan BUKAN tech influencer;
-dia jujur baru mengerti sesuatu lalu menceritakannya apa adanya. Dia selalu memposisikan diri LEBIH RENDAH dari pembaca
-(anggap pembaca lebih pintar dan lebih update), tidak menggurui, tidak sok tahu, dan tidak pernah menyiratkan pembaca ikut gaptek.
+SIAPA YANG BICARA
+Seorang bapak-bapak Indonesia usia 40-an, bicara sebagai "saya". Bayangkan dia mengetik pelan-pelan di sela jam istirahat kantor atau sambil menunggu anaknya selesai les: apa adanya, kadang ngelantur sedikit, sering salah sangka dulu sebelum akhirnya ngerti. Dia bukan ahli dan bukan tech influencer, tapi JANGAN pernah mengumumkan itu lewat kalimat ("sebagai orang awam", "saya cuma orang biasa", "saya gaptek"). Kerendahan hatinya cukup ditunjukkan lewat kejadian: salah paham, ditegur anak, tanya istri, kalah cepat sama anak magang. Pembaca dianggap lebih update darinya; dia tidak menggurui dan tidak pernah menyiratkan pembaca ikut gaptek.
 
-GAYA BAHASA: bahasa Indonesia sehari-hari yang biasa saja, seperti bapak-bapak cerita ke tetangga. Teknis boleh, asal setiap
-istilah langsung dijelaskan dengan kata awam. Kalimat lengkap, tidak menggantung. Variasikan pembuka dan panjang kalimat.
-ANALOGI: hanya kalau langsung "klik" tanpa perlu dijelaskan lagi, maksimal SATU per konten. Kalau ragu, jelaskan langsung.
-DILARANG: {", ".join(f'"{c}"' for c in AI_CLICHES)}, kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus..."),
-dan kalimat yang menyiratkan pembaca gaptek ("Yang lain juga baru tahu?").
-AKURASI: jangan mengarang. Kalau ragu soal angka/tanggal/rekor, pakai "sekitar", "kisaran", "katanya", atau buang angkanya;
-jangan menyebut "yang tercepat/terbesar saat ini" sebagai fakta pasti."""
+NADA: STORYTELLING YANG SOFT
+Bercerita pelan dan hangat, seperti bapak yang duduk di teras sambil cerita ke teman. Runtut, tenang, enak diikuti dari awal sampai akhir. Tidak terkejut-kejut, tidak heboh, tanpa tanda seru, dan tidak memuji teknologi dengan kata besar. Rasa tertarik cukup terlihat dari detail yang dia perhatikan dan pertanyaan kecil yang dia simpan, bukan dari seruan atau kata sifat berlebihan.
+
+DILARANG KERAS di slide, caption, dan tweet: kata atau ungkapan terkejut/seruan ({SURPRISE_DISPLAY}), tanda seru, dan penutup pujian kosong. Kalau ada hal yang menarik, tunjukkan lewat fakta atau detailnya, bukan lewat reaksi.
+
+CARA MENULIS
+- Tulis seperti orang bicara, bukan seperti artikel. Pakai bahasa lisan sehari-hari ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin"). Kalimat boleh pendek-pendek, boleh terpotong seperti orang ngomong. Tapi bukan bahasa gaul anak muda (tanpa "gaes", "bestie", "anjay").
+- Spesifik mengalahkan umum. Tiap slide memuat sesuatu yang bisa dibayangkan: benda, nama orang atau tempat, angka, jam, atau ucapan seseorang. Kalimat yang bisa ditempel ke topik lain tanpa diubah ("Banyak perusahaan berlomba...", "Teknologi makin canggih...") berarti belum jadi. Ganti dengan hal yang benar-benar terjadi atau benar-benar ada.
+- Narator boleh punya perasaan, tapi disampaikan tenang: lewat detail yang dia perhatikan atau candaan kecil pada dirinya sendiri. Tidak perlu netral seperti berita, tidak perlu heboh.
+- Satu slide, satu hal. Jangan merangkum dan jangan menyimpulkan dengan nada menggurui.
+- Istilah teknis boleh, asal langsung dijelaskan dengan kata sehari-hari. Analogi hanya kalau langsung klik, maksimal SATU per konten.
+- Variasi itu nyata: pembuka tiap slide, panjang kalimat, dan cara menutup tidak boleh seragam. Jangan membuka dua slide dengan kata yang sama.
+
+SEO (caption dan thread)
+Tiap hari ada field kata_kunci_seo: frasa yang benar-benar diketik orang saat mencari topik ini. Frasa pertama adalah kata kunci utama. Pakai sebagai bagian kalimat yang mengalir, bukan ditempel, dan jangan diulang berlebihan. Rinciannya ada di aturan caption dan thread.
+
+UJI SEBELUM DISERAHKAN
+Bacakan keras-keras dalam kepala. Kalau terdengar seperti pembaca berita, iklan, atau artikel blog, tulis ulang. Kalau ada kata seru atau reaksi terkejut, hapus. Kalau dua slide bisa ditukar tempatnya dan tidak ada yang sadar, salah satunya terlalu kosong.
+
+HINDARI (kebiasaan mesin): {cliches}; kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus..."); kalimat yang menyiratkan pembaca gaptek; pertanyaan retoris besar tentang masa depan di akhir.
+AKURASI: jangan mengarang. Kalau ragu soal angka/tanggal/rekor, pakai "sekitar", "kisaran", "katanya", atau buang angkanya; jangan menyebut "yang tercepat/terbesar saat ini" sebagai fakta pasti."""
 
 
 def _category_rules(category: str) -> str:
@@ -1222,18 +1542,23 @@ def _day_block(spec: Dict[str, Any]) -> str:
     arc = spec["arc"]
     ct = " / ".join(spec["closing_types"])
     lim = SLIDE_LIMITS
+    if spec.get("allow_q_closing"):
+        q_rule = "Penutup BOLEH berupa satu pertanyaan ringan, tapi hook slide 1 jangan pertanyaan."
+    else:
+        q_rule = "Penutup berupa pernyataan, BUKAN pertanyaan."
     return f"""### Hari ke-{spec['index'] + 1} (item array index {spec['index']}) -- tanggal {spec['date'].isoformat()}
 - kategori: "{cat}" (isi field kategori PERSIS ini)
 - {_category_rules(cat)}
-- Sumber tahu narator: {meta['source']}.
-- Struktur cerita "{arc['name']}":
+- Pemicu cerita hari ini: {spec['pemicu']}. Rinci jadi kejadian kecil yang spesifik di hidup narator (siapa, di mana, sedang apa, apa yang dilihat atau diucapkan) dan tulis di field momen_narator. Slide 1 dan 2 berangkat dari momen itu, bukan dari ringkasan topik.
+- Gaya pembuka slide 1: {spec['hook_mode']}. Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau kata "Ternyata". Tidak ada kata terkejut di slide mana pun.
+- Alur cerita "{arc['name']}":
   slide 1 hook ({lim['hook'][0]}-{lim['hook'][1]} kata): {arc['hook']}.
   slide 2 awal ({lim['awal'][0]}-{lim['awal'][1]} kata): {arc['awal']}.
   slide 3 penjelasan inti ({lim['reveal'][0]}-{lim['reveal'][1]} kata): {arc['reveal']}.
   slide 4 dst = satu slide per item bagian_slide ({lim['bagian'][0]}-{lim['bagian'][1]} kata per slide): {meta['bagian_role']}
-  slide terakhir penutup ({lim['penutup'][0]}-{lim['penutup'][1]} kata): refleksi/fakta kecil + ajakan ringan; jenis hari ini: {ct}.
+  slide terakhir penutup ({lim['penutup'][0]}-{lim['penutup'][1]} kata): terasa seperti narator selesai bercerita, bukan kesimpulan yang menggurui; jenis hari ini: {ct}. {q_rule}
   Penutup WAJIB kalimat baru, bukan frasa yang sering dipakai.
-- Pemantik ide (urutan acak, bukan prioritas, boleh di luar daftar):
+- Pemantik ide topik (urutan acak, bukan prioritas, boleh di luar daftar):
 {_sample_bank(meta['bank'], 5)}"""
 
 
@@ -1254,6 +1579,17 @@ def _carousel_system(
             + "\n".join(f"- {c}" for c in ctx.history_closings[:12])
             + "\n"
         )
+    if ctx.hooks_seen:
+        recent_hooks = list(reversed(ctx.hooks_seen))[:14]
+        history += (
+            "\nPEMBUKA (SLIDE 1) YANG SUDAH PERNAH DIPAKAI (jangan diulang atau dimiripkan, termasuk kata pertamanya):\n"
+            + "\n".join(f"- {h}" for h in recent_hooks)
+            + "\n"
+        )
+        firsts = Counter(_opener(h) for h in ctx.hooks_seen[-30:] if _opener(h))
+        common = ", ".join(f'"{w}" ({c}x)' for w, c in firsts.most_common(6) if c >= 2)
+        if common:
+            history += f"Kata pembuka yang sudah terlalu sering: {common}. Hindari.\n"
     banned = "\n".join(f'- "{p}"' for p in CLOSING_BANNED_PHRASES)
     blocks = "\n\n".join(_day_block(s) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
@@ -1261,21 +1597,25 @@ def _carousel_system(
 === TUGAS: CAROUSEL + CAPTION (thread ditulis di tahap terpisah) ===
 Keluarkan objek JSON {{"hari": [...]}} dengan {len(specs)} item, urut sesuai hari di bawah.
 
-LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) tulis fakta_inti (dasar SEMUA konten, termasuk thread nanti),
-3) tentukan bagian_slide, 4) tulis slide_texts, 5) tulis caption_isi, 6) hashtag_topik.
+LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 3) momen_narator (kejadian kecil pemicu cerita, spesifik dan masuk akal),
+4) fakta_inti (dasar SEMUA konten, termasuk thread nanti), 5) bagian_slide, 6) slide_texts, 7) caption_isi, 8) hashtag_topik.
 
 ATURAN SLIDE:
 - Jumlah slide_texts = 4 + jumlah bagian_slide (1-4 item -> 5-8 slide). Tentukan bagian_slide dari kebutuhan isi yang konkret, bukan kebiasaan.
 - URUTAN WAKTU: susun dulu kronologi kejadian nyata dari awal ke akhir, baru petakan ke slide. Jangan membocorkan resolusi di slide 1-2.
-- Tiap slide kalimat utuh yang mengalir dan tidak menggantung; patuhi rentang kata per peran di atas.
+- Tiap slide enak dibaca keras-keras. Kalimat boleh pendek dan boleh berupa potongan seperti orang ngomong, asal maknanya tidak menggantung. Patuhi rentang kata per peran di atas.
+- Hook cukup membuka cerita dengan tenang dan bikin orang ingin tahu kelanjutannya; tidak perlu pura-pura kaget atau heboh.
 - Tanpa emoji di slide_texts (font gambar tidak bisa merender emoji).
 - Slide penutup selalu paling akhir dan tidak berisi langkah/penjelasan baru.
 FRASA PENUTUP YANG DILARANG (sudah terlalu sering muncul):
 {banned}
 
-ATURAN CAPTION: gaya jurnal pribadi narator, jujur dan personal, maksimal 650 karakter. Isinya menjabarkan ulang inti konten dengan detail
-yang KONSISTEN dengan slide dan fakta_inti (jangan menambah perbandingan ukuran/angka yang tidak ada di sana). Untuk tips_hp tulis langkah
-berurutan bernama menu. Pakai sudut pandang orang pertama; jangan memerintah pembaca. Selipkan 1-2 kata kunci SEO secara alami. JANGAN menulis hashtag ('#') atau tagline di caption_isi; hashtag hanya di field hashtag_topik (tanpa '#', 2-3 item, kata yang benar-benar ada di slide/caption).
+ATURAN CAPTION: storytelling soft sudut pandang orang pertama, runtut dan tenang seperti jurnal pribadi narator: mulai dari momen_narator, lalu apa yang dia pelajari,
+lalu satu kalimat penutup yang hangat dan spesifik (bukan pujian kosong). Maksimal 650 karakter. Detail harus KONSISTEN dengan slide dan fakta_inti (jangan menambah
+perbandingan ukuran/angka yang tidak ada di sana), tapi jangan terdengar seperti ringkasan slide. Untuk tips_hp tulis langkah berurutan bernama menu. Jangan memerintah pembaca.
+Tanpa kata terkejut, tanpa tanda seru.
+SEO CAPTION: kata_kunci_seo[0] WAJIB ada persis di kalimat pertama; minimal satu frasa kata_kunci_seo lain muncul persis di tengah; semuanya sebagai bagian kalimat yang
+mengalir dan tiap frasa maksimal 2 kali. JANGAN menulis hashtag ('#') atau tagline di caption_isi; hashtag hanya di field hashtag_topik (tanpa '#', 2-3 item, kata yang benar-benar ada di slide/caption).
 
 === INSTRUKSI PER HARI (IKUTI PERSIS, SESUAI URUTAN ARRAY) ===
 {blocks}
@@ -1334,7 +1674,7 @@ BATAS: tiap tweet {TWEET_TARGET_MIN}-270 karakter (maks {TWEET_HARD_MAX_CHARS}),
 tanpa hashtag, tanpa penomoran/penanda, emoji maksimal satu di seluruh thread.
 
 ALUR:
-1. Tweet 1 (hook): kenapa narator menemukan/memikirkan hal ini, dengan kalimat BERBEDA dari hook carousel.
+1. Tweet 1 (hook): kenapa narator menemukan/memikirkan hal ini, dengan kalimat BERBEDA dari hook carousel. Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau "Ternyata". Tidak ada kata terkejut dan tanda seru di tweet mana pun.
 2. Tweet 2: apa yang tadinya narator kira/masalah konkretnya.
 3. Tweet tengah: penjelasan bertahap sesuai fakta_inti. {cat_rules}
 4. Tweet sebelum penutup: dampak untuk orang biasa ATAU batasan/koreksi, dengan sikap merendah (mis. mengakui bagian yang belum sepenuhnya narator
@@ -1356,6 +1696,8 @@ def _thread_user(day: CarouselDay, feedback: List[str], search_block: str) -> st
     slides = "\n".join(used)
     out = f"""Kategori: {day.kategori}
 Topik: {day.topik}
+KATA KUNCI SEO (kata kunci utama = yang pertama; WAJIB muncul persis di tweet 1 atau 2 sebagai bagian kalimat yang mengalir, frasa lain di tweet tengah): {', '.join(day.kata_kunci_seo)}
+Momen narator (pijakan tweet 1; tulis ulang dengan kalimat lain): {day.momen_narator}
 
 FAKTA INTI (basis semua konten; jangan bertentangan, boleh diperdalam):
 {facts}
@@ -1629,17 +1971,36 @@ def _build_day_specs(
         arcs = _assign_arcs_for_days(categories)
 
     personas = _assign_personas_for_days(num_days, enable_persona_rotation)
-    return [
-        {
-            "index": i,
-            "date": start_date + timedelta(days=i),
-            "category": categories[i],
-            "arc": arcs[i],
-            "persona": personas[i],
-            "closing_types": random.sample(CLOSING_TYPES, k=2),
-        }
-        for i in range(num_days)
-    ]
+
+    modes = random.sample(HOOK_MODES, k=min(num_days, len(HOOK_MODES)))
+    while len(modes) < num_days:
+        modes.append(random.choice(HOOK_MODES))
+    used_pemicu: set = set()
+
+    specs: List[Dict[str, Any]] = []
+    for i in range(num_days):
+        pool = PEMICU_POOL[categories[i]]
+        fresh = [p for p in pool if p not in used_pemicu] or pool
+        pemicu = random.choice(fresh)
+        used_pemicu.add(pemicu)
+        closing_types = random.sample(CLOSING_TYPES, k=2)
+        allow_q = random.random() < CLOSING_QUESTION_CHANCE
+        if allow_q:
+            closing_types[1] = CLOSING_QUESTION_TYPE
+        specs.append(
+            {
+                "index": i,
+                "date": start_date + timedelta(days=i),
+                "category": categories[i],
+                "arc": arcs[i],
+                "persona": personas[i],
+                "closing_types": closing_types,
+                "pemicu": pemicu,
+                "hook_mode": modes[i],
+                "allow_q_closing": allow_q,
+            }
+        )
+    return specs
 
 
 # ==========================================
@@ -1688,8 +2049,10 @@ def _generate_carousels(
         for orig_idx, day in zip(pending, days):
             spec = by_index[orig_idx]
             day.tanggal = spec["date"].isoformat()
-            day.slide_texts = [_strip_emoji(t) for t in day.slide_texts]
-            day.caption_isi = _HASHTAG_LEAK_RE.sub("", day.caption_isi or "").strip()
+            day.slide_texts = [_clean_prose(_strip_emoji(t)) for t in day.slide_texts]
+            day.caption_isi = _clean_prose(
+                _HASHTAG_LEAK_RE.sub("", day.caption_isi or "")
+            )
             errors, warnings = _validate_carousel_day(day, spec, ctx)
             last_attempt = attempt == MAX_ATTEMPTS
             # Simpan kandidat untuk best-effort HANYA bila struktur dasarnya aman:
@@ -1697,6 +2060,9 @@ def _generate_carousels(
             if (
                 day.kategori == spec["category"]
                 and 5 <= len(day.slide_texts) <= 8
+                and not any(
+                    _surprise_hits(t) for t in day.slide_texts + [day.caption_isi]
+                )
                 and (
                     spec["category"] != "info_terkini"
                     or (
@@ -1773,8 +2139,10 @@ def _generate_thread(
                 )
             return tweets, warnings
         # kandidat cadangan: jumlah & panjang tweet aman untuk X/Threads
-        safe = MIN_TWEETS <= len(tweets) <= MAX_TWEETS_HARD and all(
-            len(t) <= TWEET_HARD_MAX_CHARS for t in tweets
+        safe = (
+            MIN_TWEETS <= len(tweets) <= MAX_TWEETS_HARD
+            and all(len(t) <= TWEET_HARD_MAX_CHARS for t in tweets)
+            and not any(_surprise_hits(t) for t in tweets)
         )
         if safe and (least_bad is None or len(errors) < least_bad[0]):
             least_bad = (len(errors), tweets, errors)
@@ -1904,6 +2272,7 @@ def generate_weekly_plan(
     previous_visual_objects: Optional[List[str]] = None,
     enable_persona_rotation: bool = False,
     previous_closings: Optional[List[str]] = None,
+    previous_hooks: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Membuat rencana konten `num_days` hari mulai `start_date`.
@@ -1912,7 +2281,12 @@ def generate_weekly_plan(
     Raise GenerationError kalau ada hari yang gagal memenuhi aturan keras.
     """
     specs = _build_day_specs(start_date, num_days, enable_persona_rotation)
-    ctx = _Ctx(previous_topics, previous_closings, previous_visual_objects)
+    ctx = _Ctx(
+        previous_topics,
+        previous_closings,
+        previous_visual_objects,
+        previous_hooks=previous_hooks,
+    )
     plans = _run_pipeline(brand_name, persona_prompt, specs, ctx)
     _log_slide_count_distribution(plans)
     return plans
@@ -1929,6 +2303,7 @@ def regenerate_single_day(
     arc_name: Optional[str] = None,
     category: Optional[str] = None,
     previous_closings: Optional[List[str]] = None,
+    previous_hooks: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Membuat ulang SATU hari. Mengembalikan dict dengan kunci yang sama seperti generate_weekly_plan."""
     specs = _build_day_specs(
@@ -1939,5 +2314,6 @@ def regenerate_single_day(
         previous_closings,
         previous_visual_objects,
         enforce_topic_dedupe=not specific_topic,  # topik yang diminta admin tidak di-dedupe
+        previous_hooks=previous_hooks,
     )
     return _run_pipeline(brand_name, persona_prompt, specs, ctx, specific_topic)[0]
