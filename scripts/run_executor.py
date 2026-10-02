@@ -37,8 +37,14 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
     brand_name = brand.get("brand_name", "?")
     tg_token = brand.get("tg_bot_token")
     tg_chat = brand.get("tg_chat_id")
+    # 'engine' menentukan gaya CTA/prompt cadangan di image_gen (urban_stories vs tech_bapak).
+    engine = brand.get("engine") or "tech_bapak"
+    image_provider = brand.get("image_provider") or "auto"
 
-    print(f"\n--- Memposting untuk Brand: {brand_name} (ID: {plan_id}) ---")
+    print(
+        f"\n--- Memposting untuk Brand: {brand_name} (ID: {plan_id}, engine: {engine}, "
+        f"gambar: {image_provider}) ---"
+    )
 
     downloaded_images: list = []
     carousel_sent = False
@@ -58,6 +64,19 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
                 f"image_prompts ({len(prompts)}). Data tidak valid."
             )
 
+        # Validasi dini (SEBELUM membuang kuota gambar): batas media group Telegram + data kosong.
+        if not (2 <= len(prompts) <= 10):
+            raise Exception(
+                f"Jumlah slide ({len(prompts)}) di luar batas carousel Telegram (2-10)."
+            )
+        if any(
+            not (isinstance(x, str) and x.strip())
+            for x in list(prompts) + list(slide_texts)
+        ):
+            raise Exception(
+                "Ada image_prompt atau slide_text yang kosong. Data tidak valid."
+            )
+
         caption_len = len(html.escape(caption, quote=False))
         if caption_len > CAPTION_LIMIT:
             print(
@@ -68,6 +87,7 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
         if dry_run:
             print(
                 f"🧪 [DRY RUN] topik: {plan.get('topik')}\n"
+                f"   engine: {engine} | gambar: {image_provider}\n"
                 f"   slide: {len(slide_texts)} | prompt: {len(prompts)} | "
                 f"caption: {caption_len} karakter | thread: {len(tweets)} tweet | "
                 f"status: {plan.get('status')}"
@@ -77,7 +97,12 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
         # A. Generate gambar dengan text overlay
         print("🖼️  Memulai generate gambar dengan text overlay...")
         downloaded_images = image_gen.generate_images(
-            prompts, slide_texts, brand_name, plan_id
+            prompts,
+            slide_texts,
+            brand_name,
+            plan_id,
+            image_provider=image_provider,
+            engine=engine,
         )
 
         if len(downloaded_images) < 2:
@@ -166,6 +191,23 @@ def main():
     )
 
     today_plans = db.get_today_plans()
+    # === TAMBAHKAN FILTER INI ===
+    target_brand_env = os.environ.get("TARGET_BRAND", "").strip()
+    if target_brand_env:
+        today_plans = [
+            p
+            for p in today_plans
+            if p.get("brands", {}).get("brand_name", "").lower()
+            == target_brand_env.lower()
+        ]
+        if not today_plans:
+            print(
+                f"⚠️ Tidak ada rencana untuk brand '{target_brand_env}' hari ini. Selesai."
+            )
+            return
+        print(f"🎯 [FILTER] Hanya memproses brand: {target_brand_env}")
+    # ============================
+
     if not today_plans:
         print("⚠️ Tidak ada rencana konten untuk hari ini. Selesai.")
         return

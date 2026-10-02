@@ -78,6 +78,19 @@ def main():
 
     # 1. Ambil semua brand aktif
     brands = db.get_active_brands()
+    # === TAMBAHKAN FILTER INI ===
+    target_brand_env = os.environ.get("TARGET_BRAND", "").strip()
+    if target_brand_env:
+        brands = [
+            b for b in brands if b["brand_name"].lower() == target_brand_env.lower()
+        ]
+        if not brands:
+            print(
+                f"⚠️ Brand '{target_brand_env}' tidak ditemukan atau tidak aktif. Selesai."
+            )
+            return
+        print(f"🎯 [FILTER] Hanya memproses brand: {target_brand_env}")
+    # ============================
     if not brands:
         print("⚠️ Tidak ada brand aktif yang ditemukan. Selesai.")
         return
@@ -100,8 +113,17 @@ def main():
             history = db.get_recent_content_history(brand_id)
 
             # B. Minta Gemini membuat rencana (jumlah hari sesuai mode di atas)
-            print(f"🧠 Memanggil Gemini untuk generate ide ({num_days} hari)...")
-            raw_plans = llm.generate_weekly_plan(
+            engine_name = brand.get("engine", "tech_bapak")
+            if engine_name == "urban_stories":
+                from src import llm_urban as llm_engine
+
+                print("🧠 Menggunakan engine: Urban Stories (llm_urban)")
+            else:
+                from src import llm as llm_engine
+
+                print("🧠 Menggunakan engine: Tech Bapak (llm)")
+
+            raw_plans = llm_engine.generate_weekly_plan(
                 brand_name,
                 persona,
                 start_date,
@@ -116,9 +138,7 @@ def main():
 
             # D. Simpan ke Database
             print("💾 Menyimpan rencana ke Supabase...")
-            db.insert_content_plans(
-                brand_id, normalized_plans, on_existing="replace"
-            )
+            db.insert_content_plans(brand_id, normalized_plans, on_existing="replace")
 
             # E. Buat Artikel Telegraph
             print("📰 Membuat artikel Telegraph...")

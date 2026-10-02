@@ -1,12 +1,13 @@
 # src/image_gen.py
 import os
+import re
 import time
 import base64
 import random
 import requests
 import urllib.parse
 from typing import List, Optional
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 # ==========================================
 # KONFIGURASI -- CLOUDFLARE WORKERS AI (PROVIDER UTAMA, MULTI-AKUN ROUND-ROBIN)
@@ -20,9 +21,15 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 # dengan 3 akun kita bisa menggilir (round-robin) supaya total kuota harian
 # efektif jadi 3x lipat sebelum akhirnya jatuh ke Pollinations.
 #
-# Model tetap SATU dan dipakai bersama oleh ketiga akun (via CLOUDFLARE_IMAGE_MODEL).
-# Kalau suatu saat perlu model berbeda per akun, override per-akun juga didukung
-# lewat CLOUDFLARE_IMAGE_MODEL_1/2/3 (opsional, lihat _load_cloudflare_accounts).
+# MODEL DEFAULT: FLUX.2 [klein] 4B (@cf/black-forest-labs/flux-2-klein-4b).
+#   - Mendukung width/height (256-1920) -> rasio 3:4 / 9:16 dihasilkan ASLI, tanpa crop sisi.
+#   - Memakai multipart form (bukan JSON). Lihat _generate_image_cloudflare_account.
+#   - Untuk kembali ke Schnell (hanya menerima prompt, hasil selalu persegi ~1024x1024, lalu
+#     di-crop ke rasio final oleh _finalize_background), set:
+#       CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-1-schnell
+#
+# Model dipakai bersama oleh semua akun (via CLOUDFLARE_IMAGE_MODEL). Override per-akun juga
+# didukung lewat CLOUDFLARE_IMAGE_MODEL_1/2/3 (opsional, lihat _load_cloudflare_accounts).
 #
 # Kompatibilitas mundur: kalau tidak ada CLOUDFLARE_ACCOUNT_ID_1 di .env, tapi ada
 # CLOUDFLARE_ACCOUNT_ID (tanpa angka) dari setup lama, itu otomatis dipakai sebagai
@@ -30,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 # "or" (bukan default get): GitHub Actions mengirim secret yang tidak ada sebagai string KOSONG,
 # dan os.environ.get(nama, default) mengembalikan "" (bukan default) kalau variabelnya ada tapi kosong.
 CLOUDFLARE_IMAGE_MODEL = (
-    os.environ.get("CLOUDFLARE_IMAGE_MODEL") or "@cf/black-forest-labs/flux-1-schnell"
+    os.environ.get("CLOUDFLARE_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-4b"
 )
 CLOUDFLARE_REQUEST_TIMEOUT = 60
 
@@ -46,7 +53,9 @@ def _load_cloudflare_accounts() -> List[dict]:
         acc_id = os.environ.get(f"CLOUDFLARE_ACCOUNT_ID_{i}")
         token = os.environ.get(f"CLOUDFLARE_API_TOKEN_{i}")
         if acc_id and token:
-            model = os.environ.get(f"CLOUDFLARE_IMAGE_MODEL_{i}") or CLOUDFLARE_IMAGE_MODEL
+            model = (
+                os.environ.get(f"CLOUDFLARE_IMAGE_MODEL_{i}") or CLOUDFLARE_IMAGE_MODEL
+            )
             accounts.append(
                 {"id": acc_id, "token": token, "model": model, "label": f"akun-{i}"}
             )
@@ -82,9 +91,32 @@ def _cloudflare_endpoint(account: dict) -> str:
 # ==========================================
 # KONFIGURASI -- POLLINATIONS (PROVIDER FALLBACK)
 # ==========================================
-POLLINATIONS_BASE_URL = "https://image.pollinations.ai/prompt/"
+# Pollinations memindahkan API-nya ke gateway baru (gen.pollinations.ai/image/ + API key dari
+# enter.pollinations.ai). Endpoint lama di bawah ini masih jadi default; kalau mulai gagal,
+# cukup set env POLLINATIONS_BASE_URL=https://gen.pollinations.ai/image/ dan POLLINATIONS_API_KEY
+# (key dikirim sebagai header Bearer oleh _download_single_image) -- tanpa ubah kode.
+POLLINATIONS_BASE_URL = (
+    os.environ.get("POLLINATIONS_BASE_URL") or "https://image.pollinations.ai/prompt/"
+)
+# Jeda minimal antar permintaan Pollinations (detik). Nilai dari env disimpan di
+# _ENV_MIN_INTERVAL; nilai AKTIF (POLLINATIONS_MIN_INTERVAL_SEC) dihitung ulang tiap
+# generate_images() dari env + profil engine, supaya jeda satu brand tidak "bocor" ke brand
+# lain yang diproses di proses yang sama.
+# Tanpa API key, akses anonim dibatasi ketat (kisaran 1 permintaan/15 dtk).
+_ENV_MIN_INTERVAL = float(os.environ.get("POLLINATIONS_MIN_INTERVAL_SEC") or "0")
+POLLINATIONS_MIN_INTERVAL_SEC = _ENV_MIN_INTERVAL
+_last_pollinations_ts = 0.0
 IMAGE_WIDTH = 1080
 IMAGE_HEIGHT = 1080
+
+# Ukuran yang benar-benar diminta ke provider (Cloudflare Klein & Pollinations) untuk carousel
+# yang sedang berjalan. Diset ulang di generate_images() sesuai profil engine.
+_current_gen_size = (IMAGE_WIDTH, IMAGE_HEIGHT)
+
+# Pollinations anonim menempelkan watermark kecil di pojok kanan bawah (+ sering membatasi
+# resolusi). Kita potong strip bawah setinggi rasio ini, lalu skala ulang ke ukuran final.
+# HANYA dipakai untuk gambar dari Pollinations (Cloudflare tidak ada watermark).
+WATERMARK_CROP_RATIO = 0.07
 TEMP_DIR = "temp_images"
 MAX_RETRIES = 3
 RETRY_DELAY = 5
@@ -128,6 +160,70 @@ CTA_VARIANTS: List[str] = [
 ]
 
 
+# ------------------------------------------------------------------
+# PROFIL PER ENGINE (dipilih lewat kolom brands.engine, dikirim run_executor.py).
+# 'tech_bapak' = akun tips teknologi. 'urban_stories' = akun cerita misteri.
+# Keduanya sekarang memakai alur yang sama: Cloudflare (Klein 4B) dulu, Pollinations fallback,
+# kanvas 3:4 (1080x1440).
+#   - size              : kanvas final "LEBARxTINGGI". Ganti lewat env (BAPAK_IMAGE_SIZE /
+#                         URBAN_IMAGE_SIZE), mis. "1080x1920" untuk 9:16 atau "1080x1080".
+#   - film_grain        : tambah grain halus setelah upscale (cocok untuk gaya film urban).
+#   - allow_cloudflare  : False = paksa Pollinations saja untuk engine ini (saklar darurat).
+#   - cta_variants      : kalimat kecil di bawah penutup slide terakhir.
+#   - fallback_prompts  : adegan netral dipakai HANYA untuk slide yang prompt aslinya ditolak
+#                         moderasi (lebih baik carousel tetap utuh daripada dibatalkan).
+#                         Ekor gaya = URBAN_STYLE_ANCHOR di llm_urban.py -- jaga tetap sinkron.
+#   - autoshrink        : kecilkan font bila teks panjang (slide urban bisa sampai 35 kata).
+#   - pollinations_min_interval : jeda minimal antar request Pollinations (hanya terpakai saat
+#                         fallback ke Pollinations anonim).
+# ------------------------------------------------------------------
+_URBAN_STYLE_TAIL = (
+    ", analog 35mm film photograph, found footage horror aesthetic, heavy film grain, "
+    "desaturated muted color palette, low-key lighting, deep shadows, thick fog, slight vignette, "
+    "shot from a distance, no text, no watermarks, "
+    "generous empty dark space in the lower third of the frame for text overlay"
+)
+ENGINE_PROFILES: dict = {
+    "tech_bapak": {
+        "size": os.environ.get("BAPAK_IMAGE_SIZE") or "1080x1440",  # 3:4
+        "film_grain": False,
+        "allow_cloudflare": True,
+        "cta_variants": CTA_VARIANTS,
+        "fallback_prompts": [],
+        "autoshrink": False,
+    },
+    "urban_stories": {
+        "size": os.environ.get("URBAN_IMAGE_SIZE") or "1080x1440",  # 3:4
+        "film_grain": True,
+        # Sekarang memakai Cloudflare dulu, Pollinations sebagai fallback.
+        # Saklar darurat: ubah jadi False untuk memaksa Pollinations saja.
+        "allow_cloudflare": True,
+        # Hanya terpakai saat fallback ke Pollinations anonim.
+        "pollinations_min_interval": 15,
+        "cta_variants": [
+            "Kisah lengkapnya ada di caption.",
+            "Detail lainnya kami tulis di caption.",
+            "Baca selengkapnya di caption.",
+        ],
+        "fallback_prompts": [
+            "a long empty corridor of an abandoned building at night, a single dim light far away"
+            + _URBAN_STYLE_TAIL,
+            "a narrow forest path disappearing into thick fog under a pale moon, seen from behind"
+            + _URBAN_STYLE_TAIL,
+            "an old wooden house alone in a misty field at dusk, one window faintly lit"
+            + _URBAN_STYLE_TAIL,
+            "a deserted road at night with distant streetlight glowing through heavy fog"
+            + _URBAN_STYLE_TAIL,
+        ],
+        "autoshrink": True,
+    },
+}
+
+
+def _get_profile(engine: Optional[str]) -> dict:
+    return ENGINE_PROFILES.get(engine or "tech_bapak", ENGINE_PROFILES["tech_bapak"])
+
+
 # ==========================================
 # HELPER FUNCTIONS
 # ==========================================
@@ -140,8 +236,81 @@ def _ensure_temp_dir() -> str:
     return TEMP_DIR
 
 
+def _parse_size(size_str: str, default=(1080, 1080)):
+    """'1080x1920' -> (1080, 1920). Format salah -> default."""
+    try:
+        w, h = size_str.lower().replace(" ", "").split("x")
+        w, h = int(w), int(h)
+        if w > 0 and h > 0:
+            return w, h
+    except (ValueError, AttributeError):
+        pass
+    return default
+
+
+def _gen_size_for(final_w: int, final_h: int):
+    """
+    Ukuran request ke provider: rasio sama dengan kanvas final, sisi pendek 720
+    (kelipatan 16, aman untuk Flux). Contoh: 1080x1440 -> 720x960, 1080x1920 -> 720x1280.
+    """
+    short = 720
+    if final_w <= final_h:
+        w = short
+        h = int(round(final_h * short / final_w / 16) * 16)
+    else:
+        h = short
+        w = int(round(final_w * short / final_h / 16) * 16)
+    return w, h
+
+
+def _finalize_background(
+    file_path: str,
+    out_w: int,
+    out_h: int,
+    crop_watermark: bool,
+    film_grain: bool = False,
+) -> None:
+    """
+    Setelah gambar diunduh: (1) buang strip bawah yang berisi watermark Pollinations
+    (hanya bila crop_watermark=True), (2) skala "cover" + crop tengah ke rasio final,
+    (3) tajamkan sedikit bila di-upscale, (4) beri grain halus hanya bila film_grain=True.
+    Provider kadang mengirim gambar lebih kecil/berbeda rasio dari yang diminta, jadi semua
+    ukuran dihitung dari gambar yang BENAR-BENAR diterima, bukan dari yang diminta.
+    """
+    img = Image.open(file_path).convert("RGB")
+    w, h = img.size
+    if crop_watermark:
+        img = img.crop((0, 0, w, int(h * (1 - WATERMARK_CROP_RATIO))))
+        w, h = img.size
+    scale = max(out_w / w, out_h / h)
+    new_w, new_h = int(round(w * scale)), int(round(h * scale))
+    img = img.resize((new_w, new_h), Image.LANCZOS)
+    left, top = (new_w - out_w) // 2, (new_h - out_h) // 2
+    img = img.crop((left, top, left + out_w, top + out_h))
+    if scale > 1.2:
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.4, percent=70, threshold=2))
+    if film_grain:
+        grain = Image.effect_noise((out_w, out_h), 24).convert("RGB")
+        img = Image.blend(img, grain, 0.045)
+    img.save(file_path, quality=95, optimize=True)
+
+
+def _is_multipart_model(model: str) -> bool:
+    """Model FLUX.2 di Workers AI menerima multipart form; FLUX.1 schnell menerima JSON."""
+    return "flux-2" in (model or "")
+
+
+def _cf_request_size():
+    """Ukuran request ke Cloudflare: dibulatkan ke kelipatan 16, dibatasi 256-1920 (batas Klein)."""
+
+    def snap(v: int) -> int:
+        return max(256, min(1920, int(round(v / 16)) * 16))
+
+    return snap(_current_gen_size[0]), snap(_current_gen_size[1])
+
+
 def _generate_image_cloudflare_account(
-    account: dict, prompt: str, file_path: str
+    account: dict, prompt: str, file_path: str, reject_flag: Optional[dict] = None
 ) -> bool:
     """
     Generate gambar lewat SATU akun Cloudflare tertentu. Return True kalau berhasil
@@ -149,9 +318,12 @@ def _generate_image_cloudflare_account(
     limit, auth salah, error lain) -- caller (_generate_image_cloudflare_multi)
     yang akan lanjut coba akun berikutnya kalau ini False.
 
-    Tidak ada retry/wait di sini (beda dari versi single-akun sebelumnya): begitu
-    satu akun kena 429/limit, langsung pindah ke akun lain jauh lebih cepat
-    daripada menunggu Retry-After, karena sekarang ada 2 akun cadangan lain.
+    Tidak ada retry/wait di sini: begitu satu akun kena 429/limit, langsung pindah ke
+    akun lain jauh lebih cepat daripada menunggu Retry-After.
+
+    Format request tergantung model:
+    - FLUX.2 (mis. klein-4b): multipart form dengan field prompt, width, height.
+    - FLUX.1 schnell: JSON {"prompt": ...} (ukuran diabaikan server, hasil persegi).
 
     Cloudflare Workers AI bisa membalas gambar dalam 2 bentuk tergantung model:
     1. Bytes gambar MENTAH langsung di body response.
@@ -159,16 +331,31 @@ def _generate_image_cloudflare_account(
     Kita tangani DUA-DUANYA supaya kode tetap jalan walau ganti model.
     """
     endpoint = _cloudflare_endpoint(account)
-    headers = {
-        "Authorization": f"Bearer {account['token']}",
-        "Content-Type": "application/json",
-    }
-    payload = {"prompt": prompt}
+    auth_header = {"Authorization": f"Bearer {account['token']}"}
 
     try:
-        response = requests.post(
-            endpoint, headers=headers, json=payload, timeout=CLOUDFLARE_REQUEST_TIMEOUT
-        )
+        if _is_multipart_model(account["model"]):
+            w, h = _cf_request_size()
+            # Tuple (None, nilai) membuat requests mengirim field form biasa (multipart).
+            # JANGAN set Content-Type manual: boundary diisi otomatis oleh requests.
+            fields = {
+                "prompt": (None, prompt),
+                "width": (None, str(w)),
+                "height": (None, str(h)),
+            }
+            response = requests.post(
+                endpoint,
+                headers=auth_header,
+                files=fields,
+                timeout=CLOUDFLARE_REQUEST_TIMEOUT,
+            )
+        else:
+            response = requests.post(
+                endpoint,
+                headers={**auth_header, "Content-Type": "application/json"},
+                json={"prompt": prompt},
+                timeout=CLOUDFLARE_REQUEST_TIMEOUT,
+            )
 
         if response.status_code == 429:
             print(
@@ -181,6 +368,27 @@ def _generate_image_cloudflare_account(
                 f"-- cek ID/token akun ini di .env."
             )
             return False
+        if response.status_code == 400:
+            body_low = (response.text or "").lower()
+            if any(
+                k in body_low
+                for k in (
+                    "nsfw",
+                    "flagged",
+                    "3030",
+                    "safety",
+                    "inappropriate",
+                    "moderation",
+                )
+            ):
+                # Prompt-nya yang ditolak, BUKAN akunnya: jangan tandai akun tidak tersedia.
+                print(
+                    f"      🛡️ {account['label']} menolak PROMPT ini (moderasi konten); "
+                    f"akun tetap dianggap sehat."
+                )
+                if reject_flag is not None:
+                    reject_flag["rejected"] = True
+                return False
         if response.status_code != 200:
             print(
                 f"      ⚠️ {account['label']} gagal (status {response.status_code}): "
@@ -262,6 +470,7 @@ def _generate_image_cloudflare_multi(prompt: str, file_path: str, state: dict) -
     n = len(accounts)
     if n == 0:
         return False
+    state.pop("rejected", None)  # reset penanda "prompt ditolak" untuk panggilan ini
 
     order = [(state["next_start"] + k) % n for k in range(n)]
     for idx in order:
@@ -269,11 +478,16 @@ def _generate_image_cloudflare_multi(prompt: str, file_path: str, state: dict) -
             continue
         account = accounts[idx]
         print(f"   🎨 Mencoba generate lewat Cloudflare ({account['label']})...")
-        if _generate_image_cloudflare_account(account, prompt, file_path):
+        if _generate_image_cloudflare_account(
+            account, prompt, file_path, reject_flag=state
+        ):
             # Slide berikutnya mulai dari akun SETELAH ini -- ini bagian "gilir"-nya,
             # supaya beban merata di antara akun-akun yang masih hidup.
             state["next_start"] = (idx + 1) % n
             return True
+        if state.get("rejected"):
+            # Prompt ditolak moderasi: akun lain pasti menolak juga; berhenti, jangan matikan akun.
+            return False
         state["unavailable"].add(idx)
         print(f"      ↪️  Coba akun Cloudflare berikutnya...")
 
@@ -296,13 +510,23 @@ def _build_pollinations_url(prompt: str, seed: int) -> str:
     encoded_prompt = urllib.parse.quote(prompt, safe="")
     url = (
         f"{POLLINATIONS_BASE_URL}{encoded_prompt}"
-        f"?width={IMAGE_WIDTH}"
-        f"&height={IMAGE_HEIGHT}"
+        f"?width={_current_gen_size[0]}"
+        f"&height={_current_gen_size[1]}"
         f"&model={IMAGE_MODEL}"
         f"&nologo=true"
         f"&seed={seed}"
     )
     return url
+
+
+def _pollinations_throttle() -> None:
+    """Patuhi jeda minimal antar permintaan Pollinations (POLLINATIONS_MIN_INTERVAL_SEC)."""
+    global _last_pollinations_ts
+    if POLLINATIONS_MIN_INTERVAL_SEC > 0:
+        wait = POLLINATIONS_MIN_INTERVAL_SEC - (time.time() - _last_pollinations_ts)
+        if wait > 0:
+            time.sleep(wait)
+    _last_pollinations_ts = time.time()
 
 
 def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
@@ -315,7 +539,9 @@ def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
     )
 
     for attempt in range(1, MAX_RETRIES + 1):
+        retry_wait = RETRY_DELAY
         try:
+            _pollinations_throttle()
             print(f"   🎨 Mengunduh gambar (percobaan {attempt}/{MAX_RETRIES})...")
             print(f"      Prompt: {prompt[:70]}...{prompt[-90:]}")
 
@@ -336,6 +562,18 @@ def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
                 print(
                     f"      ⚠️ Respons tidak valid (Status: {response.status_code}, Type: {content_type})"
                 )
+                if response.status_code in (402, 429):
+                    # 429 = rate limit. 402 dari Pollinations anonim terlihat intermiten
+                    # (gagal lalu sukses beberapa detik kemudian) -> perlakukan sama:
+                    # tunggu lebih lama (hormati Retry-After bila ada).
+                    try:
+                        hdr = int(response.headers.get("Retry-After", 0))
+                    except (TypeError, ValueError):
+                        hdr = 0
+                    retry_wait = min(max(RETRY_DELAY * 3 * attempt, hdr), 60)
+                    print(
+                        f"      ⏳ Pollinations menolak sementara ({response.status_code}), menunggu {retry_wait}s..."
+                    )
 
         except requests.exceptions.Timeout:
             print(f"      ⚠️ Timeout! Mencoba ulang...")
@@ -343,27 +581,30 @@ def _download_single_image(prompt: str, file_path: str, seed: int) -> bool:
             print(f"      ⚠️ Error koneksi: {e}")
 
         if attempt < MAX_RETRIES:
-            time.sleep(RETRY_DELAY)
+            time.sleep(retry_wait)
 
     print(f"      ❌ Gagal mengunduh setelah {MAX_RETRIES} percobaan.")
     return False
 
 
 def _generate_single_image(
-    prompt: str, file_path: str, seed: int, primary_state: dict
+    prompt: str,
+    file_path: str,
+    seed: int,
+    primary_state: dict,
+    fallback_prompt: Optional[str] = None,
 ) -> Optional[str]:
     """
     Generate SATU gambar dengan strategi: coba Cloudflare dulu, gilir (round-robin)
     di antara CLOUDFLARE_ACCOUNTS yang masih hidup, baru fallback ke Pollinations
-    kalau SEMUA akun Cloudflare sudah gagal/limit.
+    kalau SEMUA akun Cloudflare sudah gagal/limit (atau Cloudflare dimatikan untuk engine ini).
 
-    'primary_state' adalah dict mutable yang dibagi ANTAR SLIDE dalam satu carousel
-    (lihat generate_images), isinya:
-      - "available": bool -- masih ada akun Cloudflare yang bisa dicoba?
-      - "unavailable": set indeks akun yang sudah gagal di carousel ini (di-skip
-        di slide-slide berikutnya, tidak dicoba ulang).
-      - "next_start": indeks akun tempat mulai mencoba di panggilan berikutnya
-        (round-robin -- geser setiap kali ada akun yang sukses).
+    Kalau Cloudflare menolak PROMPT-nya (moderasi konten), itu bukan masalah akun:
+    Cloudflare tidak dimatikan untuk slide lain. Slide itu mencoba prompt cadangan
+    (kalau ada), lalu Pollinations, supaya carousel tetap utuh.
+
+    'primary_state' (dibagi antar slide dalam satu carousel): "available", "unavailable"
+    (indeks akun yang gagal), "next_start" (round-robin).
 
     Return "cloudflare" / "pollinations" (provider yang berhasil), atau None kalau
     semua provider gagal.
@@ -371,17 +612,33 @@ def _generate_single_image(
     if primary_state["available"]:
         if _generate_image_cloudflare_multi(prompt, file_path, primary_state):
             return "cloudflare"
-        print(
-            "   ↪️  Semua akun Cloudflare gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
-        )
-        primary_state["available"] = False
+        if primary_state.pop("rejected", False):
+            print(
+                "   🛡️  Prompt slide ini ditolak moderasi Cloudflare (akun tetap aktif)."
+            )
+            if fallback_prompt:
+                print("   ♻️  Mencoba prompt cadangan yang netral...")
+                if _generate_image_cloudflare_multi(
+                    fallback_prompt, file_path, primary_state
+                ):
+                    return "cloudflare"
+                primary_state.pop("rejected", None)
+        else:
+            print(
+                "   ↪️  Semua akun Cloudflare gagal/limit, beralih ke Pollinations (fallback) untuk carousel ini..."
+            )
+            primary_state["available"] = False
     else:
         print(
-            "   ↪️  Cloudflare (semua akun) sudah ditandai tidak tersedia untuk carousel ini, langsung pakai Pollinations..."
+            "   ↪️  Cloudflare tidak dipakai untuk carousel ini, langsung ke Pollinations..."
         )
 
     if _download_single_image(prompt, file_path, seed):
         return "pollinations"
+    if fallback_prompt:
+        print("   ♻️  Pollinations: mencoba prompt cadangan yang netral...")
+        if _download_single_image(fallback_prompt, file_path, seed + 1000):
+            return "pollinations"
 
     return None
 
@@ -442,8 +699,8 @@ def _draw_bottom_gradient_band(
     posisi teks di SEMUA slide (selalu di bawah) -- itu yang bikin carousel
     kerasa satu kesatuan pas di-swipe, bukan lompat-lompat posisi tiap slide.
 
-    Efek samping yang menguntungkan: band ini otomatis menutupi watermark kecil
-    "pollinations.ai" di pojok kanan bawah yang masih muncul walau nologo=true.
+    Catatan: band ini TIDAK menutupi watermark Pollinations (watermark dibuang lewat crop
+    di _finalize_background).
     """
     w, h = img.size
     band_height = min(band_height, h)
@@ -471,6 +728,7 @@ def _overlay_text_on_image(
     slide_number: int,
     total_slides: int,
     cta_text: Optional[str] = None,
+    autoshrink: bool = False,
 ) -> str:
     """
     Menempelkan teks di atas gambar.
@@ -489,15 +747,33 @@ def _overlay_text_on_image(
     img = Image.open(image_path).convert("RGBA")
     img = _normalize_tone(img)
     width, height = img.size
+    # ref = sisi pendek: ukuran font/stroke diturunkan dari sini, bukan dari tinggi, supaya
+    # kanvas vertikal tidak membuat teks raksasa. Persegi: ref == height (sama persis).
+    ref = min(width, height)
+    is_tall = (
+        height / width > 1.6
+    )  # 9:16 -> sisi bawah/atas ditutup UI Reels/TikTok (3:4 tidak)
 
     is_hook = slide_number == 1
-    font_size = int(height * (0.065 if is_hook else 0.048))
-    font = ImageFont.truetype(FONT_BOLD_PATH, font_size)
-
+    font_ratio = 0.065 if is_hook else 0.048
     max_text_width = int(width * 0.86)
-    lines = _wrap_text(text, font, max_text_width)
-    line_height = int(font_size * 1.25)
-    total_text_height = len(lines) * line_height
+
+    # autoshrink (hanya engine yang meminta, mis. urban_stories dengan teks sampai ~35 kata):
+    # kecilkan font bertahap supaya blok teks tidak menutupi lebih dari ~50% gambar.
+    # Engine lain (autoshrink=False) berperilaku PERSIS seperti sebelumnya.
+    while True:
+        font_size = int(ref * font_ratio)
+        font = ImageFont.truetype(FONT_BOLD_PATH, font_size)
+        lines = _wrap_text(text, font, max_text_width)
+        line_height = int(font_size * 1.25)
+        total_text_height = len(lines) * line_height
+        if (
+            not autoshrink
+            or total_text_height <= int(height * 0.50)
+            or font_ratio <= 0.036
+        ):
+            break
+        font_ratio = max(0.036, font_ratio - 0.004)
 
     # CTA (kalau ada) pakai font jauh lebih kecil dari teks utama supaya jelas
     # statusnya "keterangan tambahan", bukan bagian dari kalimat penutup itu sendiri.
@@ -506,22 +782,26 @@ def _overlay_text_on_image(
     cta_line_height = 0
     cta_top_gap = 0
     if cta_text:
-        cta_font_size = max(int(font_size * 0.42), int(height * 0.022))
+        cta_font_size = max(int(font_size * 0.42), int(ref * 0.022))
         cta_font = ImageFont.truetype(FONT_BOLD_PATH, cta_font_size)
         cta_lines = _wrap_text(cta_text, cta_font, max_text_width)
         cta_line_height = int(cta_font_size * 1.25)
         cta_top_gap = int(cta_font_size * 0.9)
         total_text_height += cta_top_gap + len(cta_lines) * cta_line_height
 
-    bottom_margin = int(height * 0.07)
+    # 9:16: sisakan zona aman bawah (~17%) karena caption/tombol Reels & TikTok menutupinya.
+    bottom_margin = int(height * (0.17 if is_tall else 0.07))
     top_margin = int(height * 0.05)
 
-    # Tinggi band dihitung dari kebutuhan teks yang sebenarnya (dibatasi rentang
-    # aman 28%-55% tinggi gambar), bukan rasio tetap -- supaya teks pendek tidak
-    # dapat band yang kebesaran, dan teks panjang tidak terpotong band yang kekecilan.
+    # Tinggi band dihitung dari kebutuhan teks yang sebenarnya, bukan rasio tetap --
+    # supaya teks pendek tidak dapat band yang kebesaran, dan teks panjang tidak
+    # terpotong band yang kekecilan.
     band_height = min(
         int(height * 0.75),
-        max(int(height * 0.40), total_text_height + bottom_margin + top_margin),
+        max(
+            int(height * (0.30 if is_tall else 0.40)),
+            total_text_height + bottom_margin + top_margin,
+        ),
     )
 
     img = _draw_bottom_gradient_band(img, band_height)
@@ -530,8 +810,8 @@ def _overlay_text_on_image(
     draw_temp = ImageDraw.Draw(img)
     slide_number_text = f"{slide_number}/{total_slides}"
 
-    # Font nomor: 3% dari tinggi gambar
-    number_font_size = int(height * 0.03)
+    # Font nomor: 3% dari sisi pendek gambar
+    number_font_size = int(ref * 0.03)
     number_font = ImageFont.truetype(FONT_BOLD_PATH, number_font_size)
 
     # Hitung dimensi teks nomor
@@ -541,9 +821,9 @@ def _overlay_text_on_image(
 
     # Posisi: Pojok Kanan Atas GAMBAR (bukan band)
     # Padding kanan: 4% dari lebar gambar
-    # Padding atas: 3% dari tinggi gambar
+    # Padding atas: 3% dari tinggi gambar (7% untuk 9:16 karena UI Reels/TikTok)
     padding_right = int(width * 0.04)
-    padding_top = int(height * 0.03)
+    padding_top = int(height * (0.07 if is_tall else 0.03))
 
     number_x = width - padding_right - number_width
     number_y = padding_top  # <-- KUNCI: Langsung dari atas gambar, bukan dari band
@@ -609,7 +889,12 @@ def _overlay_text_on_image(
 
 
 def generate_images(
-    image_prompts: List[str], slide_texts: List[str], brand_name: str, plan_id: str
+    image_prompts: List[str],
+    slide_texts: List[str],
+    brand_name: str,
+    plan_id: str,
+    image_provider: str = "auto",
+    engine: str = "tech_bapak",
 ) -> List[str]:
     """
     Menghasilkan kumpulan gambar dengan teks overlay dari list prompt dan slide_texts.
@@ -619,12 +904,41 @@ def generate_images(
     - slide_texts: List string teks yang akan ditempelkan di setiap gambar.
     - brand_name: Nama brand (untuk penamaan file).
     - plan_id: ID rencana konten (untuk penamaan file).
+    - image_provider: "auto" atau "pollinations_only" (dari kolom brands.image_provider).
+    - engine: "tech_bapak" (default) atau "urban_stories" -- menentukan ukuran kanvas, grain,
+      CTA slide terakhir, prompt cadangan, dan autoshrink teks (lihat ENGINE_PROFILES).
 
     Returns:
     - List path file gambar final yang berhasil dibuat.
     """
+    global _current_gen_size, POLLINATIONS_MIN_INTERVAL_SEC
+
     _ensure_temp_dir()
     successful_paths = []
+    profile = _get_profile(engine)
+    if profile.get("force_provider"):
+        image_provider = profile["force_provider"]
+
+    # Ukuran kanvas per engine. Tanpa "size" di profil -> persegi lama.
+    final_size = None
+    if profile.get("size"):
+        final_size = _parse_size(profile["size"])
+        _current_gen_size = _gen_size_for(*final_size)
+        print(
+            f"   📐 Kanvas final {final_size[0]}x{final_size[1]} "
+            f"(request ke provider {_current_gen_size[0]}x{_current_gen_size[1]})"
+        )
+    else:
+        _current_gen_size = (IMAGE_WIDTH, IMAGE_HEIGHT)
+
+    # Dihitung ulang dari env + profil engine SETIAP panggilan (tidak mengakumulasi dari
+    # brand sebelumnya yang diproses di proses yang sama).
+    POLLINATIONS_MIN_INTERVAL_SEC = max(
+        _ENV_MIN_INTERVAL, float(profile.get("pollinations_min_interval", 0))
+    )
+
+    # Nama brand bisa berisi spasi/simbol; aman untuk nama file.
+    safe_brand = re.sub(r"[^\w\-]+", "_", brand_name).strip("_") or "brand"
 
     num_slides = min(len(image_prompts), len(slide_texts))
     print(
@@ -650,16 +964,23 @@ def generate_images(
             "   ⚠️ Tidak ada akun Cloudflare terdeteksi di .env, langsung pakai Pollinations."
         )
 
+    cloudflare_allowed = image_provider != "pollinations_only" and profile.get(
+        "allow_cloudflare", True
+    )
     primary_state = {
-        "available": num_accounts > 0,
+        "available": (num_accounts > 0 and cloudflare_allowed),
         "unavailable": set(),
         "next_start": 0,
     }
+    if not cloudflare_allowed:
+        print(
+            "   🎨 Mode: Pollinations Only (Cloudflare dinonaktifkan untuk carousel ini)"
+        )
     provider_counts = {"cloudflare": 0, "pollinations": 0}
 
     # CTA slide terakhir: dipilih SEKALI per carousel (bukan per slide), acak dari
     # CTA_VARIANTS -- lihat catatan di CTA_VARIANTS kenapa ini dihardcode di Python.
-    chosen_cta = random.choice(CTA_VARIANTS)
+    chosen_cta = random.choice(profile["cta_variants"])
     print(f'   💬 CTA slide terakhir carousel ini: "{chosen_cta}"')
 
     for i in range(num_slides):
@@ -669,13 +990,30 @@ def generate_images(
         slide_seed = base_seed + i
 
         # Nama file unik: brand_planID_slideN.jpg
-        file_name = f"{brand_name}_{plan_id}_slide{slide_num}.jpg"
+        file_name = f"{safe_brand}_{plan_id}_slide{slide_num}.jpg"
         file_path = os.path.join(TEMP_DIR, file_name)
 
         # 1. Generate gambar latar belakang (Cloudflare dulu, fallback Pollinations)
-        provider_used = _generate_single_image(
-            prompt, file_path, slide_seed, primary_state
+        fallback_prompt = (
+            random.choice(profile["fallback_prompts"])
+            if profile["fallback_prompts"]
+            else None
         )
+        provider_used = _generate_single_image(
+            prompt, file_path, slide_seed, primary_state, fallback_prompt
+        )
+
+        if provider_used and final_size:
+            try:
+                _finalize_background(
+                    file_path,
+                    final_size[0],
+                    final_size[1],
+                    crop_watermark=(provider_used == "pollinations"),
+                    film_grain=profile.get("film_grain", False),
+                )
+            except Exception as e:
+                print(f"      ⚠️ Gagal menyesuaikan ukuran/watermark: {e}")
 
         if provider_used:
             provider_counts[provider_used] += 1
@@ -689,6 +1027,7 @@ def generate_images(
                     slide_num,
                     num_slides,
                     cta_text=chosen_cta if is_last_slide else None,
+                    autoshrink=profile["autoshrink"],
                 )
                 successful_paths.append(file_path)
                 print(

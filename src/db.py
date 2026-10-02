@@ -254,12 +254,16 @@ def get_today_plans() -> List[Dict[str, Any]]:
     """
     Mengambil rencana konten untuk HARI INI (zona waktu lokal, bukan UTC) yang berstatus
     'draft' atau 'approved'. slide_texts & image_prompts dijamin berupa list.
+
+    Data brand diambil LENGKAP (brands(*)), termasuk kolom 'engine' dan 'image_provider'.
+    Sebelumnya hanya brand_name/tg_bot_token/tg_chat_id sehingga image_provider selalu
+    jatuh ke "auto" dan engine tidak pernah terbaca oleh executor.
     """
     today_str = today_local().isoformat()
 
     response = (
         supabase.table("content_plans")
-        .select("*, brands(brand_name, tg_bot_token, tg_chat_id)")
+        .select("*, brands(*)")
         .eq("tanggal_rencana", today_str)
         .in_("status", ["draft", "approved"])
         .execute()

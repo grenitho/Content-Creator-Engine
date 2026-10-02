@@ -114,8 +114,15 @@ def main():
         history = db.get_recent_content_history(brand_id)
 
         # 5. Minta Gemini generate ulang
-        print("🧠 Memanggil Gemini untuk regenerate...")
-        new_plan = llm.regenerate_single_day(
+        engine_name = target_brand.get("engine", "tech_bapak")
+        if engine_name == "urban_stories":
+            from src import llm_urban as llm_engine
+            print("🧠 Menggunakan engine: Urban Stories (llm_urban)")
+        else:
+            from src import llm as llm_engine
+            print("🧠 Menggunakan engine: Tech Bapak (llm)")
+
+        new_plan = llm_engine.regenerate_single_day(
             brand_name,
             persona,
             target_date,
