@@ -168,17 +168,44 @@ def send_text_message(
     return result
 
 
+def send_photo(
+    bot_token: str, chat_id: str, image_path: str, caption: Optional[str] = None
+) -> dict:
+    """
+    Mengirim SATU foto via sendPhoto. `caption` harus HTML-aman (maks 1024 karakter) dan
+    dikirim apa adanya; pemanggil bertanggung jawab meng-escape.
+    """
+    if not os.path.exists(image_path):
+        raise FileNotFoundError(f"❌ File gambar tidak ditemukan: {image_path}")
+    url = _get_api_url(bot_token, "sendPhoto")
+    data = {"chat_id": chat_id}
+    if caption:
+        data["caption"] = caption
+        data["parse_mode"] = "HTML"
+
+    def make_kwargs():
+        fh = open(image_path, "rb")
+        return {"data": data, "files": {"photo": fh}, "timeout": 90}, fh.close
+
+    return _post_with_retry(url, "sendPhoto", make_kwargs)
+
+
 def send_thread(
     bot_token: str,
     chat_id: str,
     topik: str,
     tweets: List[str],
     delay: float = THREAD_MESSAGE_DELAY_SEC,
+    image_path: Optional[str] = None,
 ) -> int:
     """
     Mengirim draf thread ke Telegram: satu pesan header + SATU PESAN PER TWEET dalam <code>
     (ketuk untuk menyalin, langsung tempel ke X/Threads). Menampilkan jumlah karakter tiap
     tweet. Mengembalikan jumlah tweet yang terkirim.
+
+    Kalau `image_path` diberikan, tweet PERTAMA dikirim sebagai foto dengan teks tweet sebagai
+    caption (gambar tinggal disimpan dan dilampirkan ke tweet pertama). Kalau pengiriman foto
+    gagal, tweet pertama tetap dikirim sebagai teks biasa.
     """
     if not tweets:
         return 0
@@ -193,6 +220,20 @@ def send_thread(
     for i, tweet in enumerate(tweets, 1):
         time.sleep(delay)
         body = f"<code>{html.escape(tweet)}</code>\n\n<i>{i}/{total} · {len(tweet)} karakter</i>"
+        if i == 1 and image_path and len(body) <= CAPTION_LIMIT:
+            try:
+                send_photo(
+                    bot_token,
+                    chat_id,
+                    image_path,
+                    caption=body + "\n🖼️ <i>Simpan gambar ini untuk tweet 1</i>",
+                )
+                sent += 1
+                continue
+            except Exception as e:  # noqa: BLE001
+                print(
+                    f"   ⚠️ Gagal kirim gambar thread, tweet 1 dikirim sebagai teks: {e}"
+                )
         send_text_message(bot_token, chat_id, body, disable_web_page_preview=True)
         sent += 1
     return sent

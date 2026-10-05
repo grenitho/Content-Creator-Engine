@@ -117,9 +117,11 @@ def main():
         engine_name = target_brand.get("engine", "tech_bapak")
         if engine_name == "urban_stories":
             from src import llm_urban as llm_engine
+
             print("🧠 Menggunakan engine: Urban Stories (llm_urban)")
         else:
             from src import llm as llm_engine
+
             print("🧠 Menggunakan engine: Tech Bapak (llm)")
 
         new_plan = llm_engine.regenerate_single_day(
@@ -142,6 +144,7 @@ def main():
             new_prompts=new_plan["image_prompts"],
             new_slide_texts=new_plan.get("slide_texts"),
             new_thread_script=new_plan.get("thread_script"),
+            new_thread_image_prompt=new_plan.get("thread_image_prompt"),
         )
 
         # 7. Kirim konfirmasi ke Telegram (parse_mode HTML -> semua teks dinamis di-escape)

@@ -161,6 +161,15 @@ STYLE_ANCHOR = (
 )
 _STYLE_HEAD = ", flat vector cartoon illustration"
 
+# Gaya untuk gambar THREAD (X/Threads): sama dengan STYLE_ANCHOR, tapi lanskap 16:9 dan TANPA
+# ruang kosong untuk overlay teks (gambar thread polos, tanpa teks).
+THREAD_STYLE_ANCHOR = (
+    ", flat vector cartoon illustration, bold clean outlines, simple flat-to-semi-flat "
+    "shading, semi-realistic proportions, soft pastel color palette, clean uncluttered "
+    "background, main subject clearly in focus, wide 16:9 landscape composition, "
+    "no text in image"
+)
+
 # Latar generik yang dulu membuat gambar monoton (meja kayu, laptop, sofa...).
 _GENERIC_SCENE_KEYWORDS = (
     "desk",
@@ -922,6 +931,17 @@ def _compose_image_prompt(scene: SceneItem) -> str:
     else:
         body = adegan
     return body + STYLE_ANCHOR
+
+
+def _compose_thread_image_prompt(scene: SceneItem) -> str:
+    """Prompt gambar pembuka thread: adegan slide 1 (hook) + gaya lanskap tanpa teks."""
+    adegan = scene.adegan.strip().rstrip(".,; ")
+    if scene.narrator_tampil:
+        expr = scene.ekspresi_narator.strip().rstrip(".,; ")
+        body = f"{NARRATOR_DESC}, {expr}, {adegan}"
+    else:
+        body = adegan
+    return body + THREAD_STYLE_ANCHOR
 
 
 def _scene_signature(scene: SceneItem) -> str:
@@ -2387,6 +2407,12 @@ def _run_pipeline(
                 "image_prompts": prompts,
                 "thread_script": "\n\n".join(
                     f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
+                ),
+                # gambar pembuka thread (disimpan ke kolom thread_image_prompt)
+                "thread_image_prompt": (
+                    _compose_thread_image_prompt(scenes.slides[0])
+                    if scenes.slides
+                    else None
                 ),
                 # metadata tambahan (tidak wajib disimpan; dipakai Telegraph/log)
                 "kategori": cat,

@@ -47,6 +47,7 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
     )
 
     downloaded_images: list = []
+    thread_image_path = None
     carousel_sent = False
     try:
         if not (tg_token and tg_chat):
@@ -90,6 +91,7 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
                 f"   engine: {engine} | gambar: {image_provider}\n"
                 f"   slide: {len(slide_texts)} | prompt: {len(prompts)} | "
                 f"caption: {caption_len} karakter | thread: {len(tweets)} tweet | "
+                f"gambar thread: {'ada prompt' if plan.get('thread_image_prompt') else 'pakai prompt slide 1'} | "
                 f"status: {plan.get('status')}"
             )
             return "ok"
@@ -145,9 +147,28 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
 
         # D. Kirim draf thread (terisolasi: kegagalannya tidak membatalkan carousel)
         if tweets:
+            # Gambar pembuka thread (polos, tanpa teks). Gagal -> thread tetap terkirim tanpa gambar.
+            thread_prompt = (plan.get("thread_image_prompt") or "").strip()
+            if not thread_prompt and prompts:
+                # Baris lama (dibuat sebelum kolom thread_image_prompt ada): turunkan dari slide 1.
+                thread_prompt = image_gen.prompt_for_thread_from_slide(prompts[0])
+            thread_image_path = image_gen.generate_thread_image(
+                thread_prompt,
+                brand_name,
+                plan_id,
+                image_provider=image_provider,
+                engine=engine,
+            )
+
             print(f"🧵 Mengirim draf Thread ke Telegram ({len(tweets)} tweet)...")
             try:
-                sent = send_thread(tg_token, tg_chat, plan.get("topik") or "", tweets)
+                sent = send_thread(
+                    tg_token,
+                    tg_chat,
+                    plan.get("topik") or "",
+                    tweets,
+                    image_path=thread_image_path,
+                )
                 print(f"✅ Draf Thread berhasil dikirim! ({sent} tweet)")
             except Exception as e:  # noqa: BLE001
                 status = "partial"
@@ -176,9 +197,12 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
             )
         return "partial" if carousel_sent else "failed"
     finally:
-        if downloaded_images:
+        leftovers = downloaded_images + (
+            [thread_image_path] if thread_image_path else []
+        )
+        if leftovers:
             print("🧹 Membersihkan file gambar sementara...")
-            image_gen.cleanup_images(downloaded_images)
+            image_gen.cleanup_images(leftovers)
 
 
 def main():

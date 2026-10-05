@@ -106,6 +106,9 @@ POLLINATIONS_BASE_URL = (
 _ENV_MIN_INTERVAL = float(os.environ.get("POLLINATIONS_MIN_INTERVAL_SEC") or "0")
 POLLINATIONS_MIN_INTERVAL_SEC = _ENV_MIN_INTERVAL
 _last_pollinations_ts = 0.0
+# State Cloudflare akhir dari generate_images() (akun yang sudah gagal/limit). Dipakai ulang oleh
+# generate_thread_image() supaya tidak membuang request ke akun yang sudah jelas habis kuotanya.
+_last_primary_state: Optional[dict] = None
 IMAGE_WIDTH = 1080
 IMAGE_HEIGHT = 1080
 
@@ -911,7 +914,7 @@ def generate_images(
     Returns:
     - List path file gambar final yang berhasil dibuat.
     """
-    global _current_gen_size, POLLINATIONS_MIN_INTERVAL_SEC
+    global _current_gen_size, POLLINATIONS_MIN_INTERVAL_SEC, _last_primary_state
 
     _ensure_temp_dir()
     successful_paths = []
@@ -976,6 +979,7 @@ def generate_images(
         print(
             "   🎨 Mode: Pollinations Only (Cloudflare dinonaktifkan untuk carousel ini)"
         )
+    _last_primary_state = primary_state
     provider_counts = {"cloudflare": 0, "pollinations": 0}
 
     # CTA slide terakhir: dipilih SEKALI per carousel (bukan per slide), acak dari
@@ -1052,6 +1056,101 @@ def generate_images(
         )
 
     return successful_paths
+
+
+# ==========================================
+# GAMBAR UNTUK THREAD (X/Threads) -- polos, tanpa teks overlay
+# ==========================================
+# Ukuran final gambar thread. 1600x900 (16:9) = rasio yang pas di timeline X. Ganti lewat env
+# THREAD_IMAGE_SIZE (mis. "1200x675").
+THREAD_IMAGE_SIZE = os.environ.get("THREAD_IMAGE_SIZE") or "1600x900"
+
+# Prompt gambar carousel berakhiran petunjuk "ruang kosong untuk teks". Untuk gambar thread
+# (tanpa teks) petunjuk itu dibuang dan diganti komposisi lanskap. Hanya dipakai sebagai
+# cadangan untuk baris lama yang belum punya thread_image_prompt.
+_OVERLAY_HINT_RE = re.compile(
+    r",?\s*generous empty[^,]*?(?:for text overlay)", re.IGNORECASE
+)
+
+
+def prompt_for_thread_from_slide(slide_prompt: str) -> str:
+    """Ubah prompt gambar carousel menjadi prompt gambar thread (tanpa petunjuk ruang teks)."""
+    p = _OVERLAY_HINT_RE.sub("", slide_prompt or "").rstrip(" ,")
+    return p + ", wide 16:9 landscape composition, no text"
+
+
+def generate_thread_image(
+    prompt: str,
+    brand_name: str,
+    plan_id: str,
+    image_provider: str = "auto",
+    engine: str = "tech_bapak",
+) -> Optional[str]:
+    """
+    Membuat SATU gambar polos (tanpa teks) untuk tweet pertama thread.
+    Memakai alur provider yang sama dengan carousel (Cloudflare dulu, Pollinations fallback).
+
+    Return path file, atau None kalau gagal. TIDAK pernah raise: kegagalan gambar thread tidak
+    boleh membatalkan pengiriman draf thread.
+    """
+    global _current_gen_size, POLLINATIONS_MIN_INTERVAL_SEC
+
+    if not (prompt and prompt.strip()):
+        return None
+
+    try:
+        _ensure_temp_dir()
+        profile = _get_profile(engine)
+        final_w, final_h = _parse_size(THREAD_IMAGE_SIZE, default=(1600, 900))
+        _current_gen_size = _gen_size_for(final_w, final_h)
+        POLLINATIONS_MIN_INTERVAL_SEC = max(
+            _ENV_MIN_INTERVAL, float(profile.get("pollinations_min_interval", 0))
+        )
+        print(
+            f"\n🧵🖼️  Membuat gambar thread {final_w}x{final_h} "
+            f"(request ke provider {_current_gen_size[0]}x{_current_gen_size[1]})..."
+        )
+
+        safe_brand = re.sub(r"[^\w\-]+", "_", brand_name).strip("_") or "brand"
+        file_path = os.path.join(TEMP_DIR, f"{safe_brand}_{plan_id}_thread.jpg")
+
+        cloudflare_allowed = image_provider != "pollinations_only" and profile.get(
+            "allow_cloudflare", True
+        )
+        if _last_primary_state is not None:
+            state = _last_primary_state  # lanjutkan dari kondisi akun setelah carousel
+            state["available"] = state["available"] and cloudflare_allowed
+        else:
+            state = {
+                "available": bool(CLOUDFLARE_ACCOUNTS) and cloudflare_allowed,
+                "unavailable": set(),
+                "next_start": 0,
+            }
+
+        fallback_prompt = (
+            random.choice(profile["fallback_prompts"])
+            if profile["fallback_prompts"]
+            else None
+        )
+        provider_used = _generate_single_image(
+            prompt, file_path, int(time.time()) + 500, state, fallback_prompt
+        )
+        if not provider_used:
+            print("   ⚠️ Gambar thread gagal dibuat; draf thread dikirim tanpa gambar.")
+            return None
+
+        _finalize_background(
+            file_path,
+            final_w,
+            final_h,
+            crop_watermark=(provider_used == "pollinations"),
+            film_grain=profile.get("film_grain", False),
+        )
+        print(f"   ✅ Gambar thread siap (provider: {provider_used}).")
+        return file_path
+    except Exception as e:  # noqa: BLE001
+        print(f"   ⚠️ Gambar thread gagal: {e}")
+        return None
 
 
 # ==========================================

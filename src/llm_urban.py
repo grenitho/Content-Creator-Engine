@@ -110,6 +110,14 @@ URBAN_STYLE_ANCHOR = (
     "generous empty dark space in the lower third of the frame for text overlay"
 )
 
+# Gaya gambar THREAD (X/Threads): sama dengan URBAN_STYLE_ANCHOR, tapi lanskap 16:9 dan TANPA
+# ruang kosong untuk overlay teks (gambar thread polos).
+URBAN_THREAD_STYLE_ANCHOR = (
+    ", analog 35mm film photograph, found footage horror aesthetic, heavy film grain, "
+    "desaturated muted color palette, low-key lighting, deep shadows, thick fog, slight vignette, "
+    "shot from a distance, wide cinematic 16:9 landscape composition, no text, no watermarks"
+)
+
 # ==========================================
 # BANK TOPIK PER WILAYAH (pancingan saja; model boleh memilih kisah lain)
 # ==========================================
@@ -1191,6 +1199,10 @@ def _compose_image_prompt(scene: SceneItem) -> str:
     return scene.adegan.strip().rstrip(".,; ") + URBAN_STYLE_ANCHOR
 
 
+def _compose_thread_image_prompt(scene: SceneItem) -> str:
+    return scene.adegan.strip().rstrip(".,; ") + URBAN_THREAD_STYLE_ANCHOR
+
+
 # ==========================================
 # TAHAP 1-3 (dengan retry)
 # ==========================================
@@ -1360,6 +1372,10 @@ def _run_pipeline(
                 "image_prompts": prompts,
                 "thread_script": "\n\n".join(
                     f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
+                ),
+                # gambar pembuka thread (disimpan ke kolom thread_image_prompt)
+                "thread_image_prompt": (
+                    _compose_thread_image_prompt(scenes[0]) if scenes else None
                 ),
                 # metadata tambahan (dipakai Telegraph/log; tidak disimpan ke database)
                 "kategori": day.kategori,
