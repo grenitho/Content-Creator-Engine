@@ -691,6 +691,8 @@ class _Ctx:
         self.weekly_used: set = set()
         # Tahap C: blok frasa pencarian nyata (Google Suggest). Kosong = perilaku lama.
         self.keyword_hints_block: str = ""
+        # Tahap D: topik spesifik yang WAJIB dipakai (regenerate), None = bebas.
+        self.specific_topic: Optional[str] = None
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -712,6 +714,20 @@ def _match_candidate(topik: str, candidates: List[str]) -> Tuple[str, float]:
         if r > best:
             best, best_c = r, c
     return best_c, best
+
+
+def _topic_covers(topik: str, target: str, threshold: float = 0.6) -> bool:
+    """
+    True bila >= `threshold` kata inti `target` muncul di `topik` (tahan parafrase).
+    """
+    if not target:
+        return True
+    tw = set(_words(topik))
+    sig = [w for w in _words(target) if len(w) >= 4 and w not in _TOPIC_STOP]
+    if not sig:
+        return _ratio(topik, target) >= 0.5
+    hit = sum(1 for w in sig if w in tw)
+    return hit / len(sig) >= threshold
 
     def recent_topics(self, n: int) -> List[str]:
         new = self.topics_seen[
@@ -871,7 +887,7 @@ Tweet 1: pembuka yang berbeda dari hook carousel (jangan menyalin).
 Tweet tengah: kronologi, saksi, bukti, atau asal-usul kisah.
 Tweet sebelum penutup: teori atau hal janggal yang tersisa.
 Tweet terakhir: penutup yang menggantung, bukan ajakan.
-Kata kunci utama dari pengguna sebaiknya muncul di tweet 1 atau 2 secara natural.
+Kata kunci utama dari pengguna WAJIB muncul di TWEET 1 secara natural.
 Isi field istilah_dijelaskan DULU, baru tweets."""
 
 
@@ -974,6 +990,13 @@ def _validate_carousel_day(
             soft.append(
                 "topik tidak berasal dari KANDIDAT KISAH MINGGU INI; pastikan memang lebih kuat daripada semua kandidat."
             )
+
+    # ---- topik spesifik wajib (tahap D, jalur regenerate) ----
+    if ctx.specific_topic and not _topic_covers(day.topik, ctx.specific_topic):
+        hard.append(
+            f'topik harus sesuai topik spesifik yang diminta: "{ctx.specific_topic[:60]}". '
+            "Boleh diparafrase, tapi kata-kata intinya harus masuk."
+        )
 
     if day.kategori not in VALID_CATEGORIES or (cat and day.kategori != cat):
         hard.append(
@@ -1105,8 +1128,11 @@ def _validate_thread(
         hard.append("ada tweet yang kembar.")
 
     kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
-    if kws and not any(kws[0] in t.lower() for t in tweets[:2]):
-        soft.append(f'kata kunci utama "{kws[0]}" sebaiknya muncul di tweet 1 atau 2.')
+    # Tahap D: diperketat dari soft "tweet 1 atau 2" menjadi hard WAJIB di tweet 1.
+    if kws and kws[0] not in (tweets[0].lower() if tweets else ""):
+        hard.append(
+            f'kata kunci utama "{kws[0]}" harus muncul persis di TWEET 1, sebagai bagian kalimat yang mengalir.'
+        )
 
     return hard, soft
 
@@ -1560,6 +1586,8 @@ def _run_pipeline(
                     )
         except Exception as e:  # noqa: BLE001
             print(f"   ⚠️ Grounding kata kunci dilewati ({e}).")
+
+    ctx.specific_topic = specific_topic
 
     days = _generate_carousels(brand_name, persona_prompt, specs, ctx, specific_topic)
 

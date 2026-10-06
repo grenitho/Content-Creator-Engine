@@ -8,7 +8,7 @@ Empat tahap, masing-masing commit + uji terpisah:
 | **A** | Tren jadi sinyal pemilihan topik (`src/trends.py`) | ✅ selesai |
 | **B** | Weekly shortlist kandidat topik sebelum dikembangkan per hari | ✅ selesai |
 | **C** | Grounding `kata_kunci_seo` via Google Suggest (gratis, tanpa API key) | ✅ selesai |
-| **D** | Perketat penempatan SEO + judul/slug Telegraph per artikel | ⏳ |
+| **D** | Perketat penempatan SEO + specific_topic wajib + audit kata kunci di Telegraph | ✅ selesai |
 
 ---
 
@@ -110,3 +110,38 @@ perilaku = perilaku lama.
   false untuk frasa acak; saklar mati -> kosong.
 - Prefix fallback: kalimat 9 kata yang semula kosong kini menghasilkan hints.
 - End-to-end 3 hari: hints termuat, dan `kws[0]` ketiga hari **terground** (YA).
+
+
+---
+
+## Tahap D — pengetatan penempatan SEO + specific_topic wajib
+
+### D1. Kata kunci utama wajib di TWEET 1
+Sebelumnya "tweet 1 atau 2" (llm hard, urban soft). Kini **WAJIB di tweet 1** di kedua
+engine (hard error), dan prompt thread disesuaikan agar konvergen ("tweet 1 atau 2"
+dihapus dari instruksi). Alasan: tweet pertama yang paling sering tampil di preview
+dan penelusuran Twitter/X.
+
+### D2. specific_topic dijadikan wajib (keputusan agent)
+Sebelumnya `specific_topic` hanya anjuran lunak di prompt sehingga regenerate bisa
+diam-diam menghasilkan topik lain. Kini `_validate_carousel_day` menolak (hard) bila
+topik tidak mencakup >= 60% kata inti `specific_topic`, lewat helper `_topic_covers()`
+yang **tahan parafrase** (membandingkan himpunan kata inti, bukan string penuh), sehingga
+Gemini tetap bebas merapikan judul tanpa dihukum karena perbedaan kata sambung.
+Berlaku di kedua engine.
+
+### D3. Audit kata kunci di Telegraph
+Telegraph di project ini adalah **dokumen rencana mingguan internal** (satu artikel per
+batch, dikirim ke Telegram untuk review), bukan artikel publik per-hari — jadi
+keyword-stuffing judul tidak memberi nilai dan justru membuat dokumen tim aneh.
+Sebagai gantinya tiap blok hari kini menampilkan baris **"Kata kunci: ..."** dari
+`plan["kata_kunci_seo"]` (metadata tahap C), supaya grounding SEO bisa diaudit di tempat
+tim sudah bekerja. Plan lama tanpa field itu tetap dirender normal.
+
+### Uji yang dijalani
+- Unit `_topic_covers`: parafrase dekat diterima, topik berbeda ditolak.
+- Unit Telegraph: baris Kata kunci muncul; plan lama tanpa field tidak error.
+- E2E regenerate dengan specific_topic: topik hasil **persis mematuhi** topik yang diminta.
+- Catatan jujur: pada satu run, penempatan kws[0] di tweet 1 masih bisa lolos lewat jalur
+  best-effort (ekor retry yang memang ada di codebase ini untuk semua aturan); prompt
+  thread sudah diperketat untuk memperkecil ekor tersebut.
