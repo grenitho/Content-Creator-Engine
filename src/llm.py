@@ -64,6 +64,8 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+
+from . import trends
 from pydantic import BaseModel, Field, ValidationError
 from tavily import TavilyClient
 
@@ -1020,6 +1022,8 @@ class _Ctx:
         )
         self.generic_scene_hits = 0
         self.accepted_dates: set = set()
+        # Blok teks "sedang ramai minggu ini" (src/trends.py). Kosong = perilaku lama.
+        self.trends_block: str = ""
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -1796,6 +1800,8 @@ def _carousel_system(
         common = ", ".join(f'"{w}" ({c}x)' for w, c in firsts.most_common(6) if c >= 2)
         if common:
             history += f"Kata pembuka yang sudah terlalu sering: {common}. Hindari.\n"
+    if ctx.trends_block:
+        history += "\n" + ctx.trends_block + "\n"
     banned = "\n".join(f'- "{p}"' for p in CLOSING_BANNED_PHRASES)
     blocks = "\n\n".join(_day_block(s) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
@@ -2429,6 +2435,16 @@ def _run_pipeline(
             for s in specs:
                 if s["category"] == "info_terkini":
                     s["category"] = "info_teknologi"
+
+    # Sinyal tren mingguan (src/trends.py). Gagal/tidak tersedia -> blok kosong,
+    # sehingga pemilihan topik berjalan PERSIS seperti sebelum fitur ini.
+    if not ctx.trends_block:
+        try:
+            ctx.trends_block = trends.build_trends_block("tech_bapak")
+            if ctx.trends_block:
+                print("   📈 Sinyal tren mingguan dimuat ke prompt pemilihan topik.")
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Deteksi tren dilewati ({e}).")
 
     days = _generate_carousels(
         brand_name, persona_prompt, specs, ctx, search_block, specific_topic

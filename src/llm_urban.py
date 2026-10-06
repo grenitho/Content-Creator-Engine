@@ -41,6 +41,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+
+from . import trends
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -667,6 +669,8 @@ class _Ctx:
         self.stories_seen: List[str] = []
         self.closings_seen: List[str] = list(self.history_closings)
         self.scenes_taken: List[str] = list(self.history_scenes)
+        # Blok teks "sedang ramai minggu ini" (src/trends.py). Kosong = perilaku lama.
+        self.trends_block: str = ""
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -772,6 +776,8 @@ def _carousel_system(
             + "\n"
         )
 
+    if ctx.trends_block:
+        history += "\n" + ctx.trends_block + "\n"
     blocks = "\n\n".join(_day_block(s, ctx) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
@@ -1399,6 +1405,16 @@ def _run_pipeline(
     ctx: _Ctx,
     specific_topic: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
+    # Sinyal tren mingguan (src/trends.py). Gagal/tidak tersedia -> blok kosong,
+    # sehingga pemilihan kisah berjalan PERSIS seperti sebelum fitur ini.
+    if not ctx.trends_block:
+        try:
+            ctx.trends_block = trends.build_trends_block("urban_stories")
+            if ctx.trends_block:
+                print("   📈 Sinyal tren mingguan dimuat ke prompt pemilihan kisah.")
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Deteksi tren dilewati ({e}).")
+
     days = _generate_carousels(brand_name, persona_prompt, specs, ctx, specific_topic)
 
     plans: List[Dict[str, Any]] = []
