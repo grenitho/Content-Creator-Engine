@@ -50,6 +50,9 @@ def _normalize_plan_keys(plan: dict) -> dict:
         "slide_texts": plan.get("slide_texts", []),
         "thread_script": plan.get("thread_script"),  # <-- TAMBAHKAN INI
         "thread_image_prompt": plan.get("thread_image_prompt"),
+        # 1 = struktur lama (tanpa cover), 2 = slide 1 adalah judul cover.
+        # Executor memakai ini untuk memutuskan apakah slide 1 dirender sebagai cover.
+        "slide_schema_version": int(plan.get("slide_schema_version") or 1),
     }
 
 

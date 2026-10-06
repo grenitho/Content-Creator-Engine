@@ -1053,6 +1053,7 @@ def generate_images(
     plan_id: str,
     image_provider: str = "auto",
     engine: str = "tech_bapak",
+    has_cover: bool = False,
 ) -> List[str]:
     """
     Menghasilkan kumpulan gambar dengan teks overlay dari list prompt dan slide_texts.
@@ -1180,7 +1181,9 @@ def generate_images(
             print(f"   ✍️  Menempelkan teks pada slide {slide_num}...")
             try:
                 is_last_slide = slide_num == num_slides
-                is_cover_slide = slide_num == 1
+                # has_cover=False (baris lama / slide_schema_version 1) -> slide 1
+                # dirender dengan jalur overlay biasa, persis seperti sebelumnya.
+                is_cover_slide = (slide_num == 1) and has_cover
                 _overlay_text_on_image(
                     file_path,
                     text,

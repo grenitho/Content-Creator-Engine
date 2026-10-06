@@ -105,6 +105,7 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
             plan_id,
             image_provider=image_provider,
             engine=engine,
+            has_cover=int(plan.get("slide_schema_version") or 1) >= 2,
         )
 
         if len(downloaded_images) < 2:
