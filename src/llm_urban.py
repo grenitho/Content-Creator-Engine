@@ -887,6 +887,13 @@ def _validate_carousel_day(
 ) -> Tuple[List[str], List[str]]:
     hard: List[str] = []
     soft: List[str] = []
+    # Toleransi: kadang Gemini ikut menaruh judul_cover sebagai slide_texts[0]
+    # walau sudah dilarang di prompt. Buang duplikatnya di sini (normalisasi),
+    # bukan lewat retry yang membuang kuota Gemini.
+    _cov = (day.judul_cover or "").strip().upper()
+    if _cov and day.slide_texts and day.slide_texts[0].strip().upper() == _cov:
+        day.slide_texts = list(day.slide_texts[1:])
+
     slides = [s.strip() for s in day.slide_texts]
     n = len(slides)
     nb = len(day.bagian_slide)

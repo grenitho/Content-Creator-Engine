@@ -10,3 +10,6 @@ venv/
 .venv/
 .telegraph_token
 .test_thread_send.py
+# gambar hasil generate saat uji lokal (jangan masuk repo)
+temp_images/
+src/hook_history.json
