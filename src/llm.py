@@ -583,6 +583,20 @@ class CarouselBatch(BaseModel):
     hari: List[CarouselDay]
 
 
+class TopicCandidate(BaseModel):
+    topik: str = Field(
+        description="Judul topik singkat 3-12 kata, sudut pandang 'baru nemu/baru ngerti', spesifik (ada objek/pihak/angka)."
+    )
+    alasan: str = Field(description="1 kalimat: kenapa topik ini kuat minggu ini.")
+    kategori: str = Field(description="Salah satu: tips_hp / info_teknologi / info_terkini.")
+
+
+class WeeklyShortlist(BaseModel):
+    kandidat: List[TopicCandidate] = Field(
+        description="8-10 kandidat topik untuk minggu ini, urut dari yang terkuat."
+    )
+
+
 class ThreadResult(BaseModel):
     istilah_dijelaskan: List[str] = Field(
         description=(
@@ -1024,6 +1038,9 @@ class _Ctx:
         self.accepted_dates: set = set()
         # Blok teks "sedang ramai minggu ini" (src/trends.py). Kosong = perilaku lama.
         self.trends_block: str = ""
+        # Tahap B: kandidat topik mingguan + yang sudah terpakai di batch ini.
+        self.weekly_candidates: List[str] = []
+        self.weekly_used: set = set()
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -1031,8 +1048,24 @@ class _Ctx:
             self.closings_seen.append(day.slide_texts[-1])
             self.hooks_seen.append(day.slide_texts[0])
             _save_hook_history(self.hooks_seen)
+        # Tahap B: tandai kandidat mingguan yang dipakai hari ini supaya hari lain
+        # di batch yang sama tidak memakai kandidat yang sama.
+        if self.weekly_candidates:
+            c, r = _match_candidate(day.topik, self.weekly_candidates)
+            if c and r >= 0.45:
+                self.weekly_used.add(c)
         if _is_overused_tip(day):
             self.overused_hits += 1
+
+
+def _match_candidate(topik: str, candidates: List[str]) -> Tuple[str, float]:
+    """Kandidat mingguan yang paling mirip dengan topik, beserta skor kemiripannya."""
+    best, best_c = 0.0, ""
+    for c in candidates:
+        r = _ratio(topik, c)
+        if r > best:
+            best, best_c = r, c
+    return best_c, best
 
 
 def _is_overused_tip(day: CarouselDay) -> bool:
@@ -1167,6 +1200,20 @@ def _validate_carousel_day(
 
     slides = [s.strip() for s in day.slide_texts]
     n = len(slides)
+
+    # ---- keselarasan dengan kandidat mingguan (tahap B) ----
+    # Soft untuk penyimpangan (topik luar kandidat tetap boleh bila lebih kuat),
+    # hard untuk kandidat yang sudah dipakai hari lain di batch yang sama.
+    if ctx.weekly_candidates:
+        cand, skor = _match_candidate(day.topik, ctx.weekly_candidates)
+        if cand and cand in ctx.weekly_used:
+            errors.append(
+                f'topik memakai kandidat mingguan yang sudah dipakai hari lain: "{cand[:60]}". Pilih kandidat lain.'
+            )
+        elif skor < 0.45:
+            warnings.append(
+                "topik tidak berasal dari KANDIDAT TOPIK MINGGU INI; pastikan memang lebih kuat daripada semua kandidat."
+            )
 
     # ---- judul cover (slide sampul) ----
     # slide_texts tetap naratif (hook di index 0); judul_cover field terpisah yang
@@ -1802,6 +1849,12 @@ def _carousel_system(
             history += f"Kata pembuka yang sudah terlalu sering: {common}. Hindari.\n"
     if ctx.trends_block:
         history += "\n" + ctx.trends_block + "\n"
+    if ctx.weekly_candidates:
+        history += (
+            "\nKANDIDAT TOPIK MINGGU INI (hasil seleksi tren; pilih SATU per hari, "
+            "jangan dipakai dua kali; sudut pandang boleh disesuaikan tapi inti topik harus sama):"
+            "\n" + "\n".join(f"- {t}" for t in ctx.weekly_candidates) + "\n"
+        )
     banned = "\n".join(f'- "{p}"' for p in CLOSING_BANNED_PHRASES)
     blocks = "\n\n".join(_day_block(s) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
@@ -2415,6 +2468,73 @@ def _generate_scenes(
 # ==========================================
 # ORKESTRASI
 # ==========================================
+# ==========================================
+# TAHAP B: KANDIDAT TOPIK MINGGUAN
+# ==========================================
+def _shortlist_system(brand_name: str, persona_prompt: str) -> str:
+    return f"""{_persona_rules(brand_name, persona_prompt)}
+
+=== TUGAS: DAFTAR KANDIDAT TOPIK MINGGUAN ===
+Anda menyusun KANDIDAT topik untuk satu minggu konten, bukan konten jadi.
+Aturan:
+- 8-10 kandidat, urut dari yang terkuat.
+- Prioritaskan frasa yang sedang ramai (bila ada blok tren) selama masuk persona dan bisa dijelaskan faktual.
+- Jangan mengulang atau memiripkan topik yang sudah pernah dibahas.
+- Sebar kategori sesuai kebutuhan audiens minggu itu.
+- Tiap kandidat spesifik: ada objek, pihak, atau angka nyata; bukan tema luas seperti "keamanan data".
+"""
+
+
+def _shortlist_user(specs, ctx, search_block: str = "") -> str:
+    cats = "\n".join(f"- {s['date'].isoformat()}: {s['category']}" for s in specs)
+    hist = "\n".join(f"- {t}" for t in ctx.history_topics[:30]) or "- (belum ada)"
+    return f"""Hari yang harus diisi minggu ini:
+{cats}
+
+{ctx.trends_block or "(tidak ada sinyal tren minggu ini)"}
+{search_block or ""}
+TOPIK YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):
+{hist}
+"""
+
+
+def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
+    errors: List[str] = []
+    if len(sl.kandidat) < len(specs) + 1:
+        errors.append(f"jumlah kandidat {len(sl.kandidat)} kurang dari {len(specs) + 1}.")
+    seen: List[str] = []
+    for k in sl.kandidat:
+        t = k.topik.strip()
+        wc = len(t.split())
+        if not (3 <= wc <= 12):
+            errors.append(f"kandidat '{t[:40]}' {wc} kata (harus 3-12).")
+        if any(_ratio(t, h) >= 0.6 for h in ctx.history_topics[:60]):
+            errors.append(f"kandidat '{t[:40]}' mirip topik yang sudah pernah dibahas.")
+        if any(_ratio(t, s2) >= 0.6 for s2 in seen):
+            errors.append(f"kandidat '{t[:40]}' mirip kandidat lain di daftar yang sama.")
+        seen.append(t)
+    return errors
+
+
+def _generate_weekly_shortlist(
+    brand_name, persona_prompt, specs, ctx, search_block: str = ""
+) -> List[str]:
+    feedback: List[str] = []
+    last: List[str] = []
+    for attempt in (1, 2):
+        user = _shortlist_user(specs, ctx, search_block)
+        if feedback:
+            user += "\n\nPERBAIKAN WAJIB:\n" + "\n".join(f"- {e}" for e in feedback)
+        res = _call_gemini(
+            _shortlist_system(brand_name, persona_prompt), user, WeeklyShortlist, temperature=0.8
+        )
+        last = [k.topik.strip() for k in res.kandidat if k.topik.strip()]
+        feedback = _validate_shortlist(res, specs, ctx)
+        if not feedback:
+            break
+    return last
+
+
 def _run_pipeline(
     brand_name: str,
     persona_prompt: str,
@@ -2445,6 +2565,18 @@ def _run_pipeline(
                 print("   📈 Sinyal tren mingguan dimuat ke prompt pemilihan topik.")
         except Exception as e:  # noqa: BLE001
             print(f"   ⚠️ Deteksi tren dilewati ({e}).")
+
+    # Tahap B: kandidat topik mingguan. Dilewati untuk regenerate 1 hari
+    # (specific_topic) atau batch kecil, sehingga perilaku lama tetap utuh di sana.
+    if not specific_topic and len(specs) >= 3 and not ctx.weekly_candidates:
+        try:
+            ctx.weekly_candidates = _generate_weekly_shortlist(
+                brand_name, persona_prompt, specs, ctx, search_block
+            )
+            if ctx.weekly_candidates:
+                print(f"   🗂️ {len(ctx.weekly_candidates)} kandidat topik mingguan siap.")
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Shortlist mingguan dilewati ({e}).")
 
     days = _generate_carousels(
         brand_name, persona_prompt, specs, ctx, search_block, specific_topic

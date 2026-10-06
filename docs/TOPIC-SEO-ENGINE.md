@@ -6,7 +6,7 @@ Empat tahap, masing-masing commit + uji terpisah:
 | Tahap | Isi | Status |
 |---|---|---|
 | **A** | Tren jadi sinyal pemilihan topik (`src/trends.py`) | ✅ selesai |
-| **B** | Weekly shortlist kandidat topik sebelum dikembangkan per hari | ⏳ |
+| **B** | Weekly shortlist kandidat topik sebelum dikembangkan per hari | ✅ selesai |
 | **C** | Grounding `kata_kunci_seo` via Google Suggest (gratis, tanpa API key) | ⏳ |
 | **D** | Perketat penempatan SEO + judul/slug Telegraph per artikel | ⏳ |
 
@@ -43,3 +43,36 @@ TRENDS_ENABLED=1   # default; set 0 untuk mematikan tanpa deploy ulang
 - Unit: skor frasa pada data sintetis (frasa berulang + beda umur) → urutan benar.
 - Integrasi: 5 pengambilan nyata (3 tech, 2 urban) → blok selalu terisi (12 & 5–8 sumber).
 - Degradasi: saklar mati dan tanpa API key → blok kosong.
+
+---
+
+## Tahap B — kandidat topik mingguan (weekly shortlist)
+
+### Masalah yang diperbaiki
+Sebelumnya topik lahir langsung per-hari dari Gemini tanpa kandidat pool lintas-hari.
+Koherensi mingguan dan penyebaran tema bergantung keberuntungan; dedup hanya menangkap
+kemiripan setelah fakta.
+
+### Cara kerja
+1. `_generate_weekly_shortlist()` memanggil Gemini sekali (maks 2 percobaan) untuk
+   menghasilkan **8-10 kandidat topik** beserta alasan dan saran kategori, dengan masukan:
+   blok tren (tahap A), daftar hari+kategori minggu itu, dan riwayat topik.
+2. `_validate_shortlist()` menolak: kandidat < jumlah hari+1, judul di luar 3-12 kata,
+   mirip topik lama (ratio >= 0.6), atau mirip kandidat lain di daftar yang sama.
+3. Daftar lolos disimpan ke `ctx.weekly_candidates` dan ditempel ke prompt sistem sebagai
+   "KANDIDAT TOPIK MINGGU INI": pilih satu per hari, jangan dipakai dua kali.
+4. Penegakan di `_validate_carousel_day`:
+   - kandidat yang **sudah dipakai hari lain** di batch sama = hard error;
+   - topik yang **melenceng jauh** dari semua kandidat (ratio < 0.45) = warning, yang
+     oleh loop retry existing dipakai sebagai umpan perbaikan (terbatas MAX_ATTEMPTS).
+5. `accept_day()` menandai kandidat yang terpakai ke `ctx.weekly_used`.
+
+### Degradasi
+- Regenerate 1 hari (`specific_topic`) dan batch < 3 hari **melewati** shortlist sepenuhnya.
+- Kegagalan shortlist ditelan (`try/except`) -> `weekly_candidates` kosong -> perilaku lama.
+
+### Uji yang dijalani
+- Shortlist nyata: 8-9 kandidat spesifik dan bervariasi, jumlah >= hari+1.
+- Validator: duplikat kandidat ditolak; jumlah kurang ditolak.
+- End-to-end 3 hari (tech): 9 kandidat -> 3 plan v2, slide=prompt; hari yang melenceng
+  dari kandidat terlihat diminta memperbaiki lalu konvergen.
