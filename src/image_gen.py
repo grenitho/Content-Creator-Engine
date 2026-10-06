@@ -203,7 +203,7 @@ ENGINE_PROFILES: dict = {
             "font_ratio": 0.085,         # x ref (sisi pendek kanvas)
             "band_height_ratio": 0.46,   # tinggi band = 46% tinggi kanvas
             "max_width_ratio": 0.88,     # lebar maks blok judul
-            "kicker": True,              # badge kecil nama brand di atas judul
+            "bottom_margin_ratio": 0.12, # jarak dasar kanvas -> judul (naikkan judul)
             "hint": True,                # teks kecil "geser untuk membaca"
         },
     },
@@ -238,7 +238,6 @@ ENGINE_PROFILES: dict = {
             "dim_opacity": 120,          # 0=terang .. 255=gelap total (alpha_composite)
             "vignette": True,            # tepi lebih gelap daripada tengah
             "max_width_ratio": 0.84,
-            "kicker": True,
             "hint": True,
         },
     },
@@ -825,22 +824,13 @@ def _render_cover_slide(
         y0 = (height - total) // 2 + int(height * 0.02)
     else:
         is_tall = height / width > 1.6
-        bottom_margin = int(height * (0.17 if is_tall else 0.07))
-        y0 = height - bottom_margin - total
-
-    # Badge kecil nama brand di atas judul (opsional lewat cfg["kicker"]).
-    if cfg.get("kicker") and brand_name:
-        kfont = ImageFont.truetype(FONT_BOLD_PATH, int(ref * 0.028))
-        ktext = brand_name.upper()
-        kb = draw.textbbox((0, 0), ktext, font=kfont)
-        kw, kh = kb[2] - kb[0], kb[3] - kb[1]
-        ky = max(int(ref * 0.03), y0 - int(ref * 0.085))
-        draw.rectangle(
-            [(width - kw) // 2 - 26, ky - 14, (width + kw) // 2 + 26, ky + kh + 14],
-            outline=(255, 255, 255, 230),
-            width=3,
+        # bottom_margin_ratio bisa diatur per-engine: semakin besar, judul semakin
+        # NAIK dari dasar kanvas. Tech Bapak memakai nilai lebih besar supaya judul
+        # tidak terasa menempel di tepi bawah.
+        bottom_margin = int(
+            height * float(cfg.get("bottom_margin_ratio", 0.17 if is_tall else 0.07))
         )
-        draw.text(((width - kw) // 2, ky), ktext, font=kfont, fill=TEXT_COLOR)
+        y0 = height - bottom_margin - total
 
     for i, ln in enumerate(lines):
         bb = draw.textbbox((0, 0), ln, font=font)

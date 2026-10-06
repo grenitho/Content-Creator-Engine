@@ -49,7 +49,7 @@ bukan di dalam logika render — engine baru cukup menambah entri profil:
     "vignette": True,           # hanya style poster
     "band_height_ratio": 0.46,  # hanya style band
     "max_width_ratio": 0.84,
-    "kicker": True,             # badge nama brand di atas judul
+    "bottom_margin_ratio": 0.12,# hanya style band; makin besar = judul makin naik
     "hint": True,               # "geser untuk membaca ›" di dasar cover
 }
 ```
