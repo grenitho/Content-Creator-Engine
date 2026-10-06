@@ -145,6 +145,12 @@ def _build_nodes(
         if meta:
             nodes.append(_p(_strong("Jenis: "), meta))
 
+        # Tahap D: kata kunci hari ini ikut ditampilkan supaya rencana bisa diaudit
+        # terhadap grounding SEO (tahap C) tanpa membuka spreadsheet terpisah.
+        kws = [k for k in (plan.get("kata_kunci_seo") or []) if isinstance(k, str) and k.strip()]
+        if kws:
+            nodes.append(_p(_strong("Kata kunci: "), " | ".join(kws)))
+
         slides = [s for s in (plan.get("slide_texts") or []) if isinstance(s, str)]
         if slides:
             nodes.append(_p(_strong(f"Isi Carousel ({len(slides)} slide):")))

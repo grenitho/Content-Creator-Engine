@@ -41,6 +41,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+
+from . import trends
+from . import seo
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -313,6 +316,20 @@ class CarouselDay(BaseModel):
 
 class CarouselBatch(BaseModel):
     hari: List[CarouselDay]
+
+
+class TopicCandidate(BaseModel):
+    topik: str = Field(
+        description="Judul kisah singkat 3-12 kata, spesifik (nama tempat/kasus/tahun), bernada misterius."
+    )
+    alasan: str = Field(description="1 kalimat: kenapa kisah ini kuat minggu ini.")
+    kategori: str = Field(description="Salah satu: urban_legend / true_mystery.")
+
+
+class WeeklyShortlist(BaseModel):
+    kandidat: List[TopicCandidate] = Field(
+        description="8-10 kandidat kisah untuk minggu ini, urut dari yang terkuat."
+    )
 
 
 class ThreadResult(BaseModel):
@@ -667,12 +684,50 @@ class _Ctx:
         self.stories_seen: List[str] = []
         self.closings_seen: List[str] = list(self.history_closings)
         self.scenes_taken: List[str] = list(self.history_scenes)
+        # Blok teks "sedang ramai minggu ini" (src/trends.py). Kosong = perilaku lama.
+        self.trends_block: str = ""
+        # Tahap B: kandidat kisah mingguan + yang sudah terpakai di batch ini.
+        self.weekly_candidates: List[str] = []
+        self.weekly_used: set = set()
+        # Tahap C: blok frasa pencarian nyata (Google Suggest). Kosong = perilaku lama.
+        self.keyword_hints_block: str = ""
+        # Tahap D: topik spesifik yang WAJIB dipakai (regenerate), None = bebas.
+        self.specific_topic: Optional[str] = None
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
         self.stories_seen.append(day.asal_kisah)
         if day.slide_texts:
             self.closings_seen.append(day.slide_texts[-1])
+        # Tahap B: tandai kandidat mingguan yang dipakai hari ini.
+        if self.weekly_candidates:
+            c, r = _match_candidate(day.topik, self.weekly_candidates)
+            if c and r >= 0.45:
+                self.weekly_used.add(c)
+
+
+def _match_candidate(topik: str, candidates: List[str]) -> Tuple[str, float]:
+    """Kandidat mingguan yang paling mirip dengan topik, beserta skor kemiripannya."""
+    best, best_c = 0.0, ""
+    for c in candidates:
+        r = _ratio(topik, c)
+        if r > best:
+            best, best_c = r, c
+    return best_c, best
+
+
+def _topic_covers(topik: str, target: str, threshold: float = 0.6) -> bool:
+    """
+    True bila >= `threshold` kata inti `target` muncul di `topik` (tahan parafrase).
+    """
+    if not target:
+        return True
+    tw = set(_words(topik))
+    sig = [w for w in _words(target) if len(w) >= 4 and w not in _TOPIC_STOP]
+    if not sig:
+        return _ratio(topik, target) >= 0.5
+    hit = sum(1 for w in sig if w in tw)
+    return hit / len(sig) >= threshold
 
     def recent_topics(self, n: int) -> List[str]:
         new = self.topics_seen[
@@ -772,6 +827,16 @@ def _carousel_system(
             + "\n"
         )
 
+    if ctx.trends_block:
+        history += "\n" + ctx.trends_block + "\n"
+    if ctx.weekly_candidates:
+        history += (
+            "\nKANDIDAT KISAH MINGGU INI (hasil seleksi tren; pilih SATU per hari, "
+            "jangan dipakai dua kali; sudut pandang boleh disesuaikan tapi inti kisah harus sama):"
+            "\n" + "\n".join(f"- {t}" for t in ctx.weekly_candidates) + "\n"
+        )
+    if ctx.keyword_hints_block:
+        history += "\n" + ctx.keyword_hints_block + "\n"
     blocks = "\n\n".join(_day_block(s, ctx) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
@@ -822,7 +887,7 @@ Tweet 1: pembuka yang berbeda dari hook carousel (jangan menyalin).
 Tweet tengah: kronologi, saksi, bukti, atau asal-usul kisah.
 Tweet sebelum penutup: teori atau hal janggal yang tersisa.
 Tweet terakhir: penutup yang menggantung, bukan ajakan.
-Kata kunci utama dari pengguna sebaiknya muncul di tweet 1 atau 2 secara natural.
+Kata kunci utama dari pengguna WAJIB muncul di TWEET 1 secara natural.
 Isi field istilah_dijelaskan DULU, baru tweets."""
 
 
@@ -913,6 +978,25 @@ def _validate_carousel_day(
             hard.append("judul_cover tidak boleh memakai tanda baca.")
         if cover != cover.upper():
             soft.append("judul_cover sebaiknya HURUF KAPITAL semua.")
+
+    # ---- keselarasan dengan kandidat mingguan (tahap B) ----
+    if ctx.weekly_candidates:
+        cand, skor = _match_candidate(day.topik, ctx.weekly_candidates)
+        if cand and cand in ctx.weekly_used:
+            hard.append(
+                f'topik memakai kandidat mingguan yang sudah dipakai hari lain: "{cand[:60]}". Pilih kandidat lain.'
+            )
+        elif skor < 0.45:
+            soft.append(
+                "topik tidak berasal dari KANDIDAT KISAH MINGGU INI; pastikan memang lebih kuat daripada semua kandidat."
+            )
+
+    # ---- topik spesifik wajib (tahap D, jalur regenerate) ----
+    if ctx.specific_topic and not _topic_covers(day.topik, ctx.specific_topic):
+        hard.append(
+            f'topik harus sesuai topik spesifik yang diminta: "{ctx.specific_topic[:60]}". '
+            "Boleh diparafrase, tapi kata-kata intinya harus masuk."
+        )
 
     if day.kategori not in VALID_CATEGORIES or (cat and day.kategori != cat):
         hard.append(
@@ -1044,8 +1128,11 @@ def _validate_thread(
         hard.append("ada tweet yang kembar.")
 
     kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
-    if kws and not any(kws[0] in t.lower() for t in tweets[:2]):
-        soft.append(f'kata kunci utama "{kws[0]}" sebaiknya muncul di tweet 1 atau 2.')
+    # Tahap D: diperketat dari soft "tweet 1 atau 2" menjadi hard WAJIB di tweet 1.
+    if kws and kws[0] not in (tweets[0].lower() if tweets else ""):
+        hard.append(
+            f'kata kunci utama "{kws[0]}" harus muncul persis di TWEET 1, sebagai bagian kalimat yang mengalir.'
+        )
 
     return hard, soft
 
@@ -1392,6 +1479,70 @@ def _generate_scenes(
     )
 
 
+# ==========================================
+# TAHAP B: KANDIDAT KISAH MINGGUAN
+# ==========================================
+def _shortlist_system(brand_name: str, persona_prompt: str) -> str:
+    return f"""{_persona_rules(brand_name, persona_prompt)}
+
+=== TUGAS: DAFTAR KANDIDAT KISAH MINGGUAN ===
+Anda menyusun KANDIDAT kisah untuk satu minggu konten, bukan konten jadi.
+Aturan:
+- 8-10 kandidat, urut dari yang terkuat.
+- Prioritaskan kisah yang sedang ramai dibicarakan kembali (bila ada blok tren).
+- Jangan mengulang atau memiripkan kisah yang sudah pernah dibahas.
+- Tiap kandidat spesifik: nama tempat, kasus, atau tahun yang benar-benar ada.
+"""
+
+
+def _shortlist_user(specs, ctx) -> str:
+    cats = "\n".join(f"- {s['date'].isoformat()}: {s['category']}" for s in specs)
+    hist = "\n".join(f"- {t}" for t in ctx.history_topics[:30]) or "- (belum ada)"
+    return f"""Hari yang harus diisi minggu ini:
+{cats}
+
+{ctx.trends_block or "(tidak ada sinyal tren minggu ini)"}
+
+KISAH YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):
+{hist}
+"""
+
+
+def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
+    errors: List[str] = []
+    if len(sl.kandidat) < len(specs) + 1:
+        errors.append(f"jumlah kandidat {len(sl.kandidat)} kurang dari {len(specs) + 1}.")
+    seen: List[str] = []
+    for k in sl.kandidat:
+        t = k.topik.strip()
+        wc = len(t.split())
+        if not (3 <= wc <= 12):
+            errors.append(f"kandidat '{t[:40]}' {wc} kata (harus 3-12).")
+        if any(_ratio(t, h) >= 0.6 for h in ctx.history_topics[:60]):
+            errors.append(f"kandidat '{t[:40]}' mirip kisah yang sudah pernah dibahas.")
+        if any(_ratio(t, s2) >= 0.6 for s2 in seen):
+            errors.append(f"kandidat '{t[:40]}' mirip kandidat lain di daftar yang sama.")
+        seen.append(t)
+    return errors
+
+
+def _generate_weekly_shortlist(brand_name, persona_prompt, specs, ctx) -> List[str]:
+    feedback: List[str] = []
+    last: List[str] = []
+    for attempt in (1, 2):
+        user = _shortlist_user(specs, ctx)
+        if feedback:
+            user += "\n\nPERBAIKAN WAJIB:\n" + "\n".join(f"- {e}" for e in feedback)
+        res = _call_gemini(
+            _shortlist_system(brand_name, persona_prompt), user, WeeklyShortlist, temperature=0.8
+        )
+        last = [k.topik.strip() for k in res.kandidat if k.topik.strip()]
+        feedback = _validate_shortlist(res, specs, ctx)
+        if not feedback:
+            break
+    return last
+
+
 def _run_pipeline(
     brand_name: str,
     persona_prompt: str,
@@ -1399,6 +1550,45 @@ def _run_pipeline(
     ctx: _Ctx,
     specific_topic: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
+    # Sinyal tren mingguan (src/trends.py). Gagal/tidak tersedia -> blok kosong,
+    # sehingga pemilihan kisah berjalan PERSIS seperti sebelum fitur ini.
+    if not ctx.trends_block:
+        try:
+            ctx.trends_block = trends.build_trends_block("urban_stories")
+            if ctx.trends_block:
+                print("   📈 Sinyal tren mingguan dimuat ke prompt pemilihan kisah.")
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Deteksi tren dilewati ({e}).")
+
+    # Tahap B: kandidat kisah mingguan (skip untuk regenerate 1 hari / batch kecil).
+    if not specific_topic and len(specs) >= 3 and not ctx.weekly_candidates:
+        try:
+            ctx.weekly_candidates = _generate_weekly_shortlist(
+                brand_name, persona_prompt, specs, ctx
+            )
+            if ctx.weekly_candidates:
+                print(f"   🗂️ {len(ctx.weekly_candidates)} kandidat kisah mingguan siap.")
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Shortlist mingguan dilewati ({e}).")
+
+    # Tahap C: frasa pencarian nyata (Google Suggest) untuk grounding kata_kunci_seo.
+    if not ctx.keyword_hints_block:
+        try:
+            seed = ctx.weekly_candidates or (
+                [specific_topic] if specific_topic else []
+            )
+            if seed:
+                hints = seo.build_keyword_hints(seed[:10])
+                ctx.keyword_hints_block = seo.build_hints_block(hints)
+                if ctx.keyword_hints_block:
+                    print(
+                        f"   🔑 Frasa pencarian nyata termuat untuk {len(hints)} kisah."
+                    )
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Grounding kata kunci dilewati ({e}).")
+
+    ctx.specific_topic = specific_topic
+
     days = _generate_carousels(brand_name, persona_prompt, specs, ctx, specific_topic)
 
     plans: List[Dict[str, Any]] = []
@@ -1437,6 +1627,9 @@ def _run_pipeline(
                 "kategori": day.kategori,
                 "arc_name": spec["arc"]["name"],
                 "sumber_urls": [],
+                # tahap C: ikutkan kata kunci supaya grounding bisa diaudit & dipakai
+                # ulang oleh tahap D (Telegraph) tanpa memanggil Gemini lagi.
+                "kata_kunci_seo": [k.strip() for k in day.kata_kunci_seo],
                 "thread_tweets": tweets,
                 "image_scenes": sigs,
                 "asal_kisah": day.asal_kisah,
