@@ -210,6 +210,7 @@ def update_specific_day_plan(
     new_slide_texts: Optional[List[str]] = None,
     new_thread_script: Optional[str] = None,
     new_thread_image_prompt: Optional[str] = None,
+    new_slide_schema_version: Optional[int] = None,
 ) -> None:
     """
     Menimpa rencana konten untuk satu hari spesifik.
@@ -231,6 +232,8 @@ def update_specific_day_plan(
         update_fields["thread_script"] = new_thread_script
     if new_thread_image_prompt is not None:
         update_fields["thread_image_prompt"] = new_thread_image_prompt
+    if new_slide_schema_version is not None:
+        update_fields["slide_schema_version"] = int(new_slide_schema_version)
 
     response = (
         supabase.table("content_plans")

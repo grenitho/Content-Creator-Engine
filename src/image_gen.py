@@ -6,7 +6,7 @@ import base64
 import random
 import requests
 import urllib.parse
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 # ==========================================
@@ -141,6 +141,9 @@ POLLINATIONS_API_KEY = os.environ.get("POLLINATIONS_API_KEY")
 # Path ke font. SEMUA slide sekarang pakai font BOLD yang sama (lihat alasan di
 # _overlay_text_on_image) supaya tampilan teks konsisten dari slide 1 sampai terakhir.
 FONT_BOLD_PATH = "assets/fonts/Poppins-Bold.ttf"
+# Hanya dipakai teks kecil non-judul (hint "geser") pada cover slide. Slide biasa
+# tetap 100% FONT_BOLD_PATH seperti sebelumnya.
+FONT_REGULAR_PATH = "assets/fonts/Poppins-Regular.ttf"
 
 # Warna teks & garis outline (stroke). Dengan stroke_width bawaan Pillow, teks tetap
 # kebaca di background apapun tanpa perlu bikin shadow manual berlapis-lapis.
@@ -194,6 +197,15 @@ ENGINE_PROFILES: dict = {
         "cta_variants": CTA_VARIANTS,
         "fallback_prompts": [],
         "autoshrink": False,
+        # --- COVER SLIDE (slide 1): judul besar gaya majalah di band bawah ---
+        "cover": {
+            "style": "band",             # teks raksasa di band gradient bawah
+            "font_ratio": 0.085,         # x ref (sisi pendek kanvas)
+            "band_height_ratio": 0.46,   # tinggi band = 46% tinggi kanvas
+            "max_width_ratio": 0.88,     # lebar maks blok judul
+            "bottom_margin_ratio": 0.12, # jarak dasar kanvas -> judul (naikkan judul)
+            "hint": True,                # teks kecil "geser untuk membaca"
+        },
     },
     "urban_stories": {
         "size": os.environ.get("URBAN_IMAGE_SIZE") or "1080x1440",  # 3:4
@@ -219,6 +231,15 @@ ENGINE_PROFILES: dict = {
             + _URBAN_STYLE_TAIL,
         ],
         "autoshrink": True,
+        # --- COVER SLIDE (slide 1): judul besar gaya poster di tengah frame ---
+        "cover": {
+            "style": "poster",           # judul di tengah + penggelapan seluruh frame
+            "font_ratio": 0.115,         # x ref -> sangat besar (efek poster)
+            "dim_opacity": 120,          # 0=terang .. 255=gelap total (alpha_composite)
+            "vignette": True,            # tepi lebih gelap daripada tengah
+            "max_width_ratio": 0.84,
+            "hint": True,
+        },
     },
 }
 
@@ -725,6 +746,118 @@ def _draw_bottom_gradient_band(
     return Image.alpha_composite(img.convert("RGBA"), overlay)
 
 
+def _render_cover_slide(
+    img: Image.Image,
+    text: str,
+    cfg: Dict[str, Any],
+    brand_name: str,
+) -> Image.Image:
+    """
+    Render khusus SLIDE 1 (cover / judul besar).
+
+    Dipisahkan menjadi fungsi sendiri supaya jalur overlay untuk slide 2 dst TIDAK
+    berubah satu baris pun -- prinsip blast-radius minimum untuk kode yang sudah stabil.
+
+    Gaya dipilih lewat ENGINE_PROFILES[engine]["cover"]["style"]:
+
+    - "poster" (urban_stories): judul raksasa di TENGAH frame. Penggelapan dilakukan
+      dengan layer overlay terpisah + Image.alpha_composite, pola yang sama dengan
+      _draw_bottom_gradient_band di bawah. JANGAN pakai ImageDraw.rectangle dengan
+      fill ber-alpha: nilainya menimpa piksel (bukan blending), dan channel alpha
+      dibuang saat convert("RGB") di akhir -> hasilnya kotak hitam PEKAT.
+    - "band" (tech_bapak): judul raksasa di band bawah, memakai
+      _draw_bottom_gradient_band yang sudah ada supaya satu keluarga dengan slide lain.
+
+    cfg dibaca dari ENGINE_PROFILES; semua angka bisa diubah per-engine tanpa
+    menyentuh logika render ini.
+    """
+    width, height = img.size
+    ref = min(width, height)
+    style = cfg.get("style", "band")
+    max_w = int(width * float(cfg.get("max_width_ratio", 0.86)))
+
+    if style == "poster":
+        opacity = int(cfg.get("dim_opacity", 120))
+        if cfg.get("vignette", True):
+            grad = Image.new("L", (1, height))
+            for y in range(height):
+                t = abs(y - height / 2) / (height / 2)
+                grad.putpixel(
+                    (0, y), int(opacity + (255 - opacity) * (t**1.4) * 0.75)
+                )
+            alpha = grad.resize((width, height))
+        else:
+            alpha = Image.new("L", img.size, opacity)
+        overlay = Image.new("RGBA", img.size, (0, 0, 0, 255))
+        overlay.putalpha(alpha)
+        img = Image.alpha_composite(img.convert("RGBA"), overlay)
+    else:
+        img = _draw_bottom_gradient_band(
+            img,
+            band_height=int(height * float(cfg.get("band_height_ratio", 0.46))),
+            max_opacity=int(cfg.get("band_max_opacity", 245)),
+        )
+
+    # Judul dipaksa kapital: ini headline, bukan narasi.
+    font_size = int(ref * float(cfg.get("font_ratio", 0.09)))
+    font = ImageFont.truetype(FONT_BOLD_PATH, font_size)
+    lines = _wrap_text(text.upper(), font, max_w)
+
+    # Pengaman: judul jangan menutupi lebih dari ~55% tinggi kanvas.
+    guard = 0
+    while (
+        len(lines) * font_size * 1.12 > height * 0.55
+        and font_size > int(ref * 0.05)
+        and guard < 12
+    ):
+        font_size = int(font_size * 0.92)
+        font = ImageFont.truetype(FONT_BOLD_PATH, font_size)
+        lines = _wrap_text(text.upper(), font, max_w)
+        guard += 1
+
+    draw = ImageDraw.Draw(img)
+    line_h = int(font_size * 1.12)
+    stroke = max(3, int(font_size * 0.045))
+    total = len(lines) * line_h
+
+    if style == "poster":
+        y0 = (height - total) // 2 + int(height * 0.02)
+    else:
+        is_tall = height / width > 1.6
+        # bottom_margin_ratio bisa diatur per-engine: semakin besar, judul semakin
+        # NAIK dari dasar kanvas. Tech Bapak memakai nilai lebih besar supaya judul
+        # tidak terasa menempel di tepi bawah.
+        bottom_margin = int(
+            height * float(cfg.get("bottom_margin_ratio", 0.17 if is_tall else 0.07))
+        )
+        y0 = height - bottom_margin - total
+
+    for i, ln in enumerate(lines):
+        bb = draw.textbbox((0, 0), ln, font=font)
+        x = (width - (bb[2] - bb[0])) // 2
+        draw.text(
+            (x, y0 + i * line_h),
+            ln,
+            font=font,
+            fill=TEXT_COLOR,
+            stroke_width=stroke,
+            stroke_fill=STROKE_COLOR,
+        )
+
+    # Hint kecil di dasar cover, mendorong orang menggeser (opsional cfg["hint"]).
+    if cfg.get("hint"):
+        hfont = ImageFont.truetype(FONT_REGULAR_PATH, int(ref * 0.026))
+        htext = "geser untuk membaca  ›"
+        hb = draw.textbbox((0, 0), htext, font=hfont)
+        draw.text(
+            ((width - (hb[2] - hb[0])) // 2, height - int(ref * 0.075)),
+            htext,
+            font=hfont,
+            fill=(255, 255, 255, 210),
+        )
+    return img
+
+
 def _overlay_text_on_image(
     image_path: str,
     text: str,
@@ -732,6 +865,9 @@ def _overlay_text_on_image(
     total_slides: int,
     cta_text: Optional[str] = None,
     autoshrink: bool = False,
+    is_cover: bool = False,
+    engine: Optional[str] = None,
+    brand_name: Optional[str] = None,
 ) -> str:
     """
     Menempelkan teks di atas gambar.
@@ -753,6 +889,15 @@ def _overlay_text_on_image(
     # ref = sisi pendek: ukuran font/stroke diturunkan dari sini, bukan dari tinggi, supaya
     # kanvas vertikal tidak membuat teks raksasa. Persegi: ref == height (sama persis).
     ref = min(width, height)
+
+    # === JALUR COVER (SLIDE 1) -- kembali lebih awal, slide 2+ tidak tersentuh ===
+    if is_cover:
+        cover_cfg = _get_profile(engine).get("cover", {})
+        img = _render_cover_slide(img, text, cover_cfg, brand_name or "")
+        img.convert("RGB").save(image_path, quality=95, optimize=True)
+        return image_path
+    # ============================================================================
+
     is_tall = (
         height / width > 1.6
     )  # 9:16 -> sisi bawah/atas ditutup UI Reels/TikTok (3:4 tidak)
@@ -898,6 +1043,7 @@ def generate_images(
     plan_id: str,
     image_provider: str = "auto",
     engine: str = "tech_bapak",
+    has_cover: bool = False,
 ) -> List[str]:
     """
     Menghasilkan kumpulan gambar dengan teks overlay dari list prompt dan slide_texts.
@@ -1025,6 +1171,9 @@ def generate_images(
             print(f"   ✍️  Menempelkan teks pada slide {slide_num}...")
             try:
                 is_last_slide = slide_num == num_slides
+                # has_cover=False (baris lama / slide_schema_version 1) -> slide 1
+                # dirender dengan jalur overlay biasa, persis seperti sebelumnya.
+                is_cover_slide = (slide_num == 1) and has_cover
                 _overlay_text_on_image(
                     file_path,
                     text,
@@ -1032,6 +1181,9 @@ def generate_images(
                     num_slides,
                     cta_text=chosen_cta if is_last_slide else None,
                     autoshrink=profile["autoshrink"],
+                    is_cover=is_cover_slide,
+                    engine=engine,
+                    brand_name=brand_name,
                 )
                 successful_paths.append(file_path)
                 print(
