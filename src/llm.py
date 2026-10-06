@@ -513,6 +513,13 @@ class CarouselDay(BaseModel):
     kategori: str = Field(
         description="Salinan PERSIS kategori hari ini: tips_hp / info_teknologi / info_terkini."
     )
+    judul_cover: str = Field(
+        description=(
+            "Headline besar untuk slide sampul (cover) (slide 1 gambar). 3-8 kata, HURUF KAPITAL "
+            "SEMUA, tanpa tanda baca, tanpa emoji. Contoh: MISTERI KOLONI ROANOKE. "
+            "Field ini TERPISAH dari slide_texts dan tidak boleh muncul di dalamnya."
+        )
+    )
     topik: str = Field(
         description="Judul singkat maksimal 10 kata dari sudut pandang 'baru nemu/baru ngerti'."
     )
@@ -1150,6 +1157,21 @@ def _validate_carousel_day(
     slides = [s.strip() for s in day.slide_texts]
     n = len(slides)
 
+    # ---- judul cover (slide sampul) ----
+    # slide_texts tetap naratif (hook di index 0); judul_cover field terpisah yang
+    # nanti disisipkan pipeline sebagai slide gambar ke-1. Lihat _run_pipeline.
+    cover = (day.judul_cover or "").strip()
+    if not cover:
+        errors.append("judul_cover kosong; wajib diisi sebagai headline slide sampul.")
+    else:
+        cw = len(cover.split())
+        if not (3 <= cw <= 8):
+            errors.append(f"judul_cover {cw} kata; harus 3-8 kata.")
+        if re.search(r"[.!?,;:]", cover):
+            errors.append("judul_cover tidak boleh memakai tanda baca.")
+        if cover != cover.upper():
+            warnings.append("judul_cover sebaiknya HURUF KAPITAL semua.")
+
     if day.kategori != cat:
         errors.append(f'field kategori harus "{cat}", bukan "{day.kategori}".')
 
@@ -1576,7 +1598,10 @@ def _validate_thread(
 # VALIDATOR: ADEGAN GAMBAR
 # ==========================================
 def _validate_scenes(
-    res: SceneResult, slides: List[str], ctx: _Ctx
+    res: SceneResult,
+    slides: List[str],
+    ctx: _Ctx,
+    cover_first: bool = False,
 ) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -1593,7 +1618,10 @@ def _validate_scenes(
         ad = it.adegan.strip()
         low = ad.lower()
         wc = _word_count(ad)
-        if not (8 <= wc <= 40):
+        # Slide 1 (bila cover_first) adalah SAMPEL: teksnya headline pendek, jadi
+        # aturan panjang adegan & grounding frasa_slide tidak berlaku di situ.
+        is_cover_scene = cover_first and i == 1
+        if not is_cover_scene and not (8 <= wc <= 40):
             errors.append(f"slide {i}: adegan {wc} kata (harus 12-30, toleransi 8-40).")
         if set(_words(ad)) & _INDO_MARKERS:
             errors.append(
@@ -1617,7 +1645,9 @@ def _validate_scenes(
         # grounding ke teks slide
         fw = [w for w in _words(it.frasa_slide) if len(w) > 3]
         sw = set(_words(text))
-        if not fw or sum(w in sw for w in fw) / len(fw) < 0.6:
+        if not is_cover_scene and (
+            not fw or sum(w in sw for w in fw) / len(fw) < 0.6
+        ):
             errors.append(
                 f"slide {i}: frasa_slide harus dikutip dari teks slide itu, lalu adegan menggambarkan hal tersebut."
             )
@@ -1767,9 +1797,11 @@ def _carousel_system(
 Keluarkan objek JSON {{"hari": [...]}} dengan {len(specs)} item, urut sesuai hari di bawah.
 
 LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 3) momen_narator (kejadian kecil pemicu cerita, spesifik dan masuk akal),
-4) fakta_inti (dasar SEMUA konten, termasuk thread nanti), 5) bagian_slide, 6) slide_texts, 7) caption_isi, 8) hashtag_topik.
+4) fakta_inti (dasar SEMUA konten, termasuk thread nanti), 5) bagian_slide, 6) judul_cover, 7) slide_texts, 8) caption_isi, 9) hashtag_topik.
 
 ATURAN SLIDE:
+- ISI field 'judul_cover' DULU sebelum slide_texts: headline besar untuk slide sampul. 3-8 kata, HURUF KAPITAL SEMUA, tanpa tanda baca, tanpa emoji. Harus bikin orang penasaran untuk menggeser.
+- slide_texts TETAP narasi murni dan DIMULAI DARI hook. JANGAN menaruh judul_cover di dalam slide_texts; sistem yang akan menempatkannya sebagai slide 1 gambar.
 - Jumlah slide_texts = 4 + jumlah bagian_slide (1-4 item -> 5-8 slide). Tentukan bagian_slide dari kebutuhan isi yang konkret, bukan kebiasaan.
 - URUTAN WAKTU: susun dulu kronologi kejadian nyata dari awal ke akhir, baru petakan ke slide. Jangan membocorkan resolusi di slide 1-2.
 - Tiap slide enak dibaca keras-keras. Kalimat boleh pendek dan boleh berupa potongan seperti orang ngomong, asal maknanya tidak menggantung. Patuhi rentang kata per peran di atas.
@@ -1905,9 +1937,18 @@ Jumlah item slides HARUS sama dengan jumlah slide dan berurutan."""
 
 
 def _scene_user(
-    day: CarouselDay, slides: List[str], ctx: _Ctx, feedback: List[str]
+    day: CarouselDay,
+    slides: List[str],
+    ctx: _Ctx,
+    feedback: List[str],
+    cover_first: bool = False,
 ) -> str:
-    listing = "\n".join(f"{i}. {s}" for i, s in enumerate(slides, 1))
+    listing = "\n".join(
+        (f"{i}. [SAMPEL/COVER: buat adegan paling ikonik & dramatis dari topik ini, "
+         f"wide shot sinematik seperti poster film] {s}" if (cover_first and i == 1)
+         else f"{i}. {s}")
+        for i, s in enumerate(slides, 1)
+    )
     facts = "\n".join(f"- {f}" for f in day.fakta_inti)
     taken = []
     seen = set()
@@ -2332,7 +2373,9 @@ def _generate_thread(
 # ==========================================
 # TAHAP 3: ADEGAN GAMBAR
 # ==========================================
-def _generate_scenes(day: CarouselDay, slides: List[str], ctx: _Ctx) -> SceneResult:
+def _generate_scenes(
+    day: CarouselDay, slides: List[str], ctx: _Ctx, cover_first: bool = False
+) -> SceneResult:
     feedback: List[str] = []
     last_errors: List[str] = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -2341,11 +2384,11 @@ def _generate_scenes(day: CarouselDay, slides: List[str], ctx: _Ctx) -> SceneRes
         )
         res = _call_gemini(
             _scene_system(),
-            _scene_user(day, slides, ctx, feedback),
+            _scene_user(day, slides, ctx, feedback, cover_first=cover_first),
             SceneResult,
             temperature=0.9,
         )
-        errors, _ = _validate_scenes(res, slides, ctx)
+        errors, _ = _validate_scenes(res, slides, ctx, cover_first=cover_first)
         if not errors:
             return res
         last_errors = errors
@@ -2391,7 +2434,16 @@ def _run_pipeline(
             brand_name, persona_prompt, day, search_block
         )
         slides = [s.strip() for s in day.slide_texts]
-        scenes = _generate_scenes(day, slides, ctx)
+        # === SATU-SATUNYA titik penyisipan cover ===
+        # slide_texts dari Gemini tetap naratif (hook di index 0) supaya seluruh
+        # validator/_slide_role/hook-history tidak perlu berubah. Di sini judul_cover
+        # disisipkan sebagai elemen pertama sehingga jumlah slide & prompt jadi n+1
+        # dan image_gen merender slide 1 sebagai cover (lihat is_cover di image_gen).
+        cover = (day.judul_cover or "").strip().upper()
+        cover_first = bool(cover)
+        if cover_first:
+            slides = [cover] + slides
+        scenes = _generate_scenes(day, slides, ctx, cover_first=cover_first)
 
         prompts = [_compose_image_prompt(s) for s in scenes.slides]
         sigs = [_scene_signature(s) for s in scenes.slides]
@@ -2409,11 +2461,17 @@ def _run_pipeline(
                     f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
                 ),
                 # gambar pembuka thread (disimpan ke kolom thread_image_prompt)
+                # Bila ada cover, scene[0] adalah scene sampul; pembuka thread tetap
+                # memakai scene narasi pertama (index 1) seperti perilaku sebelumnya.
                 "thread_image_prompt": (
-                    _compose_thread_image_prompt(scenes.slides[0])
-                    if scenes.slides
+                    _compose_thread_image_prompt(
+                        scenes.slides[1 if cover_first else 0]
+                    )
+                    if len(scenes.slides) > (1 if cover_first else 0)
                     else None
                 ),
+                # penanda struktur slide: 1 = lama (tanpa cover), 2 = cover di index 0
+                "slide_schema_version": 2 if cover_first else 1,
                 # metadata tambahan (tidak wajib disimpan; dipakai Telegraph/log)
                 "kategori": cat,
                 "arc_name": spec["arc"]["name"],

@@ -258,6 +258,13 @@ class CarouselDay(BaseModel):
     kategori: str = Field(
         description="Salinan PERSIS kategori hari ini: urban_legend / true_mystery."
     )
+    judul_cover: str = Field(
+        description=(
+            "Headline besar untuk slide sampul (slide 1 gambar). 3-8 kata, HURUF KAPITAL SEMUA, "
+            "tanpa tanda baca, tanpa emoji. Harus terasa seperti judul poster film misteri dan "
+            "bikin orang penasaran menggeser. TERPISAH dari slide_texts; jangan dimasukkan ke dalamnya."
+        )
+    )
     topik: str = Field(
         description="Judul singkat maksimal 10 kata, bernada misterius, memuat nama kisah/tempat."
     )
@@ -771,6 +778,7 @@ def _carousel_system(
 === TUGAS: CAROUSEL + CAPTION ===
 Keluarkan objek JSON {{"hari": [...]}} dengan TEPAT {len(specs)} item, berurutan sesuai hari.
 Isi field menurut urutan skema: topik dulu, lalu asal_kisah (kisah nyata/legenda yang kamu pilih), lalu fakta_inti; semua slide, caption, dan thread nanti bertumpu pada fakta_inti yang sama.
+ISI field 'judul_cover' DULU sebelum slide_texts: headline besar untuk slide sampul, 3-8 kata, HURUF KAPITAL SEMUA, tanpa tanda baca, seperti judul poster film. slide_texts TETAP narasi murni dimulai dari hook; JANGAN menaruh judul_cover di dalam slide_texts (sistem yang menempatkannya sebagai slide 1 gambar).
 Jumlah slide_texts = 4 + jumlah bagian_slide (1-4 item -> 5-8 slide). Tanpa emoji, tanpa tanda seru.
 Tiap hari WAJIB kisah yang berbeda dari hari lain dan dari daftar yang sudah dibahas.
 
@@ -855,8 +863,14 @@ ATURAN
 {avoid}"""
 
 
-def _scene_user(slides: List[str], feedback: List[str]) -> str:
-    text = "Slide:\n" + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(slides))
+def _scene_user(slides: List[str], feedback: List[str], cover_first: bool = False) -> str:
+    text = "Slide:\n" + "\n".join(
+        (f"{i + 1}. [SAMPEL/COVER: buat adegan paling ikonik & mencekam dari kisah ini, "
+         f"wide shot sinematik seperti poster film horor/thriller] {s}"
+         if (cover_first and i == 0)
+         else f"{i + 1}. {s}")
+        for i, s in enumerate(slides)
+    )
     text += f"\n\nJumlah item slides harus {len(slides)}."
     if feedback:
         text += "\n\nPERBAIKAN WAJIB:\n" + "\n".join(f"- {e}" for e in feedback[:6])
@@ -877,6 +891,21 @@ def _validate_carousel_day(
     n = len(slides)
     nb = len(day.bagian_slide)
     cat = spec.get("category")
+
+    # ---- judul cover (slide sampul) ----
+    # slide_texts tetap naratif; judul_cover field terpisah yang disisipkan pipeline
+    # sebagai slide gambar ke-1 (lihat _run_pipeline).
+    cover = (day.judul_cover or "").strip()
+    if not cover:
+        hard.append("judul_cover kosong; wajib diisi sebagai headline slide sampul.")
+    else:
+        cw = len(cover.split())
+        if not (3 <= cw <= 8):
+            hard.append(f"judul_cover {cw} kata; harus 3-8 kata.")
+        if re.search(r"[.!?,;:]", cover):
+            hard.append("judul_cover tidak boleh memakai tanda baca.")
+        if cover != cover.upper():
+            soft.append("judul_cover sebaiknya HURUF KAPITAL semua.")
 
     if day.kategori not in VALID_CATEGORIES or (cat and day.kategori != cat):
         hard.append(
@@ -1015,7 +1044,7 @@ def _validate_thread(
 
 
 def _validate_scenes(
-    res: SceneResult, slides: List[str], ctx: _Ctx
+    res: SceneResult, slides: List[str], ctx: _Ctx, cover_first: bool = False
 ) -> Tuple[List[str], List[str]]:
     hard: List[str] = []
     soft: List[str] = []
@@ -1029,7 +1058,10 @@ def _validate_scenes(
     for i, it in enumerate(res.slides):
         adegan = it.adegan.strip()
         wc = _word_count(adegan)
-        if not (8 <= wc <= 40):
+        # Slide 1 (bila cover_first) adalah SAMPEL berteks headline pendek:
+        # aturan panjang adegan & grounding frasa_slide tidak berlaku di situ.
+        is_cover_scene = cover_first and i == 0
+        if not is_cover_scene and not (8 <= wc <= 40):
             hard.append(f"slide {i + 1}: adegan {wc} kata (harus 12-30).")
         if sum(1 for w in _words(adegan) if w in _INDO_MARKERS) >= 2:
             hard.append(f"slide {i + 1}: adegan harus berbahasa Inggris.")
@@ -1044,7 +1076,7 @@ def _validate_scenes(
                 f'slide {i + 1}: adegan menyebut "{m.group(0)}"; gambar tidak boleh memuat teks.'
             )
 
-        if i < len(slides):
+        if not is_cover_scene and i < len(slides):
             ft = set(_words(it.frasa_slide))
             overlap = len(ft & set(_words(slides[i]))) / len(ft) if ft else 0.0
             if overlap < 0.6:
@@ -1135,6 +1167,7 @@ def _clean_day(day: CarouselDay) -> CarouselDay:
                 _clean_prose(k).strip(" .,") for k in day.kata_kunci_seo
             ],
             "fakta_inti": [_clean_prose(f) for f in day.fakta_inti],
+            "judul_cover": (day.judul_cover or "").strip().upper(),
             "slide_texts": [_clean_prose(s) for s in day.slide_texts],
             "caption_isi": _clean_prose(day.caption_isi),
         }
@@ -1314,8 +1347,14 @@ def _generate_thread(
     )
 
 
-def _generate_scenes(day: CarouselDay, ctx: _Ctx) -> List[SceneItem]:
-    slides = [s.strip() for s in day.slide_texts]
+def _generate_scenes(
+    day: CarouselDay,
+    ctx: _Ctx,
+    slides: Optional[List[str]] = None,
+    cover_first: bool = False,
+) -> List[SceneItem]:
+    if slides is None:
+        slides = [s.strip() for s in day.slide_texts]
     feedback: List[str] = []
     fallback: Optional[List[SceneItem]] = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -1324,11 +1363,11 @@ def _generate_scenes(day: CarouselDay, ctx: _Ctx) -> List[SceneItem]:
         )
         res = _call_gemini(
             _scene_system(ctx),
-            _scene_user(slides, feedback),
+            _scene_user(slides, feedback, cover_first=cover_first),
             SceneResult,
             temperature=0.9,
         )
-        hard, soft = _validate_scenes(res, slides, ctx)
+        hard, soft = _validate_scenes(res, slides, ctx, cover_first=cover_first)
         if not hard and not soft:
             return res.slides
         if not hard:
@@ -1358,7 +1397,12 @@ def _run_pipeline(
     plans: List[Dict[str, Any]] = []
     for spec, day in zip(specs, days):
         tweets = _generate_thread(brand_name, persona_prompt, day)
-        scenes = _generate_scenes(day, ctx)
+        # === SATU-SATUNYA titik penyisipan cover (lihat catatan di llm.py) ===
+        narr = [s.strip() for s in day.slide_texts]
+        cover = (day.judul_cover or "").strip().upper()
+        cover_first = bool(cover)
+        slides = ([cover] + narr) if cover_first else narr
+        scenes = _generate_scenes(day, ctx, slides=slides, cover_first=cover_first)
         prompts = [_compose_image_prompt(s) for s in scenes]
         sigs = [s.adegan.strip() for s in scenes]
         ctx.scenes_taken.extend(sigs)
@@ -1368,15 +1412,20 @@ def _run_pipeline(
                 "tanggal": spec["date"].isoformat(),
                 "topik": day.topik.strip(),
                 "caption": _compose_caption(day, spec["date"].toordinal()),
-                "slide_texts": [s.strip() for s in day.slide_texts],
+                "slide_texts": slides,
                 "image_prompts": prompts,
                 "thread_script": "\n\n".join(
                     f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
                 ),
-                # gambar pembuka thread (disimpan ke kolom thread_image_prompt)
+                # gambar pembuka thread: bila ada cover, scene[0] adalah scene sampul;
+                # pembuka thread tetap scene narasi pertama (index 1).
                 "thread_image_prompt": (
-                    _compose_thread_image_prompt(scenes[0]) if scenes else None
+                    _compose_thread_image_prompt(scenes[1 if cover_first else 0])
+                    if len(scenes) > (1 if cover_first else 0)
+                    else None
                 ),
+                # penanda struktur slide: 1 = lama (tanpa cover), 2 = cover di index 0
+                "slide_schema_version": 2 if cover_first else 1,
                 # metadata tambahan (dipakai Telegraph/log; tidak disimpan ke database)
                 "kategori": day.kategori,
                 "arc_name": spec["arc"]["name"],
