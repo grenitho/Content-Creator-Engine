@@ -7,7 +7,7 @@ Empat tahap, masing-masing commit + uji terpisah:
 |---|---|---|
 | **A** | Tren jadi sinyal pemilihan topik (`src/trends.py`) | ✅ selesai |
 | **B** | Weekly shortlist kandidat topik sebelum dikembangkan per hari | ✅ selesai |
-| **C** | Grounding `kata_kunci_seo` via Google Suggest (gratis, tanpa API key) | ⏳ |
+| **C** | Grounding `kata_kunci_seo` via Google Suggest (gratis, tanpa API key) | ✅ selesai |
 | **D** | Perketat penempatan SEO + judul/slug Telegraph per artikel | ⏳ |
 
 ---
@@ -76,3 +76,37 @@ kemiripan setelah fakta.
 - Validator: duplikat kandidat ditolak; jumlah kurang ditolak.
 - End-to-end 3 hari (tech): 9 kandidat -> 3 plan v2, slide=prompt; hari yang melenceng
   dari kandidat terlihat diminta memperbaiki lalu konvergen.
+
+
+---
+
+## Tahap C — grounding kata kunci via Google Suggest
+
+### Masalah yang diperbaiki
+`kata_kunci_seo` sebelumnya murni tebakan Gemini; tidak ada jaminan frasa itu benar-benar
+diketik orang di kolom pencarian.
+
+### Cara kerja
+- `src/seo.py` memanggil endpoint autocomplete Google (`suggestqueries`, client=firefox,
+  hl=id) — **gratis, tanpa API key**.
+- `build_keyword_hints()` mengambil frasa nyata per topik. Karena autocomplete tidak
+  menjawab kalimat panjang, seed dipendekkan bertahap (utuh → 6 kata → 4 kata) sampai
+  ada saran kembali.
+- Blok hints disuntikkan ke prompt sistem (`ctx.keyword_hints_block`) **sebelum** Gemini
+  menulis caption/thread, dengan aturan: pilih `kata_kunci_seo` dari frasa nyata bila ada
+  yang cocok. Grounding sengaja TIDAK dilakukan sesudah jadi, karena validator mewajibkan
+  `kws[0]` muncul persis di 200 karakter pertama caption dan di tweet 1-2; mengganti frasa
+  setelah caption tertulis akan membatalkan kewajiban itu dan memicu retry sia-sia.
+- `plan["kata_kunci_seo"]` kini ikut dikembalikan (metadata) supaya grounding bisa diaudit
+  dan dipakai ulang tahap D tanpa memanggil Gemini lagi. Tidak masuk database (whitelist
+  `_normalize_plan_keys` tidak berubah).
+
+### Degradasi
+`SEO_SUGGEST_ENABLED=0`, tanpa jaringan, atau endpoint diblokir -> semua fungsi kosong dan
+perilaku = perilaku lama.
+
+### Uji yang dijalani
+- Unit: suggest frasa umum berisi frasa itu sendiri; `is_grounded` true untuk frasa umum,
+  false untuk frasa acak; saklar mati -> kosong.
+- Prefix fallback: kalimat 9 kata yang semula kosong kini menghasilkan hints.
+- End-to-end 3 hari: hints termuat, dan `kws[0]` ketiga hari **terground** (YA).

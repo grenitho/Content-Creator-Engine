@@ -43,6 +43,7 @@ from google import genai
 from google.genai import types
 
 from . import trends
+from . import seo
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -688,6 +689,8 @@ class _Ctx:
         # Tahap B: kandidat kisah mingguan + yang sudah terpakai di batch ini.
         self.weekly_candidates: List[str] = []
         self.weekly_used: set = set()
+        # Tahap C: blok frasa pencarian nyata (Google Suggest). Kosong = perilaku lama.
+        self.keyword_hints_block: str = ""
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -816,6 +819,8 @@ def _carousel_system(
             "jangan dipakai dua kali; sudut pandang boleh disesuaikan tapi inti kisah harus sama):"
             "\n" + "\n".join(f"- {t}" for t in ctx.weekly_candidates) + "\n"
         )
+    if ctx.keyword_hints_block:
+        history += "\n" + ctx.keyword_hints_block + "\n"
     blocks = "\n\n".join(_day_block(s, ctx) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
@@ -1540,6 +1545,22 @@ def _run_pipeline(
         except Exception as e:  # noqa: BLE001
             print(f"   ⚠️ Shortlist mingguan dilewati ({e}).")
 
+    # Tahap C: frasa pencarian nyata (Google Suggest) untuk grounding kata_kunci_seo.
+    if not ctx.keyword_hints_block:
+        try:
+            seed = ctx.weekly_candidates or (
+                [specific_topic] if specific_topic else []
+            )
+            if seed:
+                hints = seo.build_keyword_hints(seed[:10])
+                ctx.keyword_hints_block = seo.build_hints_block(hints)
+                if ctx.keyword_hints_block:
+                    print(
+                        f"   🔑 Frasa pencarian nyata termuat untuk {len(hints)} kisah."
+                    )
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Grounding kata kunci dilewati ({e}).")
+
     days = _generate_carousels(brand_name, persona_prompt, specs, ctx, specific_topic)
 
     plans: List[Dict[str, Any]] = []
@@ -1578,6 +1599,9 @@ def _run_pipeline(
                 "kategori": day.kategori,
                 "arc_name": spec["arc"]["name"],
                 "sumber_urls": [],
+                # tahap C: ikutkan kata kunci supaya grounding bisa diaudit & dipakai
+                # ulang oleh tahap D (Telegraph) tanpa memanggil Gemini lagi.
+                "kata_kunci_seo": [k.strip() for k in day.kata_kunci_seo],
                 "thread_tweets": tweets,
                 "image_scenes": sigs,
                 "asal_kisah": day.asal_kisah,
