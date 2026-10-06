@@ -705,6 +705,16 @@ class _Ctx:
             if c and r >= 0.45:
                 self.weekly_used.add(c)
 
+    def recent_topics(self, n: int) -> List[str]:
+        new = self.topics_seen[
+            len(self.history_topics) :
+        ]  # yang baru dibuat di run ini
+        return (new + self.history_topics)[:n]
+
+    def recent_closings(self, n: int) -> List[str]:
+        new = self.closings_seen[len(self.history_closings) :]
+        return (new + self.history_closings)[:n]
+
 
 def _match_candidate(topik: str, candidates: List[str]) -> Tuple[str, float]:
     """Kandidat mingguan yang paling mirip dengan topik, beserta skor kemiripannya."""
@@ -728,16 +738,6 @@ def _topic_covers(topik: str, target: str, threshold: float = 0.6) -> bool:
         return _ratio(topik, target) >= 0.5
     hit = sum(1 for w in sig if w in tw)
     return hit / len(sig) >= threshold
-
-    def recent_topics(self, n: int) -> List[str]:
-        new = self.topics_seen[
-            len(self.history_topics) :
-        ]  # yang baru dibuat di run ini
-        return (new + self.history_topics)[:n]
-
-    def recent_closings(self, n: int) -> List[str]:
-        new = self.closings_seen[len(self.history_closings) :]
-        return (new + self.history_closings)[:n]
 
 
 # ==========================================
