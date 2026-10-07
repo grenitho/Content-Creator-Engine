@@ -191,7 +191,7 @@ def build_trends_block(
     items = fetch_trend_items(engine, client=client)
     if not items:
         return ""
-    phrases = hot_phrases(items)
+    phrases = hot_phrases(items, top=5)
     if not phrases:
         return ""
     lines = [
@@ -200,7 +200,7 @@ def build_trends_block(
     ]
     lines += [f"- \"{p}\" (skor {s})" for p, s in phrases]
     lines.append("Beberapa judul ramai sebagai konteks:")
-    for it in items[:6]:
+    for it in items[:4]:
         when = f", {int(it['age_days'])} hari lalu" if it.get("age_days") is not None else ""
         lines.append(f"- {it['title']} ({it['domain']}{when})")
     cats = categories or ["info_teknologi", "info_terkini"]
