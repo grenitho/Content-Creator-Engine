@@ -837,6 +837,12 @@ def _carousel_system(
         )
     if ctx.keyword_hints_block:
         history += "\n" + ctx.keyword_hints_block + "\n"
+    if ctx.trends_block or ctx.weekly_candidates or ctx.keyword_hints_block:
+        history += (
+            "\nPENGINGAT: blok tren/kandidat/kata kunci di atas HANYA membantu memilih topik "
+            "dan frasa pencarian. ATURAN KEDALAMAN ISI (fakta konkret, angka, nama, mekanisme, "
+            "bahasa obrolan) tetap prioritas tertinggi dan tidak boleh dikorbankan.\n"
+        )
     blocks = "\n\n".join(_day_block(s, ctx) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
@@ -961,6 +967,14 @@ def _validate_carousel_day(
 
     slides = [s.strip() for s in day.slide_texts]
     n = len(slides)
+
+    # Slide harus berisi ISINYA, bukan cerita tentang sumber/medianya.
+    for i, s in enumerate(slides, 1):
+        if _META_SOURCE_RE.search(s) or _DOMAIN_RE.search(s):
+            errors.append(
+                f"slide {i} bercerita tentang sumber/medianya, bukan isinya. Sumber cukup "
+                "disebut sekali sebagai atribusi di caption atau slide penutup."
+            )
     nb = len(day.bagian_slide)
     cat = spec.get("category")
 
@@ -1508,6 +1522,30 @@ KISAH YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):
 """
 
 
+def _has_concrete_marker(text: str) -> bool:
+    """
+    True bila teks memuat penanda konkret: angka, atau nama diri/tempat (token
+    berhuruf kapital yang BUKAN kata pertama kalimat dan bukan kata umum).
+    Dipakai untuk menolak kandidat topik yang terlalu umum.
+    """
+    if re.search(r"\d", text or ""):
+        return True
+    toks = (text or "").split()
+    for i, t in enumerate(toks):
+        if i == 0:
+            continue
+        if len(t) > 2 and t[:1].isupper() and t.lower() not in _TOPIC_STOP:
+            return True
+    return False
+
+
+_META_SOURCE_RE = re.compile(
+    r"(saya (membaca|baca|lihat) (ulasan|laporan|berita|artikel)|ulasan dari|menurut (laporan|media|portal))",
+    re.I,
+)
+_DOMAIN_RE = re.compile(r"\b[\w-]+\.(com|id|co|net|org|io)\b", re.I)
+
+
 def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
     errors: List[str] = []
     if len(sl.kandidat) < len(specs) + 1:
@@ -1522,6 +1560,10 @@ def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
             errors.append(f"kandidat '{t[:40]}' mirip kisah yang sudah pernah dibahas.")
         if any(_ratio(t, s2) >= 0.6 for s2 in seen):
             errors.append(f"kandidat '{t[:40]}' mirip kandidat lain di daftar yang sama.")
+        if not _has_concrete_marker(t):
+            errors.append(
+                f"kandidat '{t[:40]}' terlalu umum; wajib memuat angka, nama, atau tempat spesifik."
+            )
         seen.append(t)
     return errors
 
@@ -1578,7 +1620,7 @@ def _run_pipeline(
                 [specific_topic] if specific_topic else []
             )
             if seed:
-                hints = seo.build_keyword_hints(seed[:10])
+                hints = seo.build_keyword_hints(seed[:6])
                 ctx.keyword_hints_block = seo.build_hints_block(hints)
                 if ctx.keyword_hints_block:
                     print(

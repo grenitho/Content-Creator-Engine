@@ -66,7 +66,7 @@ def is_grounded(phrase: str) -> bool:
     return any(s == p or s.startswith(p) for s in sugg)
 
 
-def build_keyword_hints(topics: List[str], per_topic: int = 4) -> Dict[str, List[str]]:
+def build_keyword_hints(topics: List[str], per_topic: int = 3) -> Dict[str, List[str]]:
     """
     Ambil frasa pencarian nyata untuk tiap topik/kandidat.
 
