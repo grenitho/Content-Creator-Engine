@@ -83,6 +83,14 @@ client = genai.Client(api_key=api_key)
 
 # Bisa dioverride lewat env GEMINI_MODEL tanpa ubah kode.
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+# Model untuk tahap MENULIS (carousel/caption/thread/shortlist). Gemini 3.8 Flash di
+# free tier dibatasi 5 RPM / 20 RPD, jadi ada pacing + pagu harian run + fallback.
+MODEL_WRITE = os.environ.get("GEMINI_MODEL_WRITE") or "gemini-3.8-flash"
+WRITE_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_WRITE_MIN_INTERVAL_SEC") or 13)
+WRITE_DAILY_CAP = int(os.environ.get("GEMINI_WRITE_DAILY_CAP") or 18)
+_write_calls = 0
+_cap_logged = False
+_last_ts_per_model: Dict[str, float] = {}
 
 # Jeda minimum antar panggilan (detik) -- menjaga free tier tetap di bawah batas RPM.
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
@@ -2290,21 +2298,54 @@ SUDAH DIPAKAI (adegan/ekspresi lama dan hari lain di batch ini -- JANGAN diulang
 _last_call_ts = 0.0
 
 
-def _throttle() -> None:
-    global _last_call_ts
-    wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - _last_call_ts)
+def _throttle(model: str = "") -> None:
+    """Jeda antar panggilan Gemini, per-model, sesuai batas RPM tier gratis."""
+    if model and model == MODEL_WRITE:
+        interval = WRITE_MIN_INTERVAL_SEC
+    else:
+        interval = GEMINI_MIN_INTERVAL_SEC
+    last = _last_ts_per_model.get(model or "_default", 0.0)
+    wait = interval - (time.time() - last)
     if wait > 0:
         time.sleep(wait)
-    _last_call_ts = time.time()
+    _last_ts_per_model[model or "_default"] = time.time()
 
 
 def _call_gemini(
-    system_instruction: str, prompt_user: str, schema, temperature: float = 0.9
+    system_instruction: str,
+    prompt_user: str,
+    schema,
+    temperature: float = 0.9,
+    stage: str = "write",
 ):
     """
     Memanggil Gemini dengan structured output dan mengembalikan instance Pydantic `schema`.
-    Retry otomatis untuk 429/5xx/timeout dan JSON yang tidak lolos skema.
+
+    Tiering model (free tier):
+      - stage "write" (carousel, caption, thread, shortlist) -> MODEL_WRITE (Gemini 3.8 Flash),
+        karena tahap ini paling menentukan suara & kedalaman isi.
+      - stage "scene" (adegan gambar) -> MODEL_NAME (flash-lite), karena mekanis & bervolume besar.
+    Pengaman free tier:
+      - pacing per-model (RPM 5 pada 3.8 Flash -> jeda bawaan 13 detik),
+      - pagu harian run (GEMINI_WRITE_DAILY_CAP, default 18 dari RPD 20): setelah terlampaui,
+        sisa run otomatis memakai flash-lite,
+      - bila panggilan tulis ditolak karena kuota/429, panggilan YANG SAMA diulang dengan
+        flash-lite (fallback), bukan gagal.
     """
+    global _write_calls
+    if stage == "scene":
+        model = MODEL_NAME
+    elif _write_calls >= WRITE_DAILY_CAP:
+        model = MODEL_NAME
+        if not globals().get("_cap_logged"):
+            globals()["_cap_logged"] = True
+            print(
+                f"   ⬇️  Pagu harian model tulis ({WRITE_DAILY_CAP}) tercapai; "
+                f"sisa run ini memakai {MODEL_NAME}."
+            )
+    else:
+        model = MODEL_WRITE
+
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
         response_mime_type="application/json",
@@ -2314,14 +2355,16 @@ def _call_gemini(
     )
     last_exc: Optional[Exception] = None
     for attempt in range(1, API_MAX_RETRIES + 1):
-        _throttle()
+        _throttle(model)
         try:
             response = client.models.generate_content(
-                model=MODEL_NAME, contents=prompt_user, config=config
+                model=model, contents=prompt_user, config=config
             )
             text = response.text
             if not text:
                 raise ValueError("Respons Gemini kosong")
+            if model == MODEL_WRITE:
+                _write_calls += 1
             return schema.model_validate_json(_strip_fences(text))
         except (ValidationError, ValueError) as e:
             last_exc = e
@@ -2331,6 +2374,17 @@ def _call_gemini(
         except Exception as e:  # noqa: BLE001 - error SDK/jaringan beragam
             last_exc = e
             msg = str(e)
+            quota = any(
+                k in msg
+                for k in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE_LIMIT", "rate limit")
+            )
+            if quota and model == MODEL_WRITE:
+                print(
+                    f"   ⬇️  {MODEL_WRITE} menolak karena kuota/RPM; fallback ke {MODEL_NAME} "
+                    f"untuk panggilan ini."
+                )
+                model = MODEL_NAME
+                continue
             transient = any(
                 k in msg
                 for k in (
@@ -2767,6 +2821,7 @@ def _generate_scenes(
             _scene_user(day, slides, ctx, feedback, cover_first=cover_first),
             SceneResult,
             temperature=0.9,
+            stage="scene",
         )
         errors, _ = _validate_scenes(res, slides, ctx, cover_first=cover_first)
         if not errors:

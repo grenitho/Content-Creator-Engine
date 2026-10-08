@@ -146,6 +146,7 @@ def main():
             new_thread_script=new_plan.get("thread_script"),
             new_thread_image_prompt=new_plan.get("thread_image_prompt"),
             new_slide_schema_version=new_plan.get("slide_schema_version"),
+            allow_approved=True,
         )
 
         # 7. Kirim konfirmasi ke Telegram (parse_mode HTML -> semua teks dinamis di-escape)
