@@ -58,6 +58,12 @@ client = genai.Client(api_key=api_key)
 
 # "or" (bukan default get): GitHub Actions mengirim secret yang tidak ada sebagai string KOSONG.
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+MODEL_WRITE = os.environ.get("GEMINI_MODEL_WRITE") or "gemini-3.8-flash"
+WRITE_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_WRITE_MIN_INTERVAL_SEC") or 13)
+WRITE_DAILY_CAP = int(os.environ.get("GEMINI_WRITE_DAILY_CAP") or 18)
+_write_calls = 0
+_cap_logged = False
+_last_ts_per_model: Dict[str, float] = {}
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
 API_MAX_RETRIES = 4  # jaringan / 429 / 5xx / JSON rusak / respons kosong
 API_RETRY_BASE_SEC = 8
@@ -1223,17 +1229,45 @@ _SAFETY = [
 _last_call_ts = 0.0
 
 
-def _throttle() -> None:
-    global _last_call_ts
-    wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - _last_call_ts)
+def _throttle(model: str = "") -> None:
+    """Jeda antar panggilan Gemini, per-model, sesuai batas RPM tier gratis."""
+    if model and model == MODEL_WRITE:
+        interval = WRITE_MIN_INTERVAL_SEC
+    else:
+        interval = GEMINI_MIN_INTERVAL_SEC
+    last = _last_ts_per_model.get(model or "_default", 0.0)
+    wait = interval - (time.time() - last)
     if wait > 0:
         time.sleep(wait)
-    _last_call_ts = time.time()
+    _last_ts_per_model[model or "_default"] = time.time()
 
 
 def _call_gemini(
-    system_instruction: str, prompt_user: str, schema, temperature: float = 0.9
+    system_instruction: str,
+    prompt_user: str,
+    schema,
+    temperature: float = 0.9,
+    stage: str = "write",
 ):
+    """
+    Tiering model free tier: stage "write" (carousel/caption/thread/shortlist) memakai
+    MODEL_WRITE (Gemini 3.8 Flash, 5 RPM / 20 RPD), stage "scene" memakai MODEL_NAME
+    (flash-lite). Ada pacing per-model, pagu harian run, dan fallback otomatis ke
+    flash-lite bila model tulis ditolak karena kuota/429.
+    """
+    global _write_calls
+    if stage == "scene":
+        model = MODEL_NAME
+    elif _write_calls >= WRITE_DAILY_CAP:
+        model = MODEL_NAME
+        if not globals().get("_cap_logged"):
+            globals()["_cap_logged"] = True
+            print(
+                f"   ⬇️  Pagu harian model tulis ({WRITE_DAILY_CAP}) tercapai; "
+                f"sisa run ini memakai {MODEL_NAME}."
+            )
+    else:
+        model = MODEL_WRITE
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
         response_mime_type="application/json",
@@ -1242,24 +1276,37 @@ def _call_gemini(
         safety_settings=_SAFETY,
     )
     for attempt in range(1, API_MAX_RETRIES + 1):
-        _throttle()
+        _throttle(model)
         try:
             response = client.models.generate_content(
-                model=MODEL_NAME, contents=prompt_user, config=config
+                model=model, contents=prompt_user, config=config
             )
             text = _strip_fences(response.text or "")
             if not text:
                 raise ValueError(
                     "respons kosong (kemungkinan diblokir filter keamanan Gemini)"
                 )
+            if model == MODEL_WRITE:
+                _write_calls += 1
             return schema.model_validate_json(text)
         except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            quota = any(
+                k in msg for k in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE_LIMIT", "rate limit")
+            )
+            if quota and model == MODEL_WRITE:
+                print(
+                    f"   ⬇️  {MODEL_WRITE} menolak karena kuota/RPM; fallback ke {MODEL_NAME} "
+                    "untuk panggilan ini."
+                )
+                model = MODEL_NAME
+                continue
             if attempt == API_MAX_RETRIES:
                 raise RuntimeError(
                     f"Gemini gagal setelah {API_MAX_RETRIES} percobaan: {e}"
                 ) from e
             wait = API_RETRY_BASE_SEC * attempt
-            print(f"      ⚠️ Gemini error ({str(e)[:110]}); ulang dalam {wait}s...")
+            print(f"      ⚠️ Gemini error ({msg[:110]}); ulang dalam {wait}s...")
             time.sleep(wait)
 
 
@@ -1474,6 +1521,7 @@ def _generate_scenes(
             _scene_user(slides, feedback, cover_first=cover_first),
             SceneResult,
             temperature=0.9,
+            stage="scene",
         )
         hard, soft = _validate_scenes(res, slides, ctx, cover_first=cover_first)
         if not hard and not soft:

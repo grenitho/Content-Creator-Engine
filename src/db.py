@@ -179,11 +179,12 @@ def insert_content_plans(
                 f"❌ Sudah ada rencana untuk tanggal: {listed}. Hapus dulu barisnya, "
                 f"atau jalankan dengan PLAN_ON_EXISTING=replace."
             )
-        protected = [e for e in existing if e.get("status") == "done"]
+        protected = [e for e in existing if e.get("status") in ("done", "approved")]
         if protected:
             listed = ", ".join(sorted(e["tanggal_rencana"] for e in protected))
             raise Exception(
-                f"❌ Tanggal berikut sudah berstatus 'done' dan tidak akan ditimpa: {listed}."
+                f"❌ Tanggal berikut berstatus 'done'/'approved' (termasuk suntingan manual) "
+                f"dan tidak akan ditimpa: {listed}."
             )
         supabase.table("content_plans").delete().eq("brand_id", brand_id).in_(
             "tanggal_rencana", dates
@@ -211,6 +212,7 @@ def update_specific_day_plan(
     new_thread_script: Optional[str] = None,
     new_thread_image_prompt: Optional[str] = None,
     new_slide_schema_version: Optional[int] = None,
+    allow_approved: bool = False,
 ) -> None:
     """
     Menimpa rencana konten untuk satu hari spesifik.
@@ -219,6 +221,22 @@ def update_specific_day_plan(
     tapi run_regenerate.py SEHARUSNYA selalu mengirim keduanya -- kalau tidak, slide dan
     thread lama tidak akan nyambung dengan topik/caption baru.
     """
+    # Kunci suntingan manual: baris 'approved' tidak ditimpa kecuali diminta tegas
+    # (regenerate-day sengaja mengirim allow_approved=True karena itu aksi per-hari).
+    existing = (
+        supabase.table("content_plans")
+        .select("status")
+        .eq("brand_id", brand_id)
+        .eq("tanggal_rencana", target_date.isoformat())
+        .execute()
+    ).data or []
+    if existing and existing[0].get("status") == "approved" and not allow_approved:
+        print(
+            f"🔒 {target_date.isoformat()} berstatus 'approved' (suntingan manual) -> "
+            "tidak ditimpa. Ubah status ke 'draft' bila memang ingin diregenerate."
+        )
+        return
+
     update_fields: Dict[str, Any] = {
         "topik": new_topik,
         "caption": new_caption,

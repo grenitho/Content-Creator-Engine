@@ -83,6 +83,14 @@ client = genai.Client(api_key=api_key)
 
 # Bisa dioverride lewat env GEMINI_MODEL tanpa ubah kode.
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+# Model untuk tahap MENULIS (carousel/caption/thread/shortlist). Gemini 3.8 Flash di
+# free tier dibatasi 5 RPM / 20 RPD, jadi ada pacing + pagu harian run + fallback.
+MODEL_WRITE = os.environ.get("GEMINI_MODEL_WRITE") or "gemini-3.8-flash"
+WRITE_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_WRITE_MIN_INTERVAL_SEC") or 13)
+WRITE_DAILY_CAP = int(os.environ.get("GEMINI_WRITE_DAILY_CAP") or 18)
+_write_calls = 0
+_cap_logged = False
+_last_ts_per_model: Dict[str, float] = {}
 
 # Jeda minimum antar panggilan (detik) -- menjaga free tier tetap di bawah batas RPM.
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
@@ -489,6 +497,11 @@ EVERGREEN_TECH_BANK: List[str] = [
     "teleskop raksasa di padang gurun",
     "terowongan angin untuk menguji pesawat",
     "kilang yang mengubah air laut jadi air minum",
+    "penemuan material baru yang membuat baterai lebih awet",
+    "riset panel surya yang bisa dicetak seperti kertas",
+    "temuan cara mendaur ulang plastik jadi bahan bakar",
+    "uji coba kereta maglev tanpa rel konvensional",
+    "riset beton yang bisa memperbaiki retakannya sendiri",
 ]
 
 CATEGORY_META: Dict[str, Dict[str, Any]] = {
@@ -502,8 +515,8 @@ CATEGORY_META: Dict[str, Dict[str, Any]] = {
         "bagian_role": (
             "CARA KERJA / CARA DIBANGUN: tahapan atau teknik rekayasa yang dijelaskan dengan "
             "kata sehari-hari dan perbandingan (seberapa panjang/dalam/berat dibanding hal yang "
-            "pembaca kenal). WAJIB evergreen: jangan menyebut waktu relatif atau klaim 'terbaru "
-            "saat ini'; angka tahun sejarah boleh."
+            "pembaca kenal). Untuk rasa TEMUAN BARU: hedge sumber (menurut peneliti/laporan riset). "
+            "Untuk rasa EVERGREEN: tanpa penanda waktu relatif sama sekali."
         ),
     },
     "tips_hp": {
@@ -1345,17 +1358,30 @@ def _validate_carousel_day(
 
     # ---- evergreen untuk tekno_baru ----
     if cat == "tekno_baru":
-        _teks_evergreen = " ".join(tubuh) + " " + day.topik
-        if re.search(r"(tahun ini|bulan lalu|pekan lalu|minggu lalu|baru-baru ini|kemarin|baru saja|hari-hari ini)",
-                     _teks_evergreen, re.I):
+        _teks_evergreen = " ".join(tubuh) + " " + day.topik + " " + " ".join(day.fakta_inti)
+        # Rasa (A) temuan baru boleh menyebut kebaruan asal dihedge sumbernya;
+        # rasa (B) evergreen ketat. Penanda waktu SESAAT dilarang untuk keduanya.
+        _rasa_baru = bool(re.search(
+            r"(peneliti|riset|studi|ilmuwan|temuan|penemuan|uji coba|prototipe)",
+            _teks_evergreen, re.I))
+        if re.search(r"(kemarin|hari ini|pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|"
+                     r"meluncur minggu|grand opening)", _teks_evergreen, re.I):
             errors.append(
-                "tekno_baru harus EVERGREEN: buang penanda waktu relatif "
-                "('tahun ini', 'bulan lalu', 'kemarin', dst)."
+                "tekno_baru tidak boleh memakai penanda waktu sesaat ('kemarin', 'pekan lalu', "
+                "'baru diluncurkan'); fokus pada cara kerja, bukan momen peluncuran."
             )
-        elif re.search(r"(terbaru|saat ini)", _teks_evergreen, re.I):
+        elif _rasa_baru and re.search(r"(tahun ini|baru-baru ini|2026|saat ini)", _teks_evergreen, re.I):
+            if not re.search(
+                r"(menurut (peneliti|ilmuwan|laporan|riset|studi)|laporan riset|kata peneliti|"
+                r"dalam (jurnal|studi|riset)|dipublikasikan di|hasil riset)",
+                _teks_evergreen, re.I):
+                errors.append(
+                    "temuan baru wajib dihedge sumbernya (menurut peneliti/laporan riset/jurnal), "
+                    "jangan dinyatakan sebagai fakta pasti."
+                )
+        elif not _rasa_baru and re.search(r"(tahun ini|baru-baru ini|saat ini|terbaru)", _teks_evergreen, re.I):
             warnings.append(
-                "hindari kata 'terbaru'/'saat ini' agar konten tidak cepat basi; "
-                "pakai fakta yang tetap benar bertahun-tahun."
+                "konten evergreen sebaiknya tanpa 'terbaru/saat ini/tahun ini' agar tidak cepat basi."
             )
         angka = re.findall(r"\d", " ".join(slides))
         if len(angka) < 2:
@@ -1979,11 +2005,15 @@ def _category_rules(category: str) -> str:
         )
     if category == "tekno_baru":
         return (
-            "TEKNO BARU: satu teknologi/rekayasa besar yang NYATA dan EVERGREEN (terowongan, "
-            "jembatan laut, kereta cepat, satelit, mesin bor, desalinasi). Ceritakan CARA KERJANYA "
-            "atau CARA DIBANGUNNYA bertahap dengan perbandingan sehari-hari, bukan debat kebijakan "
-            "dan bukan promosi vendor. DILARANG waktu relatif ('tahun ini', 'baru-baru ini', "
-            "'terbaru'); angka tahun sejarah boleh. Minimal 2 angka/ukuran yang dihedge."
+            "TEKNO BARU punya DUA RASA, pilih salah satu: "
+            "(A) TEMUAN/TEKNOLOGI BARU: riset, penemuan, atau uji coba yang baru dipublikasikan; "
+            "boleh menyebut kebaruan ('baru-baru ini', tahun) TAPI wajib hedge sumbernya "
+            "(menurut peneliti/laporan riset/jurnal) dan inti tetap CARA KERJANYA, bukan momen peluncuran. "
+            "(B) TEKNOLOGI LAMA YANG MASIH RELEVAN: rekayasa yang sudah terbukti (terowongan, jembatan "
+            "laut, kereta cepat, satelit, mesin bor, desalinasi, bendungan) dijelaskan kenapa sampai "
+            "sekarang masih dipakai dan bagaimana cara kerjanya; rasa ini EVERGREEN ketat tanpa penanda "
+            "waktu relatif. Keduanya: bukan debat kebijakan, bukan promosi vendor, minimal 2 angka/ukuran "
+            "yang dihedge, dan dijelaskan dengan perbandingan sehari-hari."
         )
     if category == "info_terkini":
         return (
@@ -2268,21 +2298,54 @@ SUDAH DIPAKAI (adegan/ekspresi lama dan hari lain di batch ini -- JANGAN diulang
 _last_call_ts = 0.0
 
 
-def _throttle() -> None:
-    global _last_call_ts
-    wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - _last_call_ts)
+def _throttle(model: str = "") -> None:
+    """Jeda antar panggilan Gemini, per-model, sesuai batas RPM tier gratis."""
+    if model and model == MODEL_WRITE:
+        interval = WRITE_MIN_INTERVAL_SEC
+    else:
+        interval = GEMINI_MIN_INTERVAL_SEC
+    last = _last_ts_per_model.get(model or "_default", 0.0)
+    wait = interval - (time.time() - last)
     if wait > 0:
         time.sleep(wait)
-    _last_call_ts = time.time()
+    _last_ts_per_model[model or "_default"] = time.time()
 
 
 def _call_gemini(
-    system_instruction: str, prompt_user: str, schema, temperature: float = 0.9
+    system_instruction: str,
+    prompt_user: str,
+    schema,
+    temperature: float = 0.9,
+    stage: str = "write",
 ):
     """
     Memanggil Gemini dengan structured output dan mengembalikan instance Pydantic `schema`.
-    Retry otomatis untuk 429/5xx/timeout dan JSON yang tidak lolos skema.
+
+    Tiering model (free tier):
+      - stage "write" (carousel, caption, thread, shortlist) -> MODEL_WRITE (Gemini 3.8 Flash),
+        karena tahap ini paling menentukan suara & kedalaman isi.
+      - stage "scene" (adegan gambar) -> MODEL_NAME (flash-lite), karena mekanis & bervolume besar.
+    Pengaman free tier:
+      - pacing per-model (RPM 5 pada 3.8 Flash -> jeda bawaan 13 detik),
+      - pagu harian run (GEMINI_WRITE_DAILY_CAP, default 18 dari RPD 20): setelah terlampaui,
+        sisa run otomatis memakai flash-lite,
+      - bila panggilan tulis ditolak karena kuota/429, panggilan YANG SAMA diulang dengan
+        flash-lite (fallback), bukan gagal.
     """
+    global _write_calls
+    if stage == "scene":
+        model = MODEL_NAME
+    elif _write_calls >= WRITE_DAILY_CAP:
+        model = MODEL_NAME
+        if not globals().get("_cap_logged"):
+            globals()["_cap_logged"] = True
+            print(
+                f"   ⬇️  Pagu harian model tulis ({WRITE_DAILY_CAP}) tercapai; "
+                f"sisa run ini memakai {MODEL_NAME}."
+            )
+    else:
+        model = MODEL_WRITE
+
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
         response_mime_type="application/json",
@@ -2292,14 +2355,16 @@ def _call_gemini(
     )
     last_exc: Optional[Exception] = None
     for attempt in range(1, API_MAX_RETRIES + 1):
-        _throttle()
+        _throttle(model)
         try:
             response = client.models.generate_content(
-                model=MODEL_NAME, contents=prompt_user, config=config
+                model=model, contents=prompt_user, config=config
             )
             text = response.text
             if not text:
                 raise ValueError("Respons Gemini kosong")
+            if model == MODEL_WRITE:
+                _write_calls += 1
             return schema.model_validate_json(_strip_fences(text))
         except (ValidationError, ValueError) as e:
             last_exc = e
@@ -2309,6 +2374,17 @@ def _call_gemini(
         except Exception as e:  # noqa: BLE001 - error SDK/jaringan beragam
             last_exc = e
             msg = str(e)
+            quota = any(
+                k in msg
+                for k in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE_LIMIT", "rate limit")
+            )
+            if quota and model == MODEL_WRITE:
+                print(
+                    f"   ⬇️  {MODEL_WRITE} menolak karena kuota/RPM; fallback ke {MODEL_NAME} "
+                    f"untuk panggilan ini."
+                )
+                model = MODEL_NAME
+                continue
             transient = any(
                 k in msg
                 for k in (
@@ -2745,6 +2821,7 @@ def _generate_scenes(
             _scene_user(day, slides, ctx, feedback, cover_first=cover_first),
             SceneResult,
             temperature=0.9,
+            stage="scene",
         )
         errors, _ = _validate_scenes(res, slides, ctx, cover_first=cover_first)
         if not errors:
@@ -2774,6 +2851,12 @@ Aturan:
 - Jangan mengulang atau memiripkan topik yang sudah pernah dibahas.
 - Sebar kategori sesuai kebutuhan audiens minggu itu.
 - Tiap kandidat spesifik: ada objek, pihak, atau angka nyata; bukan tema luas seperti "keamanan data".
+- DILARANG memilih peluncuran produk/layanan satu perusahaan (siaran pers: peresmian, pengenalan
+  layanan, kehadiran figur publik) sebagai inti topik, KECUALI prinsip teknologinya berlaku umum dan
+  bisa dijelaskan tanpa menyebut brand lebih dari sekali. Nilai berita bukan nilai promosi.
+- Untuk kategori tekno_baru pilih salah satu rasa: (A) temuan/riset yang baru dipublikasikan
+  (wajib bisa dihedge sumbernya) atau (B) teknologi lama yang sampai sekarang masih relevan
+  dan menarik dijelaskan cara kerjanya.
 """
 
 
