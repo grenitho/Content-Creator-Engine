@@ -2376,7 +2376,19 @@ def _call_gemini(
             msg = str(e)
             quota = any(
                 k in msg
-                for k in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE_LIMIT", "rate limit")
+                for k in (
+                    "429",
+                    "RESOURCE_EXHAUSTED",
+                    "QUOTA",
+                    "RATE_LIMIT",
+                    "rate limit",
+                    # spike permintaan di free tier: menunggu sia-sia, lebih baik
+                    # panggilan ini pindah ke flash-lite daripada membuang seluruh run
+                    "503",
+                    "UNAVAILABLE",
+                    "high demand",
+                    "Server disconnected",
+                )
             )
             if quota and model == MODEL_WRITE:
                 print(
