@@ -146,6 +146,7 @@ BASE_HASHTAGS: Dict[str, List[str]] = {
     "tips_hp": ["tipsHP", "bapakgaptek"],
     "info_teknologi": ["wawasanteknologi", "bapakgaptek"],
     "info_terkini": ["wawasanteknologi", "bapakgaptek"],
+    "tekno_baru": ["wawasanteknologi", "bapakgaptek", "tekno_baru"],
 }
 
 # ==========================================
@@ -374,6 +375,13 @@ PEMICU_POOL: Dict[str, List[str]] = {
         "membuka buku atau majalah bekas di rumah mertua",
         "pertanyaan polos dari keponakan atau cucu",
     ],
+    "tekno_baru": [
+        "melihat foto/video terowongan, jembatan, atau mesin besar di beranda",
+        "anak bertanya bagaimana caranya kereta menyeberang laut",
+        "melewati proyek pembangunan besar di jalan tol",
+        "membaca artikel lama tentang cara kerja pembangkit atau bendungan",
+        "nonton dokumenter teknik di TV ruang tamu",
+    ],
     "info_terkini": [
         "judul berita yang lewat di beranda lalu dibaca sampai habis",
         "berita dikirim di grup WhatsApp, narator cek sendiri ke sumbernya",
@@ -468,7 +476,36 @@ def _sample_bank(bank: List[str], k: int) -> str:
     return "\n".join(f"  - {d}" for d in sampled)
 
 
+EVERGREEN_TECH_BANK: List[str] = [
+    "terowongan bawah laut yang menghubungkan dua negara",
+    "jembatan sangat panjang yang membelah laut",
+    "kereta cepat dan cara dia tetap menempel di rel",
+    "bendungan raksasa penghasil listrik",
+    "mesin bor raksasa penggali terowongan",
+    "satelit orbit rendah dan cara internet sampai ke desa",
+    "pembangkit listrik tenaga pasang surut",
+    "kapal pengeruk yang memperdalam pelabuhan",
+    "menara pendingin pembangkit dan cara kerjanya",
+    "teleskop raksasa di padang gurun",
+    "terowongan angin untuk menguji pesawat",
+    "kilang yang mengubah air laut jadi air minum",
+]
+
 CATEGORY_META: Dict[str, Dict[str, Any]] = {
+    "tekno_baru": {
+        "arcs": INFO_ARC_TEMPLATES,
+        "bank": EVERGREEN_TECH_BANK,
+        "source": (
+            "narator baru tahu ada teknologi/rekayasa sebesar ini dari bacaan santai, "
+            "lalu mencari tahu cara kerjanya"
+        ),
+        "bagian_role": (
+            "CARA KERJA / CARA DIBANGUN: tahapan atau teknik rekayasa yang dijelaskan dengan "
+            "kata sehari-hari dan perbandingan (seberapa panjang/dalam/berat dibanding hal yang "
+            "pembaca kenal). WAJIB evergreen: jangan menyebut waktu relatif atau klaim 'terbaru "
+            "saat ini'; angka tahun sejarah boleh."
+        ),
+    },
     "tips_hp": {
         "arcs": TIPS_ARC_TEMPLATES,
         "bank": SHARED_TOPIC_DOMAIN_BANK,
@@ -591,7 +628,9 @@ class TopicCandidate(BaseModel):
         description="Judul topik singkat 3-12 kata, sudut pandang 'baru nemu/baru ngerti', spesifik (ada objek/pihak/angka)."
     )
     alasan: str = Field(description="1 kalimat: kenapa topik ini kuat minggu ini.")
-    kategori: str = Field(description="Salah satu: tips_hp / info_teknologi / info_terkini.")
+    kategori: str = Field(
+        description="Salah satu: tips_hp / info_teknologi / info_terkini / tekno_baru."
+    )
     manfaat_persona: str = Field(
         description="1 kalimat: apa yang dibawa pulang pembaca persona ini dari topik ini "
         "(ilmu/cara kerja/langkah yang bisa dipakai), bukan keuntungan bagi brand mana pun."
@@ -1281,6 +1320,47 @@ def _validate_carousel_day(
                 "prinsip/mekanisme yang tetap benar tanpa menyebut nama brand."
             )
 
+    # ---- gerbang suara persona (bapak-bapak, bukan pembaca berita) ----
+    tubuh = slides + [day.caption_isi]
+    fp = [t for t in slides if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
+    if len(fp) < 2:
+        errors.append(
+            f"hanya {len(fp)} slide memakai sudut pandang pertama (saya/aku/keluarga); minimal 2 "
+            "supaya suara bapak-bapaknya tidak hilang jadi bahasa berita."
+        )
+    if not re.search(r"\b(saya|aku)\b", day.caption_isi or "", re.I):
+        errors.append("caption harus bersuara orang pertama (saya/aku), bukan ringkasan berita.")
+    for i, t in enumerate(slides, 1):
+        if re.match(r"^(pihak |perbincangan|pemerintah|para ahli|menurut laporan|perdebatan)", t, re.I):
+            errors.append(
+                f"slide {i} dibuka seperti berita/laporan ('{t[:24]}...'); buka dari apa yang narator "
+                "lihat, dengar, atau salah sangka."
+            )
+    if not any(w in " ".join(tubuh).lower() for w in
+               ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin", "bareng")):
+        errors.append(
+            "tidak ada kosakata obrolan (nggak/udah/cuma/kayak/lumayan/bikin); tulisan terdengar "
+            "seperti artikel, bukan bapak bercerita."
+        )
+
+    # ---- evergreen untuk tekno_baru ----
+    if cat == "tekno_baru":
+        _teks_evergreen = " ".join(tubuh) + " " + day.topik
+        if re.search(r"(tahun ini|bulan lalu|pekan lalu|minggu lalu|baru-baru ini|kemarin|baru saja|hari-hari ini)",
+                     _teks_evergreen, re.I):
+            errors.append(
+                "tekno_baru harus EVERGREEN: buang penanda waktu relatif "
+                "('tahun ini', 'bulan lalu', 'kemarin', dst)."
+            )
+        elif re.search(r"(terbaru|saat ini)", _teks_evergreen, re.I):
+            warnings.append(
+                "hindari kata 'terbaru'/'saat ini' agar konten tidak cepat basi; "
+                "pakai fakta yang tetap benar bertahun-tahun."
+            )
+        angka = re.findall(r"\d", " ".join(slides))
+        if len(angka) < 2:
+            errors.append("tekno_baru wajib memuat minimal 2 angka/ukuran yang membuat skala terasa nyata.")
+
     # ---- cover harus hook, bukan label datar ----
     _cover_txt = (day.judul_cover or "").strip()
     if _cover_txt and _ratio(_cover_txt, day.topik.upper()) > 0.85:
@@ -1682,6 +1762,13 @@ def _validate_thread(
         errors.append(
             f"kata/ungkapan terkejut dilarang di thread: {t_hits}. Tulis tenang dan natural, tanpa seruan."
         )
+    fp_t = [t for t in tweets if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
+    if len(fp_t) < 2:
+        problems.append(
+            f"thread hanya {len(fp_t)} tweet bersuara orang pertama; minimal 2 supaya tetap bapak bercerita."
+        )
+    if not any(w in blob for w in ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin")):
+        problems.append("thread tanpa kosakata obrolan; terdengar seperti artikel, bukan bapak bercerita.")
     kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
     if len(kws) > 1 and kws[1] not in blob:
         problems.append(
@@ -1890,6 +1977,14 @@ def _category_rules(category: str) -> str:
             "Bedakan tegas 'Hapus Cache' (aman) dari 'Hapus Data' (mereset aplikasi/logout) dan sebut risikonya bila relevan. "
             "Jangan sarankan reset pabrik/root. Kalau tidak yakin nama menunya, pilih tips lain."
         )
+    if category == "tekno_baru":
+        return (
+            "TEKNO BARU: satu teknologi/rekayasa besar yang NYATA dan EVERGREEN (terowongan, "
+            "jembatan laut, kereta cepat, satelit, mesin bor, desalinasi). Ceritakan CARA KERJANYA "
+            "atau CARA DIBANGUNNYA bertahap dengan perbandingan sehari-hari, bukan debat kebijakan "
+            "dan bukan promosi vendor. DILARANG waktu relatif ('tahun ini', 'baru-baru ini', "
+            "'terbaru'); angka tahun sejarah boleh. Minimal 2 angka/ukuran yang dihedge."
+        )
     if category == "info_terkini":
         return (
             "INFO TERKINI: topik dan SEMUA fakta HANYA dari blok 'HASIL PENCARIAN' di prompt user. Isi sumber_urls dengan URL persis "
@@ -1966,6 +2061,11 @@ def _carousel_system(
         )
     if ctx.keyword_hints_block:
         history += "\n" + ctx.keyword_hints_block + "\n"
+    if ctx.banned_topics:
+        history += (
+            "\nTOPIK YANG DILARANG DIPAKAI/DIULANG DI BATCH INI (sudah ditolak atau sudah dipakai):\n"
+            + "\n".join(f"- {t}" for t in ctx.banned_topics[:8]) + "\n"
+        )
     if ctx.trends_block or ctx.weekly_candidates or ctx.keyword_hints_block:
         history += (
             "\nPENGINGAT: blok tren/kandidat/kata kunci di atas HANYA membantu memilih topik "
@@ -2308,6 +2408,19 @@ def _assign_categories_for_days(
         chosen = random.sample(remaining, k=tips_count)
     for i in chosen:
         assignments[i] = "tips_hp"
+
+    # TEKNO BARU: variasi 1-2 hari per minggu supaya akun tidak berputar di trik HP
+    # dan tools gratis yang bisa basi. Evergreen, jadi aman ditaruh di hari mana pun.
+    remaining = [i for i in remaining if i not in chosen]
+    if remaining:
+        tk = min(1 if num_days <= 5 else 2, len(remaining))
+        pick = random.sample(remaining, k=tk)
+        for _ in range(30):
+            if tk < 2 or not _adjacent(pick):
+                break
+            pick = random.sample(remaining, k=tk)
+        for i in pick:
+            assignments[i] = "tekno_baru"
     return assignments
 
 
@@ -2415,7 +2528,7 @@ def _regen_one_day(
     """
     spec1 = dict(spec, index=0)
     last_errs: List[str] = []
-    for attempt in range(1, 4):
+    for attempt in range(1, 5):
         batch = _call_gemini(
             _carousel_system(brand_name, persona_prompt, [spec1], ctx),
             _carousel_user([spec1], {}, search_block, None),
@@ -2709,6 +2822,12 @@ FATAL_MARKERS = (
     "terpusat pada satu brand",
     "bahasa brosur",
     "sudah ditolak sebelumnya",
+    # suara persona & evergreen: konten tanpa suara bapak-bapak bukan konten brand ini
+    "orang pertama",
+    "kosakata obrolan",
+    "dibuka seperti berita",
+    "EVERGREEN",
+    "terlalu mirip dengan topik yang sudah ada",
 )
 
 _PROMO_RE = re.compile(
