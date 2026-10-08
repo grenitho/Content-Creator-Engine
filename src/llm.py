@@ -85,12 +85,6 @@ client = genai.Client(api_key=api_key)
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 # Model untuk tahap MENULIS (carousel/caption/thread/shortlist). Gemini 3.8 Flash di
 # free tier dibatasi 5 RPM / 20 RPD, jadi ada pacing + pagu harian run + fallback.
-MODEL_WRITE = os.environ.get("GEMINI_MODEL_WRITE") or "gemini-3.8-flash"
-WRITE_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_WRITE_MIN_INTERVAL_SEC") or 13)
-WRITE_DAILY_CAP = int(os.environ.get("GEMINI_WRITE_DAILY_CAP") or 18)
-_write_calls = 0
-_cap_logged = False
-_last_ts_per_model: Dict[str, float] = {}
 
 # Jeda minimum antar panggilan (detik) -- menjaga free tier tetap di bawah batas RPM.
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
@@ -1387,6 +1381,22 @@ def _validate_carousel_day(
         if len(angka) < 2:
             errors.append("tekno_baru wajib memuat minimal 2 angka/ukuran yang membuat skala terasa nyata.")
 
+    # ---- POV Indonesia: jangan bikin pembaca mengira kondisi luar = kondisi sini ----
+    if cat in ("info_teknologi", "tekno_baru", "info_terkini"):
+        _body_pov = " ".join(slides + [day.caption_isi])
+        if _LUAR_RE.search(_body_pov) and not _LOKAL_RE.search(_body_pov):
+            errors.append(
+                "POV Indonesia hilang: subjek berada di luar negeri tapi tidak ada satu pun slide "
+                "yang menyebut posisi Indonesia (sudah ada/belum/masih rencana). Tambahkan slide "
+                "perbandingan lokal supaya pembaca tidak salah paham."
+            )
+        if _MANFAAT_LOKAL_RE.search(_body_pov) and not _LOKAL_RE.search(_body_pov):
+            errors.append(
+                "manfaat lokal tanpa dasar: tulisan menyiratkan rumah/warga kita sudah menikmati "
+                "fasilitas asing tersebut. Nyatakan sebagai harapan/perbandingan, atau sebutkan "
+                "contoh lokal yang benar-benar ada (dihedge)."
+            )
+
     # ---- cover harus hook, bukan label datar ----
     _cover_txt = (day.judul_cover or "").strip()
     if _cover_txt and _ratio(_cover_txt, day.topik.upper()) > 0.85:
@@ -2021,6 +2031,15 @@ def _category_rules(category: str) -> str:
             "dari blok itu, sebut nama medianya di slide/caption, dan jangan menulis 'berdasarkan laporan berita terkini' yang generik. "
             "Kalau tidak ada item yang bisa dijelaskan awam, pilih SATU yang paling jelas."
         )
+    if category in ("info_teknologi", "tekno_baru"):
+        return (
+            "INFO TEKNOLOGI: wawasan teknologi/sains/infrastruktur dari bacaan narator (bukan tips HP, bukan berita hari ini). "
+            "Pakai nama negara/perusahaan/teknologi dan angka yang dihedge; jangan menulis seolah-olah dari berita terbaru. "
+            "WAJIB POV INDONESIA: bila subjeknya ada di luar negeri, SATU slide khusus membandingkan dengan "
+            "kondisi di Indonesia (sudah ada contoh/belum/masih rencana, sebut pihak lokal seperti PLN/BUMN/pemerintah "
+            "bila relevan, semuanya dihedge). DILARANG menyiratkan pembaca di Indonesia sudah menikmati fasilitas itu "
+            "bila faktanya belum; penutup boleh berharap atau membandingkan, bukan menyatakan sudah ada."
+        )
     return (
         "INFO TEKNOLOGI: wawasan teknologi/sains/infrastruktur dari bacaan narator (bukan tips HP, bukan berita hari ini). "
         "Pakai nama negara/perusahaan/teknologi dan angka yang dihedge; jangan menulis seolah-olah dari berita terbaru."
@@ -2298,54 +2317,22 @@ SUDAH DIPAKAI (adegan/ekspresi lama dan hari lain di batch ini -- JANGAN diulang
 _last_call_ts = 0.0
 
 
-def _throttle(model: str = "") -> None:
-    """Jeda antar panggilan Gemini, per-model, sesuai batas RPM tier gratis."""
-    if model and model == MODEL_WRITE:
-        interval = WRITE_MIN_INTERVAL_SEC
-    else:
-        interval = GEMINI_MIN_INTERVAL_SEC
-    last = _last_ts_per_model.get(model or "_default", 0.0)
-    wait = interval - (time.time() - last)
+def _throttle() -> None:
+    """Jeda minimal antar panggilan Gemini (menghormati batas RPM tier gratis)."""
+    global _last_call_ts
+    wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - _last_call_ts)
     if wait > 0:
         time.sleep(wait)
-    _last_ts_per_model[model or "_default"] = time.time()
+    _last_call_ts = time.time()
 
 
 def _call_gemini(
-    system_instruction: str,
-    prompt_user: str,
-    schema,
-    temperature: float = 0.9,
-    stage: str = "write",
+    system_instruction: str, prompt_user: str, schema, temperature: float = 0.9
 ):
     """
-    Memanggil Gemini dengan structured output dan mengembalikan instance Pydantic `schema`.
-
-    Tiering model (free tier):
-      - stage "write" (carousel, caption, thread, shortlist) -> MODEL_WRITE (Gemini 3.8 Flash),
-        karena tahap ini paling menentukan suara & kedalaman isi.
-      - stage "scene" (adegan gambar) -> MODEL_NAME (flash-lite), karena mekanis & bervolume besar.
-    Pengaman free tier:
-      - pacing per-model (RPM 5 pada 3.8 Flash -> jeda bawaan 13 detik),
-      - pagu harian run (GEMINI_WRITE_DAILY_CAP, default 18 dari RPD 20): setelah terlampaui,
-        sisa run otomatis memakai flash-lite,
-      - bila panggilan tulis ditolak karena kuota/429, panggilan YANG SAMA diulang dengan
-        flash-lite (fallback), bukan gagal.
+    Memanggil Gemini (MODEL_NAME) dengan structured output dan mengembalikan instance
+    Pydantic `schema`. Retry otomatis untuk 429/5xx/timeout dan JSON yang tidak lolos skema.
     """
-    global _write_calls
-    if stage == "scene":
-        model = MODEL_NAME
-    elif _write_calls >= WRITE_DAILY_CAP:
-        model = MODEL_NAME
-        if not globals().get("_cap_logged"):
-            globals()["_cap_logged"] = True
-            print(
-                f"   ⬇️  Pagu harian model tulis ({WRITE_DAILY_CAP}) tercapai; "
-                f"sisa run ini memakai {MODEL_NAME}."
-            )
-    else:
-        model = MODEL_WRITE
-
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
         response_mime_type="application/json",
@@ -2355,16 +2342,14 @@ def _call_gemini(
     )
     last_exc: Optional[Exception] = None
     for attempt in range(1, API_MAX_RETRIES + 1):
-        _throttle(model)
+        _throttle()
         try:
             response = client.models.generate_content(
-                model=model, contents=prompt_user, config=config
+                model=MODEL_NAME, contents=prompt_user, config=config
             )
             text = response.text
             if not text:
                 raise ValueError("Respons Gemini kosong")
-            if model == MODEL_WRITE:
-                _write_calls += 1
             return schema.model_validate_json(_strip_fences(text))
         except (ValidationError, ValueError) as e:
             last_exc = e
@@ -2374,29 +2359,6 @@ def _call_gemini(
         except Exception as e:  # noqa: BLE001 - error SDK/jaringan beragam
             last_exc = e
             msg = str(e)
-            quota = any(
-                k in msg
-                for k in (
-                    "429",
-                    "RESOURCE_EXHAUSTED",
-                    "QUOTA",
-                    "RATE_LIMIT",
-                    "rate limit",
-                    # spike permintaan di free tier: menunggu sia-sia, lebih baik
-                    # panggilan ini pindah ke flash-lite daripada membuang seluruh run
-                    "503",
-                    "UNAVAILABLE",
-                    "high demand",
-                    "Server disconnected",
-                )
-            )
-            if quota and model == MODEL_WRITE:
-                print(
-                    f"   ⬇️  {MODEL_WRITE} menolak karena kuota/RPM; fallback ke {MODEL_NAME} "
-                    f"untuk panggilan ini."
-                )
-                model = MODEL_NAME
-                continue
             transient = any(
                 k in msg
                 for k in (
@@ -2409,19 +2371,18 @@ def _call_gemini(
                     "UNAVAILABLE",
                     "DEADLINE",
                     "timed out",
-                    "Timeout",
                 )
-            )
-            print(
-                f"   ⚠️ Error Gemini (percobaan {attempt}/{API_MAX_RETRIES}): {msg[:160]}"
             )
             if not transient:
                 raise
-        if attempt < API_MAX_RETRIES:
-            time.sleep(API_RETRY_BASE_SEC * attempt)
-    raise RuntimeError(
-        f"❌ Gemini gagal setelah {API_MAX_RETRIES} percobaan: {last_exc}"
-    )
+            wait = API_RETRY_BASE_SEC * attempt
+            print(
+                f"   ⚠️ Error Gemini (percobaan {attempt}/{API_MAX_RETRIES}): {msg[:150]}\n"
+                f"      ulang dalam {wait}s..."
+            )
+            time.sleep(wait)
+    raise last_exc if last_exc else RuntimeError("Gemini gagal tanpa pesan")
+
 
 
 # ==========================================
@@ -2764,6 +2725,20 @@ def _generate_carousels(
                 f"Carousel {by_index[i]['date']} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: "
                 f"{feedback.get(i)}"
             )
+    # Jaring pengaman: tidak boleh ada dua hari dengan topik kembar di satu batch.
+    seen_topic: Dict[str, int] = {}
+    for spec in specs:
+        i = spec["index"]
+        t = results[i].topik.strip().lower()
+        if t in seen_topic:
+            print(f"   🔁 {spec['date']} kembar dengan hari lain; generate ulang dengan topik berbeda.")
+            ctx.banned_topics.append(results[i].topik)
+            results[i] = _regen_one_day(
+                brand_name, persona_prompt, spec, ctx, search_block
+            )
+            ctx.accept_day(results[i])
+        else:
+            seen_topic[t] = i
     return [results[s["index"]] for s in specs]
 
 
@@ -2833,7 +2808,6 @@ def _generate_scenes(
             _scene_user(day, slides, ctx, feedback, cover_first=cover_first),
             SceneResult,
             temperature=0.9,
-            stage="scene",
         )
         errors, _ = _validate_scenes(res, slides, ctx, cover_first=cover_first)
         if not errors:
@@ -2919,10 +2893,28 @@ FATAL_MARKERS = (
     "sudah ditolak sebelumnya",
     # suara persona & evergreen: konten tanpa suara bapak-bapak bukan konten brand ini
     "orang pertama",
+    "sudut pandang pertama",
     "kosakata obrolan",
     "dibuka seperti berita",
     "EVERGREEN",
     "terlalu mirip dengan topik yang sudah ada",
+    "POV Indonesia",
+    "manfaat lokal tanpa dasar",
+)
+
+_LUAR_RE = re.compile(
+    r"(Australia|Amerika|United States|\bAS\b|Jepang|Jerman|China|Tiongkok|Korea|Inggris|"
+    r"Eropa|Singapura|Belanda|Skandinavia|Denmark|Norwegia|Kanada|India|Vietnam|Thailand)",
+    re.I,
+)
+_LOKAL_RE = re.compile(
+    r"(Indonesia|\bPLN\b|Jakarta|Jawa|Sumatera|Sulawesi|Kalimantan|Bali|Surabaya|Bandung|"
+    r"Medan|Makassar|negara kita|di kita|nusantara|pemerintah kita)",
+    re.I,
+)
+_MANFAAT_LOKAL_RE = re.compile(
+    r"(rumah kita|colokan (di )?rumah|listrik kita|di kota kita|jalan kita|warga kita)",
+    re.I,
 )
 
 _PROMO_RE = re.compile(

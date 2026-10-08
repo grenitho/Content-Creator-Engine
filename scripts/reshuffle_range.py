@@ -72,15 +72,31 @@ def main() -> None:
         mod = importlib.import_module(
             "src.llm_urban" if eng == "urban_stories" else "src.llm"
         )
-        plans = mod.generate_weekly_plan(
-            b["brand_name"],
-            b["persona_prompt"],
-            d0,
-            num_days=len(days),
-            previous_topics=hist["topics"],
-            previous_visual_objects=hist["visual_objects"],
-            previous_closings=hist["closings"],
-        )
+        try:
+            plans = mod.generate_weekly_plan(
+                b["brand_name"],
+                b["persona_prompt"],
+                d0,
+                num_days=len(days),
+                previous_topics=hist["topics"],
+                previous_visual_objects=hist["visual_objects"],
+                previous_closings=hist["closings"],
+            )
+        except Exception as e:  # noqa: BLE001 - satu hari bandel tidak boleh membatalkan semua
+            print(f"   ⚠️ Batch gagal ({str(e)[:120]}); coba per-hari untuk tanggal target.")
+            plans = []
+            for d in target:
+                try:
+                    plans.append(
+                        mod.regenerate_single_day(
+                            b["brand_name"], b["persona_prompt"], d,
+                            previous_topics=hist["topics"],
+                            previous_visual_objects=hist["visual_objects"],
+                            previous_closings=hist["closings"],
+                        )
+                    )
+                except Exception as e2:  # noqa: BLE001
+                    print(f"   🚫 {d.isoformat()} dilewati: {str(e2)[:120]}")
         written = 0
         for p in plans:
             r = run_planner._normalize_plan_keys(p)
