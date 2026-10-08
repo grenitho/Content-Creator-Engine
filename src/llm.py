@@ -519,7 +519,9 @@ class CarouselDay(BaseModel):
     judul_cover: str = Field(
         description=(
             "Headline besar untuk slide sampul (cover) (slide 1 gambar). 3-8 kata, HURUF KAPITAL "
-            "SEMUA, tanpa tanda baca, tanpa emoji. Contoh: MISTERI KOLONI ROANOKE. "
+            "SEMUA, tanpa tanda baca, tanpa emoji. Wajib MEMANCING PENASARAN (menyiratkan pertanyaan "
+            "atau ketegangan), BUKAN label datar seperti 'nama tempat + kota'. "
+            "Contoh kuat: MISTERI KOLONI ROANOKE, ADA APA DI BAWAH SELAT TSUGARU. "
             "Field ini TERPISAH dari slide_texts dan tidak boleh muncul di dalamnya."
         )
     )
@@ -590,6 +592,10 @@ class TopicCandidate(BaseModel):
     )
     alasan: str = Field(description="1 kalimat: kenapa topik ini kuat minggu ini.")
     kategori: str = Field(description="Salah satu: tips_hp / info_teknologi / info_terkini.")
+    manfaat_persona: str = Field(
+        description="1 kalimat: apa yang dibawa pulang pembaca persona ini dari topik ini "
+        "(ilmu/cara kerja/langkah yang bisa dipakai), bukan keuntungan bagi brand mana pun."
+    )
 
 
 class WeeklyShortlist(BaseModel):
@@ -1046,6 +1052,8 @@ class _Ctx:
         self.keyword_hints_block: str = ""
         # Tahap D: topik spesifik yang WAJIB dipakai (regenerate), None = bebas.
         self.specific_topic: Optional[str] = None
+        # Topik yang sudah ditolak validator fatal di batch ini; jangan dipakai ulang.
+        self.banned_topics: List[str] = []
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -1240,6 +1248,46 @@ def _validate_carousel_day(
                 "info_terkini wajib memuat >= 2 fakta_inti konkret (angka, nama pihak, atau "
                 "mekanisme spesifik). Bila sumber terlalu tipis, pilih sudut lain yang lebih berisi."
             )
+
+    # ---- topik yang sudah ditolak fatal di batch ini ----
+    for b in ctx.banned_topics:
+        if _ratio(day.topik, b) >= 0.7:
+            errors.append(
+                f'topik ini sudah ditolak sebelumnya karena melanggar aturan fatal: "{b[:60]}". Pilih kandidat lain.'
+            )
+            break
+
+    # ---- anti-promosi: konten ilmu, bukan advertorial ----
+    suspects = _brand_suspects(day.topik)
+    body = " ".join(slides + [day.caption_isi])
+    for sus in suspects:
+        n = len(re.findall(re.escape(sus), body, re.I))
+        if n > 2:
+            # Peringatan saja: nama bisa jadi SUBJEK cerita (kapal, terowongan, legenda),
+            # bukan brand komersial. Yang fatal adalah bahasa brosur & tidak adanya prinsip.
+            warnings.append(
+                f"nama '{sus}' disebut {n}x; pastikan ia subjek ilmu, bukan promosi satu tempat."
+            )
+    if _PROMO_RE.search(body):
+        errors.append(
+            "konten memakai bahasa brosur/endorser (figur publik, promo, peresmian layanan); "
+            "fokus pada prinsip teknologi yang bisa dipindahkan, bukan promosi satu tempat/brand."
+        )
+    if suspects:
+        prinsip = [f for f in day.fakta_inti if not any(su.lower() in f.lower() for su in suspects)]
+        if len(prinsip) < 2:
+            errors.append(
+                "fakta_inti terlalu terpusat pada satu brand; minimal 2 butir harus menjelaskan "
+                "prinsip/mekanisme yang tetap benar tanpa menyebut nama brand."
+            )
+
+    # ---- cover harus hook, bukan label datar ----
+    _cover_txt = (day.judul_cover or "").strip()
+    if _cover_txt and _ratio(_cover_txt, day.topik.upper()) > 0.85:
+        warnings.append(
+            "judul_cover hampir sama dengan topik; buat lebih memancing penasaran "
+            "(ketegangan atau pertanyaan tersirat), bukan label datar nama tempat/kota."
+        )
 
     # ---- keselarasan dengan kandidat mingguan (tahap B) ----
     # Soft untuk penyimpangan (topik luar kandidat tetap boleh bila lebih kuat),
@@ -1635,6 +1683,18 @@ def _validate_thread(
             f"kata/ungkapan terkejut dilarang di thread: {t_hits}. Tulis tenang dan natural, tanpa seruan."
         )
     kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
+    if len(kws) > 1 and kws[1] not in blob:
+        problems.append(
+            f'kata kunci kedua "{kws[1]}" sebaiknya muncul natural di salah satu tweet tengah.'
+        )
+    if day.kategori != "tips_hp":
+        _MECH = ("cara kerja", "mesin", "sensor", "proses", "listrik", "algoritma", "sistem",
+                 "membran", "pipa", "sinyal", "energi", "jaringan", "protokol")
+        if not any(m in blob for m in _MECH):
+            problems.append(
+                "thread tidak memuat satu pun tweet yang menjelaskan mekanisme/cara kerja; "
+                "pembaca harus pulang membawa ilmu, bukan hanya cerita."
+            )
     if kws:
         # Tahap D: diperketat dari "tweet 1 atau 2" menjadi WAJIB di tweet 1,
         # karena tweet pertama yang paling sering tampil di preview/penelusuran.
@@ -2002,7 +2062,8 @@ tanpa hashtag, tanpa penomoran/penanda, emoji maksimal satu di seluruh thread.
 ALUR:
 1. Tweet 1 (hook): kenapa narator menemukan/memikirkan hal ini, dengan kalimat BERBEDA dari hook carousel. Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau "Ternyata". Tidak ada kata terkejut dan tanda seru di tweet mana pun.
 2. Tweet 2: apa yang tadinya narator kira/masalah konkretnya.
-3. Tweet tengah: penjelasan bertahap sesuai fakta_inti. {cat_rules}
+3. Tweet tengah: penjelasan bertahap sesuai fakta_inti. Sisipkan kata_kunci_seo[1] (bila ada) secara
+   natural di salah satu tweet tengah sebagai bagian kalimat, bukan ditempel. {cat_rules}
 4. Tweet sebelum penutup: dampak untuk orang biasa ATAU batasan/koreksi, dengan sikap merendah (mis. mengakui bagian yang belum sepenuhnya narator
    pahami dan mempersilakan pembaca mengoreksi). Narator tidak mau terlihat lebih pintar dari pembaca.
 5. Tweet terakhir: penutup singkat + SATU pertanyaan ringan yang mudah dijawab. Kalimatnya harus baru; hindari frasa terlarang:
@@ -2341,6 +2402,43 @@ def _build_day_specs(
 # ==========================================
 # TAHAP 1: CAROUSEL + CAPTION (batch, dengan retry per hari)
 # ==========================================
+def _regen_one_day(
+    brand_name: str,
+    persona_prompt: str,
+    spec: Dict[str, Any],
+    ctx: "_Ctx",
+    search_block: str,
+) -> CarouselDay:
+    """
+    Generate ulang SATU hari setelah kandidat batch ditolak karena pelanggaran fatal.
+    Topik lama sudah masuk ctx.banned_topics sehingga validator memaksa topik berbeda.
+    """
+    spec1 = dict(spec, index=0)
+    last_errs: List[str] = []
+    for attempt in range(1, 4):
+        batch = _call_gemini(
+            _carousel_system(brand_name, persona_prompt, [spec1], ctx),
+            _carousel_user([spec1], {}, search_block, None),
+            CarouselBatch,
+            temperature=1.0,
+        )
+        if len(batch.hari) != 1:
+            last_errs = ["jumlah item hari harus 1."]
+            continue
+        day = batch.hari[0]
+        day.tanggal = spec["date"].isoformat()
+        day.slide_texts = [_clean_prose(_strip_emoji(t)) for t in day.slide_texts]
+        day.caption_isi = _clean_prose(_HASHTAG_LEAK_RE.sub("", day.caption_isi or ""))
+        errs, _warns = _validate_carousel_day(day, spec1, ctx)
+        if not _fatal_errors(errs):
+            return day
+        last_errs = errs
+        ctx.banned_topics.append(day.topik)
+    raise GenerationError(
+        f"Carousel {spec['date']} tetap melanggar aturan fatal setelah percobaan ulang: {last_errs}"
+    )
+
+
 def _generate_carousels(
     brand_name: str,
     persona_prompt: str,
@@ -2406,7 +2504,7 @@ def _generate_carousels(
                     )
                 )
             ):
-                last_candidate[orig_idx] = day
+                last_candidate[orig_idx] = (day, bool(_fatal_errors(errors)))
             if not errors:
                 results[orig_idx] = day
             if errors or (warnings and not last_attempt):
@@ -2430,12 +2528,36 @@ def _generate_carousels(
         if i in results and i not in clean:  # kandidat tanpa error (hanya warning)
             ctx.accept_day(results[i])
             clean.add(i)
-        elif i in last_candidate and 5 <= len(last_candidate[i].slide_texts) <= 8:
-            print(
-                f"   ⚠️ {by_index[i]['date']} diterima best-effort: {feedback.get(i)}"
-            )
-            results[i] = last_candidate[i]
-            ctx.accept_day(results[i])
+        elif i in last_candidate:
+            day_c, fatal = last_candidate[i]
+            if not fatal and 5 <= len(day_c.slide_texts) <= 8:
+                print(
+                    f"   ⚠️ {by_index[i]['date']} diterima best-effort: {feedback.get(i)}"
+                )
+                results[i] = day_c
+                ctx.accept_day(day_c)
+            elif specific_topic is None:
+                # Pelanggaran FATAL (advertorial/dangkal): JANGAN ditayangkan.
+                # Ban topiknya, lalu coba ulang hari ini sendirian dengan topik lain.
+                print(
+                    f"   🚫 {by_index[i]['date']} menolak kandidat best-effort "
+                    f"(pelanggaran fatal): {_fatal_errors(feedback.get(i, [])) or feedback.get(i)}"
+                )
+                ctx.banned_topics.append(day_c.topik)
+                if ctx.weekly_candidates:
+                    m, r = _match_candidate(day_c.topik, ctx.weekly_candidates)
+                    if m and r >= 0.45:
+                        ctx.weekly_used.add(m)
+                day2 = _regen_one_day(
+                    brand_name, persona_prompt, by_index[i], ctx, search_block
+                )
+                results[i] = day2
+                ctx.accept_day(day2)
+            else:
+                raise GenerationError(
+                    f"Carousel {by_index[i]['date']} melanggar aturan fatal setelah "
+                    f"{MAX_ATTEMPTS} percobaan: {feedback.get(i)}"
+                )
         else:
             raise GenerationError(
                 f"Carousel {by_index[i]['date']} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: "
@@ -2578,6 +2700,57 @@ _META_SOURCE_RE = re.compile(
 )
 _DOMAIN_RE = re.compile(r"\b[\w-]+\.(com|id|co|net|org|io)\b", re.I)
 
+# Error yang TIDAK BOLEH lolos lewat jalur best-effort (konten rusak lebih baik
+# gagal terang daripada tayang sebagai promosi/dangkal).
+FATAL_MARKERS = (
+    "sumber/medianya",
+    "fakta_inti konkret",
+    "terpusat pada satu nama",
+    "terpusat pada satu brand",
+    "bahasa brosur",
+    "sudah ditolak sebelumnya",
+)
+
+_PROMO_RE = re.compile(
+    r"(miss\s|puteri\s|duta\s|brand\s+ambassador|figur\s+publik|harga|promo|diskon|"
+    r"meresmikan|memperkenalkan\s+layanan|grand\s+opening|peresmian)",
+    re.I,
+)
+
+
+def _fatal_errors(errors: List[str]) -> List[str]:
+    return [e for e in errors if any(m in e for m in FATAL_MARKERS)]
+
+
+def _brand_suspects(topik: str) -> List[str]:
+    """
+    Nama diri/brand yang mungkin jadi pusat topik: rangkaian token berhuruf kapital
+    yang bukan kata pertama kalimat dan bukan kata umum.
+    """
+    toks = (topik or "").split()
+    out: List[str] = []
+    i = 0
+    while i < len(toks):
+        if (
+            i > 0
+            and len(toks[i]) > 2
+            and toks[i][:1].isupper()
+            and toks[i].lower() not in _TOPIC_STOP
+        ):
+            j = i
+            while (
+                j + 1 < len(toks)
+                and len(toks[j + 1]) > 2
+                and toks[j + 1][:1].isupper()
+                and toks[j + 1].lower() not in _TOPIC_STOP
+            ):
+                j += 1
+            out.append(" ".join(toks[i : j + 1]))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
 
 def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
     errors: List[str] = []
@@ -2596,6 +2769,12 @@ def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
         if not _has_concrete_marker(t):
             errors.append(
                 f"kandidat '{t[:40]}' terlalu umum; wajib memuat angka, nama, atau tempat spesifik."
+            )
+        mp = (k.manfaat_persona or "").strip()
+        if len(mp.split()) < 6:
+            errors.append(
+                f"kandidat '{t[:40]}' tidak menjelaskan manfaat ilmu bagi pembaca persona "
+                "(manfaat_persona terlalu pendek/kosong)."
             )
         seen.append(t)
     return errors
