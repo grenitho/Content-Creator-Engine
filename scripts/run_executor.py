@@ -54,6 +54,18 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
             raise Exception("Data brand (token/chat Telegram) tidak lengkap.")
 
         caption = plan.get("caption") or ""
+        # Kredit lisensi CC untuk slide yang memakai foto nyata (wajib hukum untuk
+        # CC BY-SA dsb.). Bisa dimatikan lewat env PHOTO_CREDIT_ENABLED=0.
+        if os.environ.get("PHOTO_CREDIT_ENABLED", "1") not in ("0", "false", "off"):
+            meta = getattr(image_gen, "LAST_PHOTO_META", []) or []
+            credits = []
+            for m in meta:
+                lic = (m.get("license") or "").lower()
+                if "cc" in lic or "creative" in lic:
+                    who = (m.get("title") or "").replace("File:", "").strip()[:60]
+                    credits.append(f"{who} via {m.get('provider','wikimedia')} ({m.get('license')})")
+            if credits:
+                caption += "\n\nKredit foto: " + "; ".join(dict.fromkeys(credits))
         prompts = plan.get("image_prompts") or []
         slide_texts = plan.get("slide_texts") or []
         tweets = parse_thread_script(plan.get("thread_script"))
@@ -106,6 +118,7 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
             image_provider=image_provider,
             engine=engine,
             has_cover=int(plan.get("slide_schema_version") or 1) >= 2,
+            photo_queries=plan.get("photo_queries"),
         )
 
         if len(downloaded_images) < 2:

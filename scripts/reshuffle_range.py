@@ -112,6 +112,7 @@ def main() -> None:
                 new_thread_script=r["thread_script"],
                 new_thread_image_prompt=r["thread_image_prompt"],
                 new_slide_schema_version=r["slide_schema_version"],
+                new_photo_queries=r.get("photo_queries"),
             )
             written += 1
             print(f"   ✍️  {r['tanggal_rencana']} -> {r['topik'][:60]}")
