@@ -155,25 +155,22 @@ BASE_HASHTAGS: Dict[str, List[str]] = {
 # VISUAL: NARATOR & GAYA (DITEMPEL OLEH PYTHON)
 # ==========================================
 NARRATOR_DESC = (
-    "a flat vector cartoon avatar of an Indonesian man in his 40s-50s, gray hair, "
+    "a realistic photo of an Indonesian man in his 40s-50s, gray hair, "
     "round black-framed glasses, thick gray mustache, wearing a brown striped "
     "collared polo shirt"
 )
 STYLE_ANCHOR = (
-    ", flat vector cartoon illustration, bold clean outlines, simple flat-to-semi-flat "
-    "shading, semi-realistic proportions, soft pastel color palette, clean uncluttered "
-    "background, main subject clearly in focus, generous empty negative space in the "
-    "lower third of frame for text overlay, no text in image"
+    ", realistic editorial photograph, natural lighting, true-to-life colors and textures, "
+    "shallow depth of field, documentary feel, no text, no watermarks, no logos, "
+    "generous empty space in the lower third of the frame for text overlay"
 )
-_STYLE_HEAD = ", flat vector cartoon illustration"
+_STYLE_HEAD = ", realistic editorial photograph"
 
 # Gaya untuk gambar THREAD (X/Threads): sama dengan STYLE_ANCHOR, tapi lanskap 16:9 dan TANPA
 # ruang kosong untuk overlay teks (gambar thread polos, tanpa teks).
 THREAD_STYLE_ANCHOR = (
-    ", flat vector cartoon illustration, bold clean outlines, simple flat-to-semi-flat "
-    "shading, semi-realistic proportions, soft pastel color palette, clean uncluttered "
-    "background, main subject clearly in focus, wide 16:9 landscape composition, "
-    "no text in image"
+    ", realistic editorial photograph, natural lighting, true-to-life colors, landscape 16:9, "
+    "no text, no watermarks, no logos"
 )
 
 # Latar generik yang dulu membuat gambar monoton (meja kayu, laptop, sofa...).
@@ -675,6 +672,14 @@ class SceneItem(BaseModel):
     )
     adegan: str = Field(
         description="English, 12-30 kata: satu subjek utama yang jelas + latar sederhana. Tanpa teks/huruf di gambar."
+    )
+    photo_query: str = Field(
+        description=(
+            "English, 3-6 kata benda KONKRET untuk mencari FOTO NYATA subjek slide ini di "
+            "bank foto: objek utamanya + tempat/jenisnya (mis. 'hydroelectric dam reservoir "
+            "spillway', 'undersea fiber optic cable reel ship'). DILARANG kata gaya "
+            "(photo, realistic, illustration) dan dilarang mengganti subjek dengan benda lain."
+        )
     )
 
 
@@ -1944,6 +1949,8 @@ def _validate_scenes(
                 f"slide {i}: frasa_slide harus dikutip dari teks slide itu, lalu adegan menggambarkan hal tersebut."
             )
 
+        if not (it.photo_query or "").strip() or len((it.photo_query or "").split()) < 2:
+            soft.append(f"slide {i}: photo_query wajib 2-6 kata benda konkret subjek slide.")
         sig = _scene_signature(it)
         if _is_generic_scene(sig):
             generic_today += 1
@@ -3095,6 +3102,7 @@ def _run_pipeline(
         scenes = _generate_scenes(day, slides, ctx, cover_first=cover_first)
 
         prompts = [_compose_image_prompt(s) for s in scenes.slides]
+        photo_queries = [ (s.photo_query or "").strip() for s in scenes.slides ]
         sigs = [_scene_signature(s) for s in scenes.slides]
         ctx.scenes_taken.extend(sigs)
         ctx.generic_scene_hits += sum(1 for s in sigs if _is_generic_scene(s))
@@ -3106,6 +3114,7 @@ def _run_pipeline(
                 "caption": _compose_caption(day, cat, spec["date"].toordinal()),
                 "slide_texts": slides,
                 "image_prompts": prompts,
+                "photo_queries": photo_queries,
                 "thread_script": "\n\n".join(
                     f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
                 ),

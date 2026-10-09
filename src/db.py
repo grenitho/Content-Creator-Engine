@@ -212,6 +212,7 @@ def update_specific_day_plan(
     new_thread_script: Optional[str] = None,
     new_thread_image_prompt: Optional[str] = None,
     new_slide_schema_version: Optional[int] = None,
+    new_photo_queries: Optional[List[Any]] = None,
     allow_approved: bool = False,
 ) -> None:
     """
@@ -252,6 +253,8 @@ def update_specific_day_plan(
         update_fields["thread_image_prompt"] = new_thread_image_prompt
     if new_slide_schema_version is not None:
         update_fields["slide_schema_version"] = int(new_slide_schema_version)
+    if new_photo_queries is not None:
+        update_fields["photo_queries"] = new_photo_queries
 
     response = (
         supabase.table("content_plans")

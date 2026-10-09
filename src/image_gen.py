@@ -194,6 +194,8 @@ ENGINE_PROFILES: dict = {
         "size": os.environ.get("BAPAK_IMAGE_SIZE") or "1080x1440",  # 3:4
         "film_grain": False,
         "allow_cloudflare": True,
+        "photo_first": True,   # coba foto nyata berlisensi dulu, generator = fallback
+        "mascot": True,        # stiker maskot di cover & slide terakhir
         "cta_variants": CTA_VARIANTS,
         "fallback_prompts": [],
         "autoshrink": False,
@@ -858,6 +860,109 @@ def _render_cover_slide(
     return img
 
 
+LAST_PHOTO_META: List[Dict[str, Any]] = []
+MASKOT_DIR = os.path.join("assets", "maskot")
+MASKOT_POSES = ("pose_hp", "pose_read", "pose_think", "pose_point", "pose_coffee", "pose_thumbs")
+
+
+def add_mascot(img: Image.Image, pose: str = "pose_hp", height_ratio: float = 0.15,
+               position: str = "top-left"):
+    """
+    Menempelkan stiker maskot di SUDUT ATAS KIRI (area yang hampir selalu kosong:
+    nomor halaman di kanan atas, teks di tengah/bawah) sehingga tidak pernah
+    menutupi naskah. Bila aset tidak ada, gambar dikembalikan apa adanya.
+    """
+    path = os.path.join(MASKOT_DIR, pose + ".png")
+    if not os.path.exists(path):
+        return img
+    try:
+        m = Image.open(path).convert("RGBA")
+    except Exception:
+        return img
+    h = int(img.size[1] * height_ratio)
+    w = int(m.width * h / m.height)
+    m = m.resize((w, h), Image.LANCZOS)
+    margin = int(img.size[0] * 0.03)
+    if position == "center":
+        x, y = (img.size[0] - w) // 2, (img.size[1] - h) // 2
+    elif position == "bottom-left":
+        x, y = margin, img.size[1] - h - margin
+    elif position == "bottom-right":
+        x, y = img.size[0] - w - margin, img.size[1] - h - margin
+    else:
+        x, y = margin, margin
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    sh = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+    sh.putalpha(m.getchannel("A").point(lambda a: int(a * 0.4)))
+    shadow.paste(sh, (x + 4, y + 6), sh)
+    img = Image.alpha_composite(img.convert("RGBA"), shadow)
+    img.paste(m, (x, y), m)
+    return img
+
+
+def _role_of(i: int, n: int, has_cover: bool) -> str:
+    """Peran slide ke-i (0-based): cover/hook/awal/reveal/bagian/penutup."""
+    if has_cover and i == 0:
+        return "cover"
+    j = i - 1 if has_cover else i
+    m = n - (1 if has_cover else 0)
+    if j == 0:
+        return "hook"
+    if j == 1:
+        return "awal"
+    if j == 2:
+        return "reveal"
+    if j == m - 1:
+        return "penutup"
+    return "bagian"
+
+
+def _ambient_background(path: str, blur: int = 16, dim: int = 110) -> None:
+    """Ubah foto jadi latar ambien: blur + gelapkan, supaya teks & maskot tampil."""
+    im = Image.open(path).convert("RGBA")
+    im = im.filter(ImageFilter.GaussianBlur(blur))
+    overlay = Image.new("RGBA", im.size, (0, 0, 0, 255))
+    overlay.putalpha(Image.new("L", im.size, dim))
+    Image.alpha_composite(im, overlay).convert("RGB").save(path, quality=95)
+
+
+def _pick_mascot_pose(plan_id: str, slide_number: int) -> str:
+    """Rotasi pose per hari+slide supaya maskot tidak membosankan."""
+    seed = (sum(ord(ch) for ch in (plan_id or "")) + slide_number) % len(MASKOT_POSES)
+    return MASKOT_POSES[seed]
+
+
+def _prepare_photo_background(query: str, file_path: str, size) -> Optional[Dict[str, Any]]:
+    """
+    Coba ambil foto NYATA yang relevan untuk slide. Kembali metadata lisensi bila
+    berhasil (file_path sudah berisi foto ter-crop ke `size`), selain itu None dan
+    pemanggil jatuh ke generator gambar.
+    """
+    try:
+        from . import image_src
+    except ImportError:
+        import image_src
+    res = image_src.fetch_for_slide(query or "")
+    if not res:
+        return None
+    tmp = file_path + ".src.jpg"
+    if not image_src.download(res["url"], tmp):
+        return None
+    try:
+        im = Image.open(tmp).convert("RGB")
+        w, h = size
+        r = max(w / im.width, h / im.height)
+        im = im.resize((int(im.width * r), int(im.height * r)), Image.LANCZOS)
+        x, y = (im.width - w) // 2, (im.height - h) // 2
+        im.crop((x, y, x + w, y + h)).save(file_path, quality=95)
+        return res
+    except Exception:
+        return None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def _overlay_text_on_image(
     image_path: str,
     text: str,
@@ -1044,6 +1149,7 @@ def generate_images(
     image_provider: str = "auto",
     engine: str = "tech_bapak",
     has_cover: bool = False,
+    photo_queries: Optional[List[str]] = None,
 ) -> List[str]:
     """
     Menghasilkan kumpulan gambar dengan teks overlay dari list prompt dan slide_texts.
@@ -1064,6 +1170,8 @@ def generate_images(
 
     _ensure_temp_dir()
     successful_paths = []
+    global LAST_PHOTO_META
+    LAST_PHOTO_META = []
     profile = _get_profile(engine)
     if profile.get("force_provider"):
         image_provider = profile["force_provider"]
@@ -1126,7 +1234,7 @@ def generate_images(
             "   🎨 Mode: Pollinations Only (Cloudflare dinonaktifkan untuk carousel ini)"
         )
     _last_primary_state = primary_state
-    provider_counts = {"cloudflare": 0, "pollinations": 0}
+    provider_counts = {"cloudflare": 0, "pollinations": 0, "photo": 0}
 
     # CTA slide terakhir: dipilih SEKALI per carousel (bukan per slide), acak dari
     # CTA_VARIANTS -- lihat catatan di CTA_VARIANTS kenapa ini dihardcode di Python.
@@ -1143,17 +1251,44 @@ def generate_images(
         file_name = f"{safe_brand}_{plan_id}_slide{slide_num}.jpg"
         file_path = os.path.join(TEMP_DIR, file_name)
 
-        # 1. Generate gambar latar belakang (Cloudflare dulu, fallback Pollinations)
-        fallback_prompt = (
-            random.choice(profile["fallback_prompts"])
-            if profile["fallback_prompts"]
-            else None
-        )
-        provider_used = _generate_single_image(
-            prompt, file_path, slide_seed, primary_state, fallback_prompt
-        )
+        # 1. FOTO NYATA dulu (engine yang meminta); generator hanya fallback.
+        #    Peran slide menentukan jalur: fakta/mekanisme = foto objek;
+        #    naratif/penutup = latar ambien blur (TANPA orang asing acak).
+        photo_meta = None
+        provider_used = None
+        role = _role_of(i, num_slides, has_cover)
+        if profile.get("photo_first"):
+            q = photo_queries[i] if photo_queries and i < len(photo_queries) else None
+            ambient = role in ("hook", "awal", "penutup")
+            photo_meta = _prepare_photo_background(
+                q or prompt, file_path, final_size or (IMAGE_WIDTH, IMAGE_HEIGHT)
+            )
+            if photo_meta:
+                provider_used = "photo"
+                LAST_PHOTO_META.append(
+                    {"slide": slide_num, "provider": photo_meta["provider"],
+                     "license": photo_meta["license"], "url": photo_meta["url"],
+                     "title": photo_meta.get("title", "")}
+                )
+                if ambient:
+                    _ambient_background(file_path)
+                print(
+                    f"      📷 foto nyata [{role}]: {photo_meta['provider']} "
+                    f"({photo_meta['license']}){' -> ambien' if ambient else ''}"
+                )
 
-        if provider_used and final_size:
+        # 1b. Fallback generate (Cloudflare dulu, lalu Pollinations) bila foto tidak ada.
+        if not provider_used:
+            fallback_prompt = (
+                random.choice(profile["fallback_prompts"])
+                if profile["fallback_prompts"]
+                else None
+            )
+            provider_used = _generate_single_image(
+                prompt, file_path, slide_seed, primary_state, fallback_prompt
+            )
+
+        if provider_used and final_size and provider_used != "photo":
             try:
                 _finalize_background(
                     file_path,
@@ -1167,6 +1302,13 @@ def generate_images(
 
         if provider_used:
             provider_counts[provider_used] += 1
+            # 1c. Slide PENUTUP: maskot besar di TENGAH sebagai subjek, ditempel
+            #     SEBELUM teks sehingga naskah menimpa maskot, bukan tertutupinya.
+            if profile.get("mascot") and slide_num == num_slides and num_slides > 1:
+                bg = Image.open(file_path).convert("RGBA")
+                bg = add_mascot(bg, pose=_pick_mascot_pose(plan_id, slide_num),
+                                height_ratio=0.46, position="center")
+                bg.convert("RGB").save(file_path, quality=95, optimize=True)
             # 2. Overlay teks di atas gambar
             print(f"   ✍️  Menempelkan teks pada slide {slide_num}...")
             try:
@@ -1185,6 +1327,16 @@ def generate_images(
                     engine=engine,
                     brand_name=brand_name,
                 )
+                # 3. Cover: stiker maskot kecil kiri-atas (area kosong), sesudah teks.
+                #    Penutup sudah ditangani langkah 1c (maskot di belakang teks).
+                if profile.get("mascot") and is_cover_slide:
+                    posed = add_mascot(
+                        Image.open(file_path).convert("RGBA"),
+                        pose=_pick_mascot_pose(plan_id, slide_num),
+                        height_ratio=0.15,
+                        position="top-left",
+                    )
+                    posed.convert("RGB").save(file_path, quality=95, optimize=True)
                 successful_paths.append(file_path)
                 print(
                     f"      ✅ Slide {slide_num} selesai! (provider: {provider_used})"
@@ -1199,7 +1351,8 @@ def generate_images(
     print(f"\n📊 Hasil: {len(successful_paths)}/{num_slides} gambar berhasil dibuat.")
     print(
         f"   Rincian provider: Cloudflare={provider_counts['cloudflare']}, "
-        f"Pollinations(fallback)={provider_counts['pollinations']}\n"
+        f"Pollinations(fallback)={provider_counts['pollinations']}, "
+        f"FotoNyata={provider_counts['photo']}\n"
     )
 
     if not successful_paths:

@@ -47,6 +47,7 @@ def _normalize_plan_keys(plan: dict) -> dict:
         "topik": plan.get("topik"),
         "caption": plan.get("caption"),
         "image_prompts": plan.get("image_prompts"),
+        "photo_queries": plan.get("photo_queries"),
         "slide_texts": plan.get("slide_texts", []),
         "thread_script": plan.get("thread_script"),  # <-- TAMBAHKAN INI
         "thread_image_prompt": plan.get("thread_image_prompt"),
