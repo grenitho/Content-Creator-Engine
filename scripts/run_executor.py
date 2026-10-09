@@ -137,6 +137,26 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
                 )
             print(f"⚠️ {msg} Tetap dikirim karena ALLOW_PARTIAL_CAROUSEL aktif.")
 
+        # A2. Mode PRATINJAU: simpan gambar lokal, JANGAN kirim, JANGAN ubah status.
+        if _env_flag("NO_POST"):
+            import shutil
+
+            prev = os.path.join(
+                "preview_executor",
+                str(plan.get("tanggal_rencana", "")),
+                (brand_name or "brand").replace(" ", "_"),
+            )
+            os.makedirs(prev, exist_ok=True)
+            for i, im in enumerate(downloaded_images, 1):
+                dst = os.path.join(prev, "slide_%02d.jpg" % i)
+                shutil.copy(im, dst)
+                print("   💾 tersimpan:", dst)
+            print(
+                "🧪 NO_POST aktif: gambar hanya disimpan lokal, tidak dikirim ke "
+                "Telegram dan status plan tidak diubah."
+            )
+            return "preview"
+
         # B. Kirim carousel
         print("📤 Mengirim carousel ke Telegram...")
         tg_bot.send_carousel(tg_token, tg_chat, caption, downloaded_images)
@@ -229,6 +249,23 @@ def main():
     )
 
     today_plans = db.get_today_plans()
+    # Filter opsional untuk pratinjau/operasi per brand & per tanggal:
+    #   TARGET_DATE=2026-10-10  TARGET_BRAND=bapakgaptek
+    target_date = os.environ.get("TARGET_DATE", "").strip()
+    target_brand = os.environ.get("TARGET_BRAND", "").strip().lower()
+    if target_date:
+        today_plans = [p for p in today_plans if p.get("tanggal_rencana") == target_date]
+    if target_brand:
+        today_plans = [
+            p
+            for p in today_plans
+            if (p.get("brands") or {}).get("brand_name", "").lower() == target_brand
+        ]
+    if target_date or target_brand:
+        print(
+            f"🎯 Filter aktif: tanggal={target_date or 'hari ini'} "
+            f"brand={target_brand or 'semua'} -> {len(today_plans)} plan."
+        )
     # === TAMBAHKAN FILTER INI ===
     target_brand_env = os.environ.get("TARGET_BRAND", "").strip()
     if target_brand_env:
