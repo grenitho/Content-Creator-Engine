@@ -1358,10 +1358,12 @@ def _validate_carousel_day(
         _rasa_baru = bool(re.search(
             r"(peneliti|riset|studi|ilmuwan|temuan|penemuan|uji coba|prototipe)",
             _teks_evergreen, re.I))
-        if re.search(r"(kemarin|hari ini|pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|"
-                     r"meluncur minggu|grand opening)", _teks_evergreen, re.I):
+        # Yang dilarang adalah penanda PELUNCURAN/kebaruan teknologi, bukan momen pribadi
+        # narator ("kemarin sore saya membaca..." justru sesuai persona).
+        if re.search(r"(pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|diluncurkan minggu|"
+                     r"meluncur minggu|grand opening|baru saja diluncurkan)", _teks_evergreen, re.I):
             errors.append(
-                "tekno_baru tidak boleh memakai penanda waktu sesaat ('kemarin', 'pekan lalu', "
+                "tekno_baru tidak boleh memakai penanda peluncuran ('pekan lalu', 'bulan lalu', "
                 "'baru diluncurkan'); fokus pada cara kerja, bukan momen peluncuran."
             )
         elif _rasa_baru and re.search(r"(tahun ini|baru-baru ini|2026|saat ini)", _teks_evergreen, re.I):
@@ -2894,6 +2896,9 @@ FATAL_MARKERS = (
     # suara persona & evergreen: konten tanpa suara bapak-bapak bukan konten brand ini
     "orang pertama",
     "sudut pandang pertama",
+    "penanda waktu sesaat",
+    "penanda peluncuran",
+    "hedge sumber",
     "kosakata obrolan",
     "dibuka seperti berita",
     "EVERGREEN",
