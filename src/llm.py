@@ -2742,9 +2742,10 @@ def _generate_carousels(
     seen_topic: Dict[str, int] = {}
     for spec in specs:
         i = spec["index"]
-        t = results[i].topik.strip().lower()
-        if t in seen_topic:
-            print(f"   🔁 {spec['date']} kembar dengan hari lain; generate ulang dengan topik berbeda.")
+        t = results[i].topik.strip()
+        dup_of = next((k for k in seen_topic if _ratio(t, k) >= 0.75), None)
+        if dup_of is not None:
+            print(f"   🔁 {spec['date']} mirip ({dup_of[:40]}); generate ulang dengan topik berbeda.")
             ctx.banned_topics.append(results[i].topik)
             results[i] = _regen_one_day(
                 brand_name, persona_prompt, spec, ctx, search_block
