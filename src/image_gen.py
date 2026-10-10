@@ -194,7 +194,9 @@ ENGINE_PROFILES: dict = {
         "size": os.environ.get("BAPAK_IMAGE_SIZE") or "1080x1440",  # 3:4
         "film_grain": False,
         "allow_cloudflare": True,
-        "photo_first": True,   # coba foto nyata berlisensi dulu, generator = fallback
+        # foto nyata DINONAKTIFKAN: relevansi per-slide belum memuaskan untuk narasi
+        # personal. Modul src/image_src.py tetap ada (tidur) untuk eksperimen kelak.
+        "photo_first": False,
         "mascot": True,        # stiker maskot di cover & slide terakhir
         "cta_variants": CTA_VARIANTS,
         "fallback_prompts": [],
