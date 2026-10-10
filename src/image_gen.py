@@ -197,7 +197,11 @@ ENGINE_PROFILES: dict = {
         # foto nyata DINONAKTIFKAN: relevansi per-slide belum memuaskan untuk narasi
         # personal. Modul src/image_src.py tetap ada (tidur) untuk eksperimen kelak.
         "photo_first": False,
-        "mascot": True,        # stiker maskot di cover & slide terakhir
+        # stiker maskot DIMATIKAN: generator realistic sudah memunculkan figur bapak
+        # secara natural di beberapa slide, sehingga stiker menjadi redundant.
+        # Fungsi add_mascot() & aset assets/maskot/ tetap ada; hidupkan lagi dengan
+        # mengubah nilai ini ke True.
+        "mascot": False,
         "cta_variants": CTA_VARIANTS,
         "fallback_prompts": [],
         "autoshrink": False,
