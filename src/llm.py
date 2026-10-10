@@ -2203,7 +2203,11 @@ def _thread_system(brand_name: str, persona_prompt: str, category: str) -> str:
             "batasannya (tidak selalu berlaku di semua kasus)."
         )
         if category == "info_terkini":
-            cat_rules += " Sebut nama media sumbernya. Hanya fakta dari fakta_inti/blok pencarian."
+            cat_rules += (
+                " Sebut nama media sumbernya HANYA sebagai atribusi di AKHIR caption "
+                "(mis. \"sumber: detik.com\"); JANGAN menyebut media/sumber di dalam slide. "
+                "Hanya fakta dari fakta_inti/blok pencarian."
+            )
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
 === TUGAS: THREAD X/THREADS (miniblog yang berdiri sendiri, TANPA gambar) ===
@@ -2738,9 +2742,10 @@ def _generate_carousels(
     seen_topic: Dict[str, int] = {}
     for spec in specs:
         i = spec["index"]
-        t = results[i].topik.strip().lower()
-        if t in seen_topic:
-            print(f"   🔁 {spec['date']} kembar dengan hari lain; generate ulang dengan topik berbeda.")
+        t = results[i].topik.strip()
+        dup_of = next((k for k in seen_topic if _ratio(t, k) >= 0.75), None)
+        if dup_of is not None:
+            print(f"   🔁 {spec['date']} mirip ({dup_of[:40]}); generate ulang dengan topik berbeda.")
             ctx.banned_topics.append(results[i].topik)
             results[i] = _regen_one_day(
                 brand_name, persona_prompt, spec, ctx, search_block
