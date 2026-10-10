@@ -128,15 +128,50 @@ def main():
 
                 print("🧠 Menggunakan engine: Tech Bapak (llm)")
 
-            raw_plans = llm_engine.generate_weekly_plan(
-                brand_name,
-                persona,
-                start_date,
-                num_days=num_days,
-                previous_topics=history["topics"],
-                previous_visual_objects=history["visual_objects"],
-                previous_closings=history.get("closings"),
-            )
+            try:
+                raw_plans = llm_engine.generate_weekly_plan(
+                    brand_name,
+                    persona,
+                    start_date,
+                    num_days=num_days,
+                    previous_topics=history["topics"],
+                    previous_visual_objects=history["visual_objects"],
+                    previous_closings=history.get("closings"),
+                )
+            except Exception as e_batch:  # noqa: BLE001
+                # SATU hari bandel tidak boleh membunuh seminggu: selamatkan tanggal
+                # lain dengan mode per-hari; tanggal yang tetap menolak dilewati
+                # dan dilaporkan supaya operator bisa mengisi manual.
+                print(
+                    f"   ⚠️ Batch gagal ({str(e_batch)[:120]}); beralih ke mode per-hari."
+                )
+                from datetime import timedelta
+
+                raw_plans = []
+                skipped: List[str] = []
+                for i in range(num_days):
+                    d = start_date + timedelta(days=i)
+                    try:
+                        raw_plans.append(
+                            llm_engine.regenerate_single_day(
+                                brand_name,
+                                persona,
+                                d,
+                                previous_topics=history["topics"],
+                                previous_visual_objects=history["visual_objects"],
+                                previous_closings=history.get("closings"),
+                            )
+                        )
+                    except Exception as e_day:  # noqa: BLE001
+                        skipped.append(d.isoformat())
+                        print(f"   🚫 {d.isoformat()} dilewati: {str(e_day)[:120]}")
+                if skipped:
+                    print(
+                        "   ❗ Tanggal belum terisi (isi manual lewat reshuffle/regenerate): "
+                        + ", ".join(skipped)
+                    )
+                if not raw_plans:
+                    raise
 
             # C. Normalisasi key JSON dari Gemini agar cocok dengan database
             normalized_plans = [_normalize_plan_keys(p) for p in raw_plans]

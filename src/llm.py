@@ -2203,7 +2203,11 @@ def _thread_system(brand_name: str, persona_prompt: str, category: str) -> str:
             "batasannya (tidak selalu berlaku di semua kasus)."
         )
         if category == "info_terkini":
-            cat_rules += " Sebut nama media sumbernya. Hanya fakta dari fakta_inti/blok pencarian."
+            cat_rules += (
+                " Sebut nama media sumbernya HANYA sebagai atribusi di AKHIR caption "
+                "(mis. \"sumber: detik.com\"); JANGAN menyebut media/sumber di dalam slide. "
+                "Hanya fakta dari fakta_inti/blok pencarian."
+            )
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
 === TUGAS: THREAD X/THREADS (miniblog yang berdiri sendiri, TANPA gambar) ===
