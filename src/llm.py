@@ -67,6 +67,7 @@ from google.genai import types
 
 from . import trends
 from . import seo
+from . import dedup
 from pydantic import BaseModel, Field, ValidationError
 from tavily import TavilyClient
 
@@ -1299,6 +1300,14 @@ def _validate_carousel_day(
                 "info_terkini wajib memuat >= 2 fakta_inti konkret (angka, nama pihak, atau "
                 "mekanisme spesifik). Bila sumber terlalu tipis, pilih sudut lain yang lebih berisi."
             )
+
+    # ---- duplikat SEMANTIK vs riwayat (embedding, bukan ejaan) ----
+    _dup_sem = dedup.find_duplicate(day.topik, ctx.topics_seen[-80:])
+    if _dup_sem:
+        errors.append(
+            f'topik mirip makna dengan yang sudah ada: "{_dup_sem[:60]}". '
+            "Pilih subjek yang benar-benar berbeda."
+        )
 
     # ---- topik yang sudah ditolak fatal di batch ini ----
     for b in ctx.banned_topics:
@@ -2744,6 +2753,11 @@ def _generate_carousels(
         i = spec["index"]
         t = results[i].topik.strip()
         dup_of = next((k for k in seen_topic if _ratio(t, k) >= 0.75), None)
+        if dup_of is None:
+            dup_of = next(
+                (k for k in seen_topic if dedup.cosine(dedup.embed(t), dedup.embed(k)) >= dedup.DUP_COSINE),
+                None,
+            )
         if dup_of is not None:
             print(f"   🔁 {spec['date']} mirip ({dup_of[:40]}); generate ulang dengan topik berbeda.")
             ctx.banned_topics.append(results[i].topik)
@@ -2915,6 +2929,7 @@ FATAL_MARKERS = (
     "dibuka seperti berita",
     "EVERGREEN",
     "terlalu mirip dengan topik yang sudah ada",
+    "mirip makna dengan yang sudah ada",
     "POV Indonesia",
     "manfaat lokal tanpa dasar",
 )
