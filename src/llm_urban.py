@@ -44,6 +44,7 @@ from google.genai import types
 
 from . import trends
 from . import seo
+from . import dedup
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -693,6 +694,8 @@ class _Ctx:
         self.keyword_hints_block: str = ""
         # Tahap D: topik spesifik yang WAJIB dipakai (regenerate), None = bebas.
         self.specific_topic: Optional[str] = None
+        # Kandidat kisah dari pencarian internet (src/dedup.fetch_topic_seeds).
+        self.topic_seeds: List[str] = []
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -1540,6 +1543,7 @@ Aturan:
 def _shortlist_user(specs, ctx) -> str:
     cats = "\n".join(f"- {s['date'].isoformat()}: {s['category']}" for s in specs)
     hist = "\n".join(f"- {t}" for t in ctx.history_topics[:30]) or "- (belum ada)"
+    seeds = "\n".join(f"- {t}" for t in ctx.topic_seeds) or "- (tidak tersedia)"
     return f"""Hari yang harus diisi minggu ini:
 {cats}
 
@@ -1547,6 +1551,10 @@ def _shortlist_user(specs, ctx) -> str:
 
 KISAH YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):
 {hist}
+
+KANDIDAT DARI PENCARIAN INTERNET (kisah nyata terdokumentasi; boleh dipakai bila
+cocok dengan persona, dan WAJIB tetap diverifikasi keberadaannya):
+{seeds}
 """
 
 
@@ -1629,6 +1637,15 @@ def _run_pipeline(
                 print("   📈 Sinyal tren mingguan dimuat ke prompt pemilihan kisah.")
         except Exception as e:  # noqa: BLE001
             print(f"   ⚠️ Deteksi tren dilewati ({e}).")
+
+    # Gudang kisah dari internet bila memori model menipis (anti-fiksi).
+    if not ctx.topic_seeds:
+        try:
+            ctx.topic_seeds = dedup.fetch_topic_seeds("urban_stories", k=6)
+            if ctx.topic_seeds:
+                print(f"   🌐 {len(ctx.topic_seeds)} kandidat kisah dari pencarian internet.")
+        except Exception as e:  # noqa: BLE001
+            print(f"   ⚠️ Pencarian kandidat kisah dilewati ({e}).")
 
     # Tahap B: kandidat kisah mingguan (skip untuk regenerate 1 hari / batch kecil).
     if not specific_topic and len(specs) >= 3 and not ctx.weekly_candidates:
