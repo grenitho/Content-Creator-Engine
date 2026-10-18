@@ -956,6 +956,40 @@ def _scene_user(slides: List[str], feedback: List[str], cover_first: bool = Fals
 #   hard : selalu salah, wajib diperbaiki
 #   soft : mutu/kemiripan; diperbaiki kalau bisa, tapi boleh dipakai bila percobaan habis
 # ==========================================
+# ==========================================
+# ANTI-SLOP: pola tulisan khas AI (adaptasi Wikipedia "Signs of AI writing",
+# blader/humanizer (MIT), dan poros prose-linter; dipetakan ke padanan Indonesia).
+# HARD = ditolak validator; SOFT = peringatan.
+# ==========================================
+AI_TELLS_HARD = (
+    r"turut (?:serta )?meramaikan|ikut meramaikan",
+    r"membuka wawasan|menambah wawasan kita",
+    r"perlu (?:untuk )?diketahui|perlu dicatat",
+    r"tak dapat dipungkiri|tidak dapat dipungkiri",
+    r"menjadi sorotan (?:publik|warga|masyarakat)?",
+    r"menghadirkan (?:solusi|inovasi|pengalaman|terobosan)",
+    r"hadir sebagai (?:solusi|jawaban)",
+    r"secara signifikan",
+    r"diharapkan (?:dapat|bisa|akan)",
+    r"di era (?:yang )?(?:serba|digital|modern)",
+    r"tidak hanya .{0,60} (?:tetapi|tapi) juga",
+    r"baik .{0,40} maupun",
+    r"tanpa disadari,",
+    r"perlahan (?:tapi )?pasti,",
+)
+AI_TELLS_SOFT = (
+    r"selain itu,",
+    r"pada dasarnya,",
+    r"secara umum,",
+    r"dengan kata lain,",
+    r"seiring (?:dengan )?perkembangan",
+    r"tak kalah (?:penting|menarik)",
+    r"perlu (?:kita )?ingat bahwa",
+)
+_AI_TELLS_HARD_RE = re.compile("|".join(AI_TELLS_HARD), re.I)
+_AI_TELLS_SOFT_RE = re.compile("|".join(AI_TELLS_SOFT), re.I)
+
+
 def _validate_carousel_day(
     day: CarouselDay, spec: Dict[str, Any], ctx: _Ctx
 ) -> Tuple[List[str], List[str]]:
@@ -979,6 +1013,12 @@ def _validate_carousel_day(
                 "disebut sekali sebagai atribusi di caption atau slide penutup."
             )
     nb = len(day.bagian_slide)
+
+    # ---- anti-slop: pola khas AI (hard untuk urban juga) ----
+    for m in _AI_TELLS_HARD_RE.finditer(" ".join(slides + [day.caption_isi])):
+        hard.append(f'kalimat khas AI terlarang muncul: "{m.group(0)}".')
+    for m in _AI_TELLS_SOFT_RE.finditer(" ".join(slides + [day.caption_isi])):
+        soft.append(f'frasa khas AI sebaiknya dihindari: "{m.group(0)}".')
     cat = spec.get("category")
 
     # ---- judul cover (slide sampul) ----

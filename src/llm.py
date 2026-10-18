@@ -2934,6 +2934,39 @@ FATAL_MARKERS = (
     "manfaat lokal tanpa dasar",
 )
 
+# ==========================================
+# ANTI-SLOP: pola tulisan khas AI (adaptasi Wikipedia "Signs of AI writing",
+# blader/humanizer (MIT), dan poros prose-linter; dipetakan ke padanan Indonesia).
+# HARD = ditolak validator; SOFT = peringatan.
+# ==========================================
+AI_TELLS_HARD = (
+    r"turut (?:serta )?meramaikan|ikut meramaikan",
+    r"membuka wawasan|menambah wawasan kita",
+    r"perlu (?:untuk )?diketahui|perlu dicatat",
+    r"tak dapat dipungkiri|tidak dapat dipungkiri",
+    r"menjadi sorotan (?:publik|warga|masyarakat)?",
+    r"menghadirkan (?:solusi|inovasi|pengalaman|terobosan)",
+    r"hadir sebagai (?:solusi|jawaban)",
+    r"secara signifikan",
+    r"diharapkan (?:dapat|bisa|akan)",
+    r"di era (?:yang )?(?:serba|digital|modern)",
+    r"tidak hanya .{0,60} (?:tetapi|tapi) juga",
+    r"baik .{0,40} maupun",
+    r"tanpa disadari,",
+    r"perlahan (?:tapi )?pasti,",
+)
+AI_TELLS_SOFT = (
+    r"selain itu,",
+    r"pada dasarnya,",
+    r"secara umum,",
+    r"dengan kata lain,",
+    r"seiring (?:dengan )?perkembangan",
+    r"tak kalah (?:penting|menarik)",
+    r"perlu (?:kita )?ingat bahwa",
+)
+_AI_TELLS_HARD_RE = re.compile("|".join(AI_TELLS_HARD), re.I)
+_AI_TELLS_SOFT_RE = re.compile("|".join(AI_TELLS_SOFT), re.I)
+
 _LUAR_RE = re.compile(
     r"(Australia|Amerika|United States|\bAS\b|Jepang|Jerman|China|Tiongkok|Korea|Inggris|"
     r"Eropa|Singapura|Belanda|Skandinavia|Denmark|Norwegia|Kanada|India|Vietnam|Thailand)",

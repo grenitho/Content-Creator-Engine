@@ -145,3 +145,20 @@ tim sudah bekerja. Plan lama tanpa field itu tetap dirender normal.
 - Catatan jujur: pada satu run, penempatan kws[0] di tweet 1 masih bisa lolos lewat jalur
   best-effort (ekor retry yang memang ada di codebase ini untuk semua aturan); prompt
   thread sudah diperketat untuk memperkecil ekor tersebut.
+
+---
+
+## Anti-slop (paket `AI_TELLS` + `scripts/slop_score.py`)
+
+Sumber pola: Wikipedia *"Signs of AI writing"* (CC BY-SA), `blader/humanizer` (MIT),
+dan poros penilaian prose-linter (plain words / human voice / structure / cleanliness),
+dipetakan ke padanan bahasa Indonesia dan persona brand.
+
+- `AI_TELLS_HARD` (14 pola regex): muncul di slide/caption/thread = hard error validator
+  (llm & llm_urban). Contoh: "turut meramaikan", "membuka wawasan", "perlu diketahui",
+  "tak dapat dipungkiri", "menghadirkan solusi", "secara signifikan", "diharapkan dapat".
+- `AI_TELLS_SOFT` (7 pola): peringatan, tidak membatalkan.
+- `scripts/slop_score.py <mulai> <akhir>`: skor 0-100 per draft (sadar-persona: poros
+  suara bapak = orang-pertama + kosakata warung; poros suara urban = spesifisitas
+  nama/tahun + bebas bahasa brosur). Alat ukur tren mingguan, bukan gerbang.
+- Baseline setelah pemasangan: bapakgaptek 86.5, Urban Stories 87.9.
