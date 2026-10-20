@@ -2923,6 +2923,8 @@ FATAL_MARKERS = (
     "orang pertama",
     "sudut pandang pertama",
     "penanda waktu sesaat",
+    "jumlah slide_texts",
+    "jumlah slide harus",
     "penanda peluncuran",
     "hedge sumber",
     "kosakata obrolan",
