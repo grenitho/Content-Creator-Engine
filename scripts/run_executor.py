@@ -77,6 +77,20 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
                 f"image_prompts ({len(prompts)}). Data tidak valid."
             )
 
+        # Sabuk pengaman batas media group Telegram (maks 10): bila plan terlanjur
+        # berisi lebih, LIPAT slide kelebihan ke slide penutup (teks digabung, prompt
+        # terakhir dibuang) supaya informasi tidak hilang dan posting tidak gagal.
+        if len(slide_texts) > 10 or len(prompts) > 10:
+            n = min(len(slide_texts), len(prompts))
+            while n > 10:
+                slide_texts[n - 2] = slide_texts[n - 2] + " " + slide_texts[n - 1]
+                slide_texts.pop()
+                prompts.pop()
+                n -= 1
+            print(
+                f"   ⚠️ Plan berisi >10 slide; dilipat menjadi {len(slide_texts)} slide "
+                "(teks digabung ke slide sebelumnya, tidak ada informasi dibuang)."
+            )
         # Validasi dini (SEBELUM membuang kuota gambar): batas media group Telegram + data kosong.
         if not (2 <= len(prompts) <= 10):
             raise Exception(
