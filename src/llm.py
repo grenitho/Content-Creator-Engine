@@ -1515,8 +1515,10 @@ def _validate_carousel_day(
                 'rumus pembuka template terdeteksi (waktu+saya / "kalau saya tidak salah" / '
                 '"saya tadi ngira"); buka dari benda, orang, atau kejadian spesifik yang bisa dilihat.'
             )
+        # Pengulangan situasi = peringatan (dunia persona memang rumah/keluarga);
+        # yang fatal adalah RUMUS kalimat dan kemiripan makna pembuka.
         for _cf in openers.conflicts(_hook0, day.momen_narator, day.tanggal):
-            errors.append("situasi pembuka terpakai ulang: " + _cf)
+            warnings.append("situasi pembuka terpakai ulang: " + _cf)
         _dup_hook = next(
             (h for h in ctx.hooks_seen[-30:]
              if dedup.cosine(dedup.embed(_hook0), dedup.embed(h)) >= 0.82),
@@ -2161,6 +2163,18 @@ def _carousel_system(
         history += (
             "\nSITUASI PEMBUKA YANG SUDAH DIPAKAI PEKAN INI (jangan dipakai ulang, "
             "termasuk variasi katanya):\n" + "\n".join(f"- {t}" for t in _situ) + "\n"
+        )
+    _recent_tags = set()
+    for _e in openers.load_history()[-6:]:
+        _recent_tags.update(_e.get("tags") or [])
+    _all_pool = PEMICU_POOL.get("tips_hp", []) + PEMICU_POOL.get("info_teknologi", [])
+    _fresh = [x for x in _all_pool if not (openers.tags_of(x) & _recent_tags)]
+    if _fresh:
+        history += (
+            "\nPINTU MASUK YANG MASIH SEGAR (pilih salah satu, atau ciptakan sendiri "
+            "selama tag lokasi/orang/waktunya berbeda dari yang sudah dipakai):\n"
+            + "\n".join(f"- {x}" for x in random.sample(_fresh, k=min(6, len(_fresh))))
+            + "\n"
         )
     if ctx.banned_topics:
         history += (
@@ -2965,7 +2979,6 @@ FATAL_MARKERS = (
     "sudut pandang pertama",
     "penanda waktu sesaat",
     "rumus pembuka",
-    "situasi pembuka",
     "pembuka terlalu mirip",
     "jumlah slide_texts",
     "jumlah slide harus",
