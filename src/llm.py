@@ -68,6 +68,7 @@ from google.genai import types
 from . import trends
 from . import seo
 from . import dedup
+from . import openers
 from pydantic import BaseModel, Field, ValidationError
 from tavily import TavilyClient
 
@@ -1113,6 +1114,7 @@ class _Ctx:
             self.closings_seen.append(day.slide_texts[-1])
             self.hooks_seen.append(day.slide_texts[0])
             _save_hook_history(self.hooks_seen)
+            openers.record(day.tanggal, day.slide_texts[0], day.momen_narator)
         # Tahap B: tandai kandidat mingguan yang dipakai hari ini supaya hari lain
         # di batch yang sama tidak memakai kandidat yang sama.
         if self.weekly_candidates:
@@ -1504,6 +1506,28 @@ def _validate_carousel_day(
                 )
                 break
 
+    # ---- pembuka anti-template (v12) ----
+    if slides:
+        _hook0 = slides[0]
+        _cap_first = (day.caption_isi or "").split(".")[0]
+        if openers.FORMULA_OPENERS.search(_hook0) or openers.FORMULA_OPENERS.search(_cap_first):
+            errors.append(
+                'rumus pembuka template terdeteksi (waktu+saya / "kalau saya tidak salah" / '
+                '"saya tadi ngira"); buka dari benda, orang, atau kejadian spesifik yang bisa dilihat.'
+            )
+        for _cf in openers.conflicts(_hook0, day.momen_narator, day.tanggal):
+            errors.append("situasi pembuka terpakai ulang: " + _cf)
+        _dup_hook = next(
+            (h for h in ctx.hooks_seen[-30:]
+             if dedup.cosine(dedup.embed(_hook0), dedup.embed(h)) >= 0.82),
+            None,
+        )
+        if _dup_hook:
+            errors.append(
+                f'pembuka terlalu mirip dengan pembuka sebelumnya: "{_dup_hook[:60]}". '
+                "Cari pintu masuk yang benar-benar berbeda."
+            )
+
     # ---- suara manusia (v11) ----
     if slides:
         hook = slides[0]
@@ -1813,6 +1837,10 @@ def _validate_thread(
     if t_hits:
         errors.append(
             f"kata/ungkapan terkejut dilarang di thread: {t_hits}. Tulis tenang dan natural, tanpa seruan."
+        )
+    if tweets and openers.FORMULA_OPENERS.search(tweets[0]):
+        problems.append(
+            "tweet 1 memakai rumus pembuka template; buka dari benda/kejadian spesifik."
         )
     fp_t = [t for t in tweets if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
     if len(fp_t) < 2:
@@ -2128,6 +2156,12 @@ def _carousel_system(
         )
     if ctx.keyword_hints_block:
         history += "\n" + ctx.keyword_hints_block + "\n"
+    _situ = openers.recent_situations(7)
+    if _situ:
+        history += (
+            "\nSITUASI PEMBUKA YANG SUDAH DIPAKAI PEKAN INI (jangan dipakai ulang, "
+            "termasuk variasi katanya):\n" + "\n".join(f"- {t}" for t in _situ) + "\n"
+        )
     if ctx.banned_topics:
         history += (
             "\nTOPIK YANG DILARANG DIPAKAI/DIULANG DI BATCH INI (sudah ditolak atau sudah dipakai):\n"
@@ -2560,6 +2594,13 @@ def _build_day_specs(
     specs: List[Dict[str, Any]] = []
     for i in range(num_days):
         pool = PEMICU_POOL[categories[i]]
+        # rotasi lintas hari: buang pemicu yang tag situasinya baru saja terpakai
+        recent_tags = set()
+        for e in openers.load_history()[-6:]:
+            recent_tags.update(e.get("tags") or [])
+        if recent_tags:
+            tagged = [p for p in pool if not (openers.tags_of(p) & recent_tags)]
+            pool = tagged or pool
         fresh = [p for p in pool if p not in used_pemicu] or pool
         pemicu = random.choice(fresh)
         used_pemicu.add(pemicu)
@@ -2923,6 +2964,9 @@ FATAL_MARKERS = (
     "orang pertama",
     "sudut pandang pertama",
     "penanda waktu sesaat",
+    "rumus pembuka",
+    "situasi pembuka",
+    "pembuka terlalu mirip",
     "jumlah slide_texts",
     "jumlah slide harus",
     "penanda peluncuran",

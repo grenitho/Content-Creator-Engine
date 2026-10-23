@@ -14,7 +14,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from src import db, llm  # noqa: E402
+from src import db, llm, openers  # noqa: E402
 
 
 def audit_row(topik: str, slides, caption: str, engine: str = "tech_bapak"):
@@ -30,6 +30,10 @@ def audit_row(topik: str, slides, caption: str, engine: str = "tech_bapak"):
     # Gerbang suara hanya untuk engine tech (persona bapak-bapak). Urban punya
     # narator serius dengan aturan suara sendiri.
     if engine == "tech_bapak":
+        for idx in (0, 1):
+            if idx < len(slides) and openers.FORMULA_OPENERS.search(slides[idx]):
+                hard.append(f"pembuka template di slide {idx+1}: \"{slides[idx][:40]}...\"")
+                break
         fp = [t for t in slides if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
         if len(fp) < 2:
             hard.append(f"suara persona hilang: hanya {len(fp)} slide orang pertama")

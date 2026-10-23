@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src import db  # noqa: E402
 from src import llm as L  # noqa: E402
+from src import openers as O  # noqa: E402
 
 WARUNG = ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin", "bareng", "ngopi")
 FP = re.compile(r"\b(saya|aku|istri|anak|keponakan|mertua)\b", re.I)
@@ -46,6 +47,8 @@ def score_text(slides, caption: str, thread: str = "", engine: str = "tech_bapak
         v += 15 if len(concr) >= 2 else (8 if len(concr) == 1 else 0)
         v += 10 if not re.search(r"(menghadirkan|meramaikan|sorotan|warisan budaya)", body_slides, re.I) else 0
     hard = len(L._AI_TELLS_HARD_RE.findall(all_text))
+    if slides and O.FORMULA_OPENERS.search(slides[0]):
+        hard += 1  # pembuka template = slop suara
     soft = len(L._AI_TELLS_SOFT_RE.findall(all_text))
     cliches = sum(1 for c in L.AI_CLICHES if c in all_text.lower())
     v -= 12 * hard + 5 * soft + 10 * cliches
