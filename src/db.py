@@ -266,10 +266,17 @@ def update_specific_day_plan(
 
     # supabase-py tidak mengisi response.count kecuali diminta; cek data yang dikembalikan.
     if not response.data:
-        print(
-            f"⚠️ Peringatan: Tidak ada data yang diupdate. Pastikan tanggal {target_date} "
-            f"sudah ada di database untuk brand ini."
-        )
+        # Baris untuk tanggal ini BELUM ADA -> INSERT, bukan lolos diam-diam.
+        # (Insiden 2026-10-24: reshuffle 3 hari bolong mencetak "tersimpan" padahal
+        # UPDATE menulis 0 baris; konten hasil generasi hilang.)
+        row = dict(update_fields, brand_id=brand_id, tanggal_rencana=target_date.isoformat())
+        inserted = supabase.table("content_plans").insert(row).execute()
+        if not inserted.data:
+            raise Exception(
+                f"❌ {target_date}: baris tidak ada dan INSERT juga gagal untuk brand ini. "
+                "Periksa skema/izin role."
+            )
+        print(f"➕ {target_date}: baris belum ada -- di-INSERT sebagai draft baru.")
 
 
 # ==========================================
