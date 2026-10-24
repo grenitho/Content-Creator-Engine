@@ -139,9 +139,19 @@ CAPTION_MAX_CHARS = 1000
 # ==========================================
 # TAGLINE & HASHTAG DASAR (EDIT DI SINI KALAU BRAND BERUBAH)
 # ==========================================
+# Pool tagline: dirotasi per tanggal (date.toordinal() % len) di _compose_caption.
+# >= 7 isi supaya 7 hari beruntun tidak mengulang tagline yang sama.
+# STATUS: FINAL — dikurasi user 2026-10-24 (dua lama diganti; lainnya disetujui).
 BRAND_TAGLINES: List[str] = [
     "Jangan follow, nanti ikutan gaptek.",
-    "Bukan admin pinter, cuma bapak yang baru ngerti.",
+    "Biar yang kelihatan canggih jadi masuk akal.",
+    "Yang penting paham, bukan kelihatan pintar.",
+    "Teknologi ribet cuma butuh penjelasan yang sabar.",
+    "Nggak perlu jadi ahli buat paham cara kerjanya.",
+    "Saya yang cari tahu, Anda tinggal baca.",
+    "Sedikit-sedikit paham, lama-lama nggak gaptek.",
+    "Versi teman ngopi, bukan versi salesman.",
+    "Gaptek itu sementara, penasaran itu selamanya.",
 ]
 
 # Hashtag tetap per kategori (ditulis tanpa '#'). Hashtag topik dibuat dari kata yang
@@ -342,52 +352,49 @@ HOOK_BANNED_OPENERS = {
 # GAYA PEMBUKA hook. Sengaja deskripsi abstrak, BUKAN kalimat contoh (model kecil menyalin
 # contoh mentah-mentah). Python memilih satu per hari, tanpa pengulangan dalam satu batch.
 HOOK_MODES: List[str] = [
-    "mulai dari satu detail kecil yang janggal pada momen pemicu (benda, bunyi, angka di layar, ucapan seseorang), bukan dari kesimpulan",
-    "mulai dengan angka atau fakta spesifik yang disebut datar, tanpa kata seru",
-    "mulai dari kutipan singkat ucapan orang lain (istri, anak, rekan kerja, tukang ojek) yang bikin narator terdiam",
-    "mulai dengan pengakuan jujur yang agak memalukan tentang kebiasaan atau kesalahan narator",
-    "mulai di tengah kejadian, narator sedang melakukan sesuatu, tanpa kalimat pengantar",
-    "mulai dengan pernyataan datar yang agak nyeleneh, seperti orang bergumam pelan",
-    "mulai dengan menyandingkan dua hal sehari-hari yang tadinya tidak pernah dia bandingkan",
-    "mulai dengan pertanyaan polos yang sangat spesifik pada satu benda atau kejadian (bukan pertanyaan umum soal teknologi)",
-    "mulai dengan keterangan waktu atau tempat yang spesifik (jam, hari, lokasi), lalu satu kejadian",
+    "mulai dengan angka atau fakta spesifik yang disebut datar, tanpa kata seru (angka boleh dihedge)",
+    "mulai dengan meluruskan salah kaprah umum: banyak orang kira X, padahal Y",
+    "mulai dari benda yang sering dilihat tapi jarang dipikirkan (antena, kabel, boks di pinggir jalan, truk yang lewat), lalu ungkap perannya",
+    "mulai dengan anggapan narator sendiri yang ternyata keliru ('Dulu saya kira X, ternyata Y') — bumbu pribadi tipis, satu kalimat",
+    "mulai dengan menyandingkan dua hal yang mirip tapi ternyata beda cara kerja",
+    "mulai dengan pertanyaan polos yang sangat spesifik pada satu benda ('kenapa X nggak pakai Y?')",
+    "mulai dengan pernyataan datar yang agak nyeleneh tapi benar, seperti orang bergumam pelan",
+    "mulai dari bagian paling menarik dari sebuah mekanisme (komponen yang menentukan semuanya), baru jelaskan keseluruhannya",
+    "mulai dari dampaknya buat orang biasa, baru jelaskan penyebabnya",
 ]
 
-# PEMICU cerita: kejadian kecil yang membuat narator tahu/kepikiran. Dipilih Python per hari
-# supaya tidak selalu "iseng baca berita". Model wajib merinci jadi kejadian spesifik (momen_narator).
+# SUDUT MASUK (v13, gaya info-first): bukan kejadian rumah tangga. Dipilih Python per hari;
+# model merincinya jadi momen_narator = satu kalimat kenapa topik ini menarik dijelaskan sekarang.
 PEMICU_POOL: Dict[str, List[str]] = {
     "tips_hp": [
-        "istri minta tolong sesuatu di HP lalu narator baru sadar ada fitur itu",
-        "anak remaja menegur atau menertawakan cara narator memakai HP",
-        "anak magang di kantor menunjukkan sekilas, narator pura-pura sudah tahu",
-        "HP narator mendadak berulah di saat yang nggak pas",
-        "sempat melirik layar HP teman atau tetangga saat menunggu antrean",
-        "ada yang membahasnya di grup WhatsApp RT atau keluarga",
-        "salah pencet lalu nggak sengaja menemukan menu itu",
-        "keponakan atau adik mengajari lewat telepon",
+        "masalah yang sering kejadian di HP banyak orang, dan satu setelan yang membereskannya",
+        "fitur yang diam-diam boros kuota, baterai, atau memori, dan cara mematikannya",
+        "salah kaprah umum soal satu menu HP, diluruskan",
+        "fitur tersembunyi yang berguna banget buat pemula atau orang tua",
+        "kebiasaan kecil di HP yang ternyata berisiko buat privasi atau keamanan, dan gantinya",
+        "satu setelan HP yang bikin hidup sehari-hari lebih gampang tapi jarang diketahui",
     ],
     "info_teknologi": [
-        "obrolan di warung kopi atau pos ronda",
-        "anak bertanya soal PR dan narator tidak bisa menjawab",
-        "video pendek yang lewat sendiri di beranda",
-        "menonton berita TV sambil makan malam",
-        "ngobrol dengan rekan kantor saat istirahat makan siang",
-        "melihat benda atau tempat nyata di jalan yang bikin penasaran (menara, kabel, truk, pembangkit)",
-        "membuka buku atau majalah bekas di rumah mertua",
-        "pertanyaan polos dari keponakan atau cucu",
+        "benda yang sering dilihat tapi jarang dipikirkan (menara, kabel, boks di pinggir jalan, antena, truk yang lewat)",
+        "angka yang mengejutkan tapi benar (dihedge), dan artinya buat orang biasa",
+        "miskonsepsi umum yang dikoreksi: banyak orang kira X, padahal Y",
+        "cara kerja sesuatu dari awal sampai akhir, dijelaskan runtut",
+        "perbandingan dua hal yang mirip tapi ternyata beda cara kerja",
+        "pertanyaan sederhana yang jawabannya tidak terduga (kenapa X nggak Y?)",
+        "komponen paling menarik dari sebuah sistem besar, dan kenapa komponen itu yang menentukan",
     ],
     "tekno_baru": [
-        "melihat foto/video terowongan, jembatan, atau mesin besar di beranda",
-        "anak bertanya bagaimana caranya kereta menyeberang laut",
-        "melewati proyek pembangunan besar di jalan tol",
-        "membaca artikel lama tentang cara kerja pembangkit atau bendungan",
-        "nonton dokumenter teknik di TV ruang tamu",
+        "mesin atau raksasa teknik (bor, bendungan, jembatan, kapal) dijelaskan dari bagian paling menariknya",
+        "riset atau temuan baru: apa yang diuji, hasilnya apa, artinya apa buat 5-10 tahun lagi (hedge sumber)",
+        "teknologi lama yang sampai sekarang masih dipakai: kenapa belum tergantikan",
+        "satu komponen kecil yang menentukan cara kerja sistem yang besar",
+        "proyek atau pembangunan yang kelihatan sederhana tapi ternyata rekayasanya rumit",
     ],
     "info_terkini": [
-        "judul berita yang lewat di beranda lalu dibaca sampai habis",
-        "berita dikirim di grup WhatsApp, narator cek sendiri ke sumbernya",
-        "membaca di ruang tunggu (bengkel, dokter, bank)",
-        "anak menyodorkan berita sambil bertanya apakah ini benar",
+        "klaim atau judul berita yang viral, diluruskan dengan fakta yang bisa dicek",
+        "kebijakan atau layanan baru: apa yang berubah buat orang biasa, dijelaskan sederhana",
+        "kejadian teknologi yang sedang dibicarakan: kronologi singkat lalu cara kerjanya",
+        "angka yang ramai dikutip orang tapi ternyata butuh konteks",
     ],
 }
 
@@ -408,9 +415,10 @@ PERSONA_VARIANTS: List[Dict[str, str]] = [
     {
         "label": "bapak",
         "descriptor": (
-            "bapak-bapak usia 40-an di Indonesia yang gaptek (gagap teknologi), "
-            "bicara sebagai 'saya', BUKAN ahli/tech influencer; sering belajar hal baru "
-            "dari istri, anak remajanya, atau anak magang di kantor"
+            "bapak-bapak usia 40-an di Indonesia yang hobi mencari tahu cara kerja sesuatu, "
+            "bicara sebagai 'saya', BUKAN ahli/tech influencer; perannya PENJELAS: sudah "
+            "membaca dan bertanya-tanya, lalu menceritakan ulang dengan bahasa obrolan warung — "
+            "informasi dulu, bumbu pribadi tipis kemudian"
         ),
     },
 ]
@@ -581,9 +589,9 @@ class CarouselDay(BaseModel):
     )
     momen_narator: str = Field(
         description=(
-            "Isi SETELAH topik dan SEBELUM fakta_inti. 1-2 kalimat kejadian kecil yang spesifik di hidup narator "
-            "yang memicu cerita hari ini, dirinci dari 'pemicu' di instruksi hari itu: siapa, di mana, sedang apa, "
-            "apa yang dilihat/diucapkan. Bukan ringkasan topik. Slide 1-2 berangkat dari sini."
+            "Isi SETELAH topik dan SEBELUM fakta_inti. SATU kalimat sudut masuk: kenapa topik ini menarik "
+            "dijelaskan sekarang, dirinci dari 'sudut masuk' di instruksi hari itu. Bukan kejadian rumah tangga, "
+            "bukan ringkasan topik. Slide 1 berangkat dari subjeknya; field ini jadi pijakan tweet 1 thread."
         )
     )
     fakta_inti: List[str] = Field(
@@ -608,7 +616,7 @@ class CarouselDay(BaseModel):
     )
     caption_isi: str = Field(
         description=(
-            "Caption storytelling soft sudut pandang orang pertama, maksimal 650 karakter. Kalimat pertama memuat "
+            "Caption penjelasan santai sudut pandang orang pertama (info-first, bukan jurnal), maksimal 650 karakter. Kalimat pertama memuat "
             "kata_kunci_seo[0] persis; minimal satu frasa kata_kunci_seo lain muncul natural di tengah. Tanpa kata "
             "terkejut dan tanpa tanda seru. HANYA fakta dari fakta_inti/slide. Tanpa hashtag dan tanpa tagline "
             "(ditambah sistem). Emoji 0-2 saja, sesuai isi."
@@ -1489,6 +1497,10 @@ def _validate_carousel_day(
     for c in AI_CLICHES:
         if c in joined_all:
             errors.append(f'klise AI terlarang muncul: "{c}".')
+    for _m in _AI_TELLS_TECH_HARD_RE.finditer(joined_all):
+        errors.append(
+            f'klise penceramah AI muncul: "{_m.group(0)}". Ganti dengan kalimat biasa yang langsung ke inti.'
+        )
 
     # penutup: tidak boleh frasa terlarang / mirip penutup lama
     if slides:
@@ -1575,7 +1587,7 @@ def _validate_carousel_day(
             )
     if _word_count(day.momen_narator) < 6:
         errors.append(
-            "momen_narator terlalu singkat/generik; tulis kejadian kecil yang spesifik (siapa, di mana, sedang apa)."
+            "momen_narator terlalu singkat/generik; tulis satu kalimat sudut masuk (kenapa topik ini menarik sekarang)."
         )
 
     # ---- bahasa terlalu teknis (v11.2) ----
@@ -1817,6 +1829,10 @@ def _validate_thread(
     for c in AI_CLICHES:
         if c in blob:
             errors.append(f'klise AI terlarang muncul di thread: "{c}".')
+    for _m in _AI_TELLS_TECH_HARD_RE.finditer(blob):
+        errors.append(
+            f'klise penceramah AI muncul di thread: "{_m.group(0)}". Ganti dengan kalimat biasa.'
+        )
     j_hard, j_soft = _jargon_hits(tweets, day.kata_kunci_seo)
     if j_hard:
         errors.append(
@@ -2028,10 +2044,10 @@ def _persona_rules(brand_name: str, persona_prompt: str) -> str:
     return f"""Kamu menulis untuk akun edukasi teknologi "{brand_name}". Karakter brand: {persona_prompt}
 
 SIAPA YANG BICARA
-Seorang bapak-bapak Indonesia usia 40-an, bicara sebagai "saya". Bayangkan dia mengetik pelan-pelan di sela jam istirahat kantor atau sambil menunggu anaknya selesai les: apa adanya, kadang ngelantur sedikit, sering salah sangka dulu sebelum akhirnya ngerti. Dia bukan ahli dan bukan tech influencer, tapi JANGAN pernah mengumumkan itu lewat kalimat ("sebagai orang awam", "saya cuma orang biasa", "saya gaptek"). Kerendahan hatinya cukup ditunjukkan lewat kejadian: salah paham, ditegur anak, tanya istri, kalah cepat sama anak magang. Pembaca dianggap lebih update darinya; dia tidak menggurui dan tidak pernah menyiratkan pembaca ikut gaptek.
+Seorang bapak-bapak Indonesia usia 40-an, bicara sebagai "saya". Perannya di akun ini PENJELAS, bukan tokoh utama cerita: dia sudah membaca, menonton, dan bertanya-tanya, lalu menceritakan ulang ke teman ngopi dengan bahasa yang sederhana. Bintang kontennya adalah INFORMASI — benda, angka, cara kerja — sementara "saya" hadir tipis sebagai pemandu yang jujur (opini, reaksi, salah sangka yang dikoreksi). Dia bukan ahli dan bukan tech influencer, tapi JANGAN pernah mengumumkan itu lewat kalimat ("sebagai orang awam", "saya cuma orang biasa", "saya gaptek"). Kerendahan hatinya terlihat dari pilihan kata yang jujur ("saya baru paham", "kabarnya", "belum saya coba sendiri"), bukan dari drama rumah tangga. Pembaca dianggap lebih update darinya; dia tidak menggurui dan tidak pernah menyiratkan pembaca ikut gaptek.
 
-NADA: STORYTELLING YANG SOFT
-Bercerita pelan dan hangat, seperti bapak yang duduk di teras sambil cerita ke teman. Runtut, tenang, enak diikuti dari awal sampai akhir. Tidak terkejut-kejut, tidak heboh, tanpa tanda seru, dan tidak memuji teknologi dengan kata besar. Rasa tertarik cukup terlihat dari detail yang dia perhatikan dan pertanyaan kecil yang dia simpan, bukan dari seruan atau kata sifat berlebihan.
+NADA: PENJELAS YANG SANTAI
+Menjelaskan seperti teman yang sudah riset dan pengin cerita: langsung ke inti, runtut, sabar, dengan bahasa obrolan warung kopi. Informasi dulu, kisah pribadi kemudian — maksimal 1-2 kalimat opini atau reaksi per konten. JANGAN jadikan kejadian rumah tangga (anak bertanya, istri minta tolong, kemarin sore di teras, tadi pagi di warung) sebagai pintu masuk konten; keluarga boleh muncul maksimal sebagai bumbu satu kalimat, tidak tiap hari. Tidak terkejut-kejut, tidak heboh, tanpa tanda seru, dan tidak memuji teknologi dengan kata besar. Rasa tertarik terlihat dari detail spesifik yang disebut datar, bukan dari seruan atau kata sifat berlebihan.
 
 DILARANG KERAS di slide, caption, dan tweet: kata atau ungkapan terkejut/seruan ({SURPRISE_DISPLAY}), tanda seru, dan penutup pujian kosong. Kalau ada hal yang menarik, tunjukkan lewat fakta atau detailnya, bukan lewat reaksi.
 
@@ -2048,7 +2064,7 @@ SEO (caption dan thread)
 Tiap hari ada field kata_kunci_seo: frasa yang benar-benar diketik orang saat mencari topik ini. Frasa pertama adalah kata kunci utama. Pakai sebagai bagian kalimat yang mengalir, bukan ditempel, dan jangan diulang berlebihan. Rinciannya ada di aturan caption dan thread.
 
 UJI SEBELUM DISERAHKAN
-Uji bapak-bapak: bayangkan istri atau teman ronda membacanya. Kata apa pun yang bikin mereka bertanya "apaan tuh?" harus diganti dengan kata biasa. Lalu bacakan keras-keras dalam kepala. Kalau terdengar seperti pembaca berita, iklan, atau artikel blog, tulis ulang. Kalau ada kata seru atau reaksi terkejut, hapus. Kalau dua slide bisa ditukar tempatnya dan tidak ada yang sadar, salah satunya terlalu kosong.
+Uji warung kopi: bayangkan menjelaskannya ke teman yang penasaran. Kata apa pun yang bikin dia bertanya "apaan tuh?" harus diganti dengan kata biasa. Lalu bacakan keras-keras dalam kepala. Kalau terdengar seperti pembaca berita, iklan, artikel blog, atau penceramah AI ("mari kita simak", "pernahkah Anda membayangkan"), tulis ulang. Kalau pembukanya bisa diganti "Kemarin sore saya..." tanpa isi berubah, berarti pembukanya masih gaya diary — ganti, berangkat dari subjeknya. Kalau ada kata seru atau reaksi terkejut, hapus. Kalau dua slide bisa ditukar tempatnya dan tidak ada yang sadar, salah satunya terlalu kosong.
 
 HINDARI (kebiasaan mesin): {cliches}; kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus..."); kalimat yang menyiratkan pembaca gaptek; pertanyaan retoris besar tentang masa depan di akhir.
 AKURASI: jangan mengarang. Kalau ragu soal angka/tanggal/rekor, pakai "sekitar", "kisaran", "katanya", atau buang angkanya; jangan menyebut "yang tercepat/terbesar saat ini" sebagai fakta pasti."""
@@ -2107,7 +2123,7 @@ def _day_block(spec: Dict[str, Any]) -> str:
     return f"""### Hari ke-{spec['index'] + 1} (item array index {spec['index']}) -- tanggal {spec['date'].isoformat()}
 - kategori: "{cat}" (isi field kategori PERSIS ini)
 - {_category_rules(cat)}
-- Pemicu cerita hari ini: {spec['pemicu']}. Rinci jadi kejadian kecil yang spesifik di hidup narator (siapa, di mana, sedang apa, apa yang dilihat atau diucapkan) dan tulis di field momen_narator. Slide 1 dan 2 berangkat dari momen itu, bukan dari ringkasan topik.
+- Sudut masuk hari ini: {spec['pemicu']}. Tulis di field momen_narator SATU kalimat: kenapa topik ini menarik dijelaskan sekarang — bukan kejadian rumah tangga. Slide 1 berangkat LANGSUNG dari subjeknya (benda, angka, fakta, atau miskonsepsi yang diluruskan); slide 2 menjelaskan kenapa itu menarik atau mengherankan. Lapisan orang pertama tipis tapi wajib: minimal 2 slide memuat 'saya' (opini atau reaksi tenang), tidak tiap slide.
 - Gaya pembuka slide 1: {spec['hook_mode']}. Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau kata "Ternyata". Tidak ada kata terkejut di slide mana pun.
 - Alur cerita "{arc['name']}":
   slide 1 hook ({lim['hook'][0]}-{lim['hook'][1]} kata): {arc['hook']}.
@@ -2171,8 +2187,8 @@ def _carousel_system(
     _fresh = [x for x in _all_pool if not (openers.tags_of(x) & _recent_tags)]
     if _fresh:
         history += (
-            "\nPINTU MASUK YANG MASIH SEGAR (pilih salah satu, atau ciptakan sendiri "
-            "selama tag lokasi/orang/waktunya berbeda dari yang sudah dipakai):\n"
+            "\nSUDUT MASUK YANG MASIH SEGAR (pilih salah satu, atau ciptakan sendiri — "
+            "utamakan berangkat dari subjek/informasi, bukan kejadian rumah tangga):\n"
             + "\n".join(f"- {x}" for x in random.sample(_fresh, k=min(6, len(_fresh))))
             + "\n"
         )
@@ -2194,7 +2210,7 @@ def _carousel_system(
 === TUGAS: CAROUSEL + CAPTION (thread ditulis di tahap terpisah) ===
 Keluarkan objek JSON {{"hari": [...]}} dengan {len(specs)} item, urut sesuai hari di bawah.
 
-LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 3) momen_narator (kejadian kecil pemicu cerita, spesifik dan masuk akal),
+LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 3) momen_narator (satu kalimat sudut masuk: kenapa topik ini menarik dijelaskan sekarang — bukan kejadian rumah tangga),
 4) fakta_inti (dasar SEMUA konten, termasuk thread nanti), 5) bagian_slide, 6) judul_cover, 7) slide_texts, 8) caption_isi, 9) hashtag_topik.
 
 ATURAN SLIDE:
@@ -2203,15 +2219,16 @@ ATURAN SLIDE:
 - Jumlah slide_texts = 4 + jumlah bagian_slide (1-4 item -> 5-8 slide). Tentukan bagian_slide dari kebutuhan isi yang konkret, bukan kebiasaan.
 - URUTAN WAKTU: susun dulu kronologi kejadian nyata dari awal ke akhir, baru petakan ke slide. Jangan membocorkan resolusi di slide 1-2.
 - Tiap slide enak dibaca keras-keras. Kalimat boleh pendek dan boleh berupa potongan seperti orang ngomong, asal maknanya tidak menggantung. Patuhi rentang kata per peran di atas.
-- Hook cukup membuka cerita dengan tenang dan bikin orang ingin tahu kelanjutannya; tidak perlu pura-pura kaget atau heboh.
-- Bahasa slide setara obrolan warung kopi: kata pendek yang biasa diucapkan, satuan teknis diganti perbandingan sehari-hari. Kalau istri atau teman ronda akan bertanya "apaan tuh?", ganti katanya.
+- Hook berangkat langsung dari subjeknya (benda, angka, fakta, atau miskonsepsi yang diluruskan) dengan tenang dan bikin orang ingin tahu kelanjutannya; tidak perlu pura-pura kaget atau heboh, dan jangan mulai dari kegiatan narator.
+- Bahasa slide setara obrolan warung kopi: kata pendek yang biasa diucapkan, satuan teknis diganti perbandingan sehari-hari. Sisipkan minimal dua kata obrolan (nggak/udah/cuma/kayak/lumayan/bikin) DI DALAM slide — jangan hanya di caption. Kalau teman ngopi akan bertanya "apaan tuh?", ganti katanya.
 - Tanpa emoji di slide_texts (font gambar tidak bisa merender emoji).
 - Slide penutup selalu paling akhir dan tidak berisi langkah/penjelasan baru.
 FRASA PENUTUP YANG DILARANG (sudah terlalu sering muncul):
 {banned}
 
-ATURAN CAPTION: storytelling soft sudut pandang orang pertama, runtut dan tenang seperti jurnal pribadi narator: mulai dari momen_narator, lalu apa yang dia pelajari,
-lalu satu kalimat penutup yang hangat dan spesifik (bukan pujian kosong). Maksimal 650 karakter. Detail harus KONSISTEN dengan slide dan fakta_inti (jangan menambah
+ATURAN CAPTION: penjelasan santai sudut pandang orang pertama — BUKAN jurnal pribadi. Kalimat pertama langsung ke inti informasi,
+lalu 2-4 kalimat menerangkan dengan bahasa obrolan, ditutup SATU kalimat opini/reaksi "saya" yang jujur dan spesifik (bukan pujian kosong).
+Jangan memulai dari kegiatan narator atau kejadian rumah tangga. Maksimal 650 karakter. Detail harus KONSISTEN dengan slide dan fakta_inti (jangan menambah
 perbandingan ukuran/angka yang tidak ada di sana), tapi jangan terdengar seperti ringkasan slide. Untuk tips_hp tulis langkah berurutan bernama menu. Jangan memerintah pembaca.
 Tanpa kata terkejut, tanpa tanda seru.
 SEO CAPTION: kata_kunci_seo[0] WAJIB ada persis di kalimat pertama; minimal satu frasa kata_kunci_seo lain muncul persis di tengah; semuanya sebagai bagian kalimat yang
@@ -2279,8 +2296,8 @@ BATAS: tiap tweet {TWEET_TARGET_MIN}-270 karakter (maks {TWEET_HARD_MAX_CHARS}),
 tanpa hashtag, tanpa penomoran/penanda, emoji maksimal satu di seluruh thread.
 
 ALUR:
-1. Tweet 1 (hook): kenapa narator menemukan/memikirkan hal ini, dengan kalimat BERBEDA dari hook carousel. Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau "Ternyata". Tidak ada kata terkejut dan tanda seru di tweet mana pun.
-2. Tweet 2: apa yang tadinya narator kira/masalah konkretnya.
+1. Tweet 1 (hook): langsung ke informasi/subjek dengan sudut yang BERBEDA dari hook carousel — benda, angka, atau miskonsepsi yang diluruskan; boleh setipis pengakuan "Dulu saya kira..., ternyata...". Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau "Ternyata". Tidak ada kata terkejut dan tanda seru di tweet mana pun.
+2. Tweet 2: kenapa topik ini menarik atau apa yang biasanya disalahpahami orang soal ini.
 3. Tweet tengah: penjelasan bertahap sesuai fakta_inti. Sisipkan kata_kunci_seo[1] (bila ada) secara
    natural di salah satu tweet tengah sebagai bagian kalimat, bukan ditempel. {cat_rules}
 4. Tweet sebelum penutup: dampak untuk orang biasa ATAU batasan/koreksi, dengan sikap merendah (mis. mengakui bagian yang belum sepenuhnya narator
@@ -2303,7 +2320,7 @@ def _thread_user(day: CarouselDay, feedback: List[str], search_block: str) -> st
     out = f"""Kategori: {day.kategori}
 Topik: {day.topik}
 KATA KUNCI SEO (kata kunci utama = yang pertama; WAJIB muncul persis di TWEET 1 sebagai bagian kalimat yang mengalir, frasa lain di tweet tengah): {', '.join(day.kata_kunci_seo)}
-Momen narator (pijakan tweet 1; tulis ulang dengan kalimat lain): {day.momen_narator}
+Sudut masuk (pijakan tweet 1; tulis ulang dengan kalimat lain): {day.momen_narator}
 
 FAKTA INTI (basis semua konten; jangan bertentangan, boleh diperdalam):
 {facts}
@@ -3025,6 +3042,23 @@ AI_TELLS_SOFT = (
 )
 _AI_TELLS_HARD_RE = re.compile("|".join(AI_TELLS_HARD), re.I)
 _AI_TELLS_SOFT_RE = re.compile("|".join(AI_TELLS_SOFT), re.I)
+
+# Tell tambahan untuk gaya PENJELAS (v13, engine tech saja; Urban pakai llm_urban.py).
+# Risiko gaya info-first = klise penceramah AI dan nada marketing.
+AI_TELLS_TECH_HARD = (
+    r"pernahkah (?:anda|kamu|kalian|kita) (?:membayangkan|kepikiran|berpikir|terpikir)",
+    r"mari kita (?:simak|bahas|lihat|telusuri|cari tahu)",
+    r"tanpa (?:basa-basi|berlama-lama)",
+    r"simak (?:baik-baik|penjelasan|ulasan|pembahasan)",
+)
+AI_TELLS_TECH_SOFT = (
+    r"wajib (?:kamu |anda |kita )?tahu",
+    r"(?:nggak|tidak|jarang) (?:banyak )?yang tahu",
+    r"bikin penasaran",
+    r"langsung saja",
+)
+_AI_TELLS_TECH_HARD_RE = re.compile("|".join(AI_TELLS_TECH_HARD), re.I)
+_AI_TELLS_TECH_SOFT_RE = re.compile("|".join(AI_TELLS_TECH_SOFT), re.I)
 
 _LUAR_RE = re.compile(
     r"(Australia|Amerika|United States|\bAS\b|Jepang|Jerman|China|Tiongkok|Korea|Inggris|"
