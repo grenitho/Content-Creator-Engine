@@ -191,5 +191,44 @@
   "tags": [
    "loc:jalan"
   ]
+ },
+ {
+  "tanggal": "2026-10-24",
+  "hook": "Anak bungsu saya kemarin malam asyik menunjukkan layar HP miliknya.",
+  "tags": [
+   "fam:anak"
+  ]
+ },
+ {
+  "tanggal": "2026-10-25",
+  "hook": "Setiap kali roda mobil melindas aspal jalan tol, ada energi berat yang terbuang sia-sia ke dalam tanah.",
+  "tags": [
+   "loc:kendaraan"
+  ]
+ },
+ {
+  "tanggal": "2026-10-26",
+  "hook": "Majalah lama di gudang kemarin bahas soal usaha pemerintah ngurusin kebakaran hutan yang sering bikin repot.",
+  "tags": []
+ },
+ {
+  "tanggal": "2026-10-28",
+  "hook": "Dulu saya kira memadamkan kebakaran hutan di lahan gambut cuma bisa mengandalkan air dari selang helikopter.",
+  "tags": []
+ },
+ {
+  "tanggal": "2026-10-30",
+  "hook": "Sore kemarin saya melihat foto sebuah bekas tambang besi di Norwegia yang diubah menjadi gudang komputer internet.",
+  "tags": [
+   "time_opener"
+  ]
+ },
+ {
+  "tanggal": "2026-10-31",
+  "hook": "Malam kemarin anak bungsu saya nanya soal PR tentang cara memadamkan api di lahan gambut yang kering.",
+  "tags": [
+   "fam:anak",
+   "time_opener"
+  ]
  }
 ]
