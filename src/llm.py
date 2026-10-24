@@ -141,11 +141,11 @@ CAPTION_MAX_CHARS = 1000
 # ==========================================
 # Pool tagline: dirotasi per tanggal (date.toordinal() % len) di _compose_caption.
 # >= 7 isi supaya 7 hari beruntun tidak mengulang tagline yang sama.
-# STATUS: USULAN agent 2026-10-24 — user yang kurasi (buang/ganti di sini).
+# STATUS: FINAL — dikurasi user 2026-10-24 (dua lama diganti; lainnya disetujui).
 BRAND_TAGLINES: List[str] = [
     "Jangan follow, nanti ikutan gaptek.",
-    "Saya jelasin pakai bahasa warung, bukan bahasa brosur.",
-    "Bukan admin pinter, cuma bapak yang baru ngerti.",
+    "Biar yang kelihatan canggih jadi masuk akal.",
+    "Yang penting paham, bukan kelihatan pintar.",
     "Teknologi ribet cuma butuh penjelasan yang sabar.",
     "Nggak perlu jadi ahli buat paham cara kerjanya.",
     "Saya yang cari tahu, Anda tinggal baca.",
