@@ -30,6 +30,18 @@ class EmbedUnavailableError(RuntimeError):
     (engine tech); perilaku default/Urban tidak berubah."""
 
 
+def _embed_keys() -> List[str]:
+    """Kunci Gemini untuk embedding, urut prioritas.
+
+    Sumber: GEMINI_EMBED_KEYS (dipisah koma) ATAU GEMINI_API_KEY + GEMINI_API_KEY_2.
+    Kunci kedua dipakai otomatis saat kunci pertama kena rate-limit (429) — kuota
+    embedding free-tier cepat habis pada run planner/reshuffle besar (insiden 24 Okt)."""
+    ks = [x.strip() for x in (os.environ.get("GEMINI_EMBED_KEYS") or "").split(",") if x.strip()]
+    if not ks:
+        ks = [k for k in (os.environ.get("GEMINI_API_KEY"), os.environ.get("GEMINI_API_KEY_2")) if k]
+    return ks
+
+
 def embed(text: str) -> Optional[List[float]]:
     """Embedding via REST langsung (SDK genai menutup client-nya di proses panjang)."""
     k = (text or "").strip().lower()
@@ -37,29 +49,34 @@ def embed(text: str) -> Optional[List[float]]:
         return None
     if k in _cache:
         return _cache[k]
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
+    keys = _embed_keys()
+    if not keys:
         return None
     v = None
-    for attempt in range(3):
-        try:
-            import requests
+    transient = False
+    for attempt in range(2):  # dua pass menyapu semua kunci
+        for key in keys:
+            try:
+                import requests
 
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{_EMBED_MODEL}:embedContent",
-                params={"key": key},
-                json={"content": {"parts": [{"text": k}]}},
-                timeout=20,
-            )
-            if r.status_code == 200:
-                v = (r.json().get("embedding") or {}).get("values") or None
-                break
-            if r.status_code not in (429, 500, 502, 503, 504):
-                return None  # galat permanen (kunci/skema) -- retry percuma
-        except Exception:
-            pass  # jaringan/timeout: layak dicoba ulang
-        if attempt < 2:
-            time.sleep(2 * (attempt + 1))  # 2s, 4s: rate-limit singkat sering cepat pulih
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{_EMBED_MODEL}:embedContent",
+                    params={"key": key},
+                    json={"content": {"parts": [{"text": k}]}},
+                    timeout=20,
+                )
+                if r.status_code == 200:
+                    v = (r.json().get("embedding") or {}).get("values") or None
+                    break
+                if r.status_code in (429, 500, 502, 503, 504):
+                    transient = True   # kunci ini sedang limit/down: rotasi
+                # 400/403 dsb: kunci rusak permanen -> coba kunci berikutnya
+            except Exception:
+                transient = True       # jaringan/timeout: coba kunci berikutnya
+        if v:
+            break
+        if attempt == 0 and transient:
+            time.sleep(3)              # jeda singkat sebelum pass kedua
     if not v:
         return None
     _cache[k] = v
