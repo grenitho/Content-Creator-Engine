@@ -2220,7 +2220,7 @@ ATURAN SLIDE:
 - URUTAN WAKTU: susun dulu kronologi kejadian nyata dari awal ke akhir, baru petakan ke slide. Jangan membocorkan resolusi di slide 1-2.
 - Tiap slide enak dibaca keras-keras. Kalimat boleh pendek dan boleh berupa potongan seperti orang ngomong, asal maknanya tidak menggantung. Patuhi rentang kata per peran di atas.
 - Hook berangkat langsung dari subjeknya (benda, angka, fakta, atau miskonsepsi yang diluruskan) dengan tenang dan bikin orang ingin tahu kelanjutannya; tidak perlu pura-pura kaget atau heboh, dan jangan mulai dari kegiatan narator.
-- Bahasa slide setara obrolan warung kopi: kata pendek yang biasa diucapkan, satuan teknis diganti perbandingan sehari-hari. Kalau teman ngopi akan bertanya "apaan tuh?", ganti katanya.
+- Bahasa slide setara obrolan warung kopi: kata pendek yang biasa diucapkan, satuan teknis diganti perbandingan sehari-hari. Sisipkan minimal dua kata obrolan (nggak/udah/cuma/kayak/lumayan/bikin) DI DALAM slide — jangan hanya di caption. Kalau teman ngopi akan bertanya "apaan tuh?", ganti katanya.
 - Tanpa emoji di slide_texts (font gambar tidak bisa merender emoji).
 - Slide penutup selalu paling akhir dan tidak berisi langkah/penjelasan baru.
 FRASA PENUTUP YANG DILARANG (sudah terlalu sering muncul):
