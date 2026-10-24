@@ -15,12 +15,19 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from typing import List, Optional
 
 _EMBED_MODEL = os.environ.get("GEMINI_EMBED_MODEL") or "gemini-embedding-001"
 # Ambang dikalibrasi pada pasangan duplikat nyata minggu 12-18 & 19-25 (lihat docs).
 DUP_COSINE = float(os.environ.get("TOPIC_DUP_COSINE") or 0.80)
 _cache: dict = {}
+
+
+class EmbedUnavailableError(RuntimeError):
+    """Embedding tidak tersedia setelah retry. Gerbang semantik harus FAIL-CLOSED
+    (menolak kandidat) alih-alih lolos diam-diam. Dipakai hanya via strict=True
+    (engine tech); perilaku default/Urban tidak berubah."""
 
 
 def embed(text: str) -> Optional[List[float]]:
@@ -33,20 +40,26 @@ def embed(text: str) -> Optional[List[float]]:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    try:
-        import requests
+    v = None
+    for attempt in range(3):
+        try:
+            import requests
 
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{_EMBED_MODEL}:embedContent",
-            params={"key": key},
-            json={"content": {"parts": [{"text": k}]}},
-            timeout=20,
-        )
-        if r.status_code != 200:
-            return None
-        v = (r.json().get("embedding") or {}).get("values") or None
-    except Exception:
-        return None
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{_EMBED_MODEL}:embedContent",
+                params={"key": key},
+                json={"content": {"parts": [{"text": k}]}},
+                timeout=20,
+            )
+            if r.status_code == 200:
+                v = (r.json().get("embedding") or {}).get("values") or None
+                break
+            if r.status_code not in (429, 500, 502, 503, 504):
+                return None  # galat permanen (kunci/skema) -- retry percuma
+        except Exception:
+            pass  # jaringan/timeout: layak dicoba ulang
+        if attempt < 2:
+            time.sleep(2 * (attempt + 1))  # 2s, 4s: rate-limit singkat sering cepat pulih
     if not v:
         return None
     _cache[k] = v
@@ -63,19 +76,36 @@ def cosine(a: Optional[List[float]], b: Optional[List[float]]) -> float:
 
 
 def find_duplicate(
-    topic: str, others: List[str], threshold: Optional[float] = None
+    topic: str, others: List[str], threshold: Optional[float] = None,
+    strict: bool = False,
 ) -> Optional[str]:
-    """Topik dari `others` yang secara MAKNA sama dengan `topic`, atau None."""
+    """Topik dari `others` yang secara MAKNA sama dengan `topic`, atau None.
+
+    strict=True (dipakai validator engine tech): kegagalan embedding melempar
+    EmbedUnavailableError supaya pemanggil menolak kandidat (FAIL-CLOSED).
+    strict=False (default; jalur Urban & lainnya): perilaku lama persis sama."""
     thr = threshold if threshold is not None else DUP_COSINE
     v = embed(topic)
     if not v:
+        if strict:
+            raise EmbedUnavailableError(f"embedding topik gagal: '{topic[:40]}'")
         return None
-    best, best_t = 0.0, None
+    best, best_t, failed = 0.0, None, 0
     for o in others:
-        c = cosine(v, embed(o))
+        ov = embed(o)
+        if ov is None:
+            failed += 1
+            continue
+        c = cosine(v, ov)
         if c > best:
             best, best_t = c, o
-    return best_t if best >= thr else None
+    if best_t is not None and best >= thr:
+        return best_t
+    if strict and failed:
+        raise EmbedUnavailableError(
+            f"embedding {failed} topik riwayat gagal -- tidak bisa memastikan 'bukan duplikat'"
+        )
+    return None
 
 
 def _to_search_english(topik: str) -> str:

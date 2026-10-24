@@ -1312,7 +1312,16 @@ def _validate_carousel_day(
             )
 
     # ---- duplikat SEMANTIK vs riwayat (embedding, bukan ejaan) ----
-    _dup_sem = dedup.find_duplicate(day.topik, ctx.topics_seen[-80:])
+    # strict=True: embedding mati = kandidat DITOLAK (fail-closed). Dulu fail-open:
+    # insiden 2026-10-24, dry-ice cos 0.945 lolos diam-diam saat API rate-limit.
+    try:
+        _dup_sem = dedup.find_duplicate(day.topik, ctx.topics_seen[-80:], strict=True)
+    except dedup.EmbedUnavailableError:
+        _dup_sem = None
+        errors.append(
+            "verifikasi semantik topik GAGAL (embedding Gemini tidak tersedia/rate-limit); "
+            "kandidat ditolak demi keamanan -- coba lagi."
+        )
     if _dup_sem:
         errors.append(
             f'topik mirip makna dengan yang sudah ada: "{_dup_sem[:60]}". '
@@ -1501,6 +1510,12 @@ def _validate_carousel_day(
         errors.append(
             f'klise penceramah AI muncul: "{_m.group(0)}". Ganti dengan kalimat biasa yang langsung ke inti.'
         )
+    for _m in _AI_TELLS_HARD_RE.finditer(joined_all):
+        errors.append(
+            f'frasa khas AI muncul: "{_m.group(0)}". Tulis dengan bahasa obrolan sehari-hari.'
+        )
+    for _m in _AI_TELLS_SOFT_RE.finditer(joined_all):
+        warnings.append(f'frasa khas AI (soft): "{_m.group(0)}".')
 
     # penutup: tidak boleh frasa terlarang / mirip penutup lama
     if slides:
@@ -1531,11 +1546,24 @@ def _validate_carousel_day(
         # yang fatal adalah RUMUS kalimat dan kemiripan makna pembuka.
         for _cf in openers.conflicts(_hook0, day.momen_narator, day.tanggal):
             warnings.append("situasi pembuka terpakai ulang: " + _cf)
-        _dup_hook = next(
-            (h for h in ctx.hooks_seen[-30:]
-             if dedup.cosine(dedup.embed(_hook0), dedup.embed(h)) >= 0.82),
-            None,
-        )
+        try:
+            _e0 = dedup.embed(_hook0)
+            if _e0 is None:
+                raise dedup.EmbedUnavailableError("embedding pembuka gagal")
+            _dup_hook = None
+            for _h in ctx.hooks_seen[-30:]:
+                _eh = dedup.embed(_h)
+                if _eh is None:
+                    raise dedup.EmbedUnavailableError("embedding riwayat pembuka gagal")
+                if dedup.cosine(_e0, _eh) >= 0.82:
+                    _dup_hook = _h
+                    break
+        except dedup.EmbedUnavailableError:
+            _dup_hook = None
+            errors.append(
+                "verifikasi kemiripan pembuka GAGAL (embedding Gemini tidak tersedia/rate-limit); "
+                "kandidat ditolak demi keamanan -- coba lagi."
+            )
         if _dup_hook:
             errors.append(
                 f'pembuka terlalu mirip dengan pembuka sebelumnya: "{_dup_hook[:60]}". '
@@ -1833,6 +1861,12 @@ def _validate_thread(
         errors.append(
             f'klise penceramah AI muncul di thread: "{_m.group(0)}". Ganti dengan kalimat biasa.'
         )
+    for _m in _AI_TELLS_HARD_RE.finditer(blob):
+        errors.append(
+            f'frasa khas AI muncul di thread: "{_m.group(0)}". Tulis dengan bahasa obrolan.'
+        )
+    for _m in _AI_TELLS_SOFT_RE.finditer(blob):
+        warnings.append(f'frasa khas AI (soft) di thread: "{_m.group(0)}".')
     j_hard, j_soft = _jargon_hits(tweets, day.kata_kunci_seo)
     if j_hard:
         errors.append(
@@ -1856,10 +1890,14 @@ def _validate_thread(
         errors.append(
             f"kata/ungkapan terkejut dilarang di thread: {t_hits}. Tulis tenang dan natural, tanpa seruan."
         )
-    if tweets and openers.FORMULA_OPENERS.search(tweets[0]):
-        problems.append(
-            "tweet 1 memakai rumus pembuka template; buka dari benda/kejadian spesifik."
-        )
+    # v13.1: rumus pembuka template DILARANG di SEMUA tweet (dulu hanya tweet 1,
+    # sehingga "Kalau saya tidak salah tangkap..." bocor 6x di tweet tengah pekan 25-31 Okt).
+    for _i, _t in enumerate(tweets, 1):
+        if openers.FORMULA_OPENERS.search(_t):
+            errors.append(
+                f"tweet {_i} memakai rumus pembuka template ('{_t[:36]}...'); "
+                "buka dari benda/kejadian/informasi spesifik."
+            )
     fp_t = [t for t in tweets if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
     if len(fp_t) < 2:
         problems.append(
@@ -1937,7 +1975,7 @@ def _validate_thread(
         )
     if not any(m in blob for m in _HUMBLE_MARKERS):
         warnings.append(
-            "belum ada penanda merendah (mis. 'kalau saya tidak salah tangkap', 'mohon dikoreksi'); tambahkan secara natural."
+            "belum ada penanda merendah (mis. 'sepanjang yang saya paham', 'mohon dikoreksi kalau keliru'); tambahkan secara natural, jangan di awal kalimat."
         )
     if sum(blob.count(m) for m in _ANALOGY_MARKERS) > 2:
         warnings.append(

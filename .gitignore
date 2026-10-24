@@ -12,3 +12,6 @@ venv/
 .test_thread_send.py
 # gambar hasil generate saat uji lokal (jangan masuk repo)
 temp_images/
+
+# hasil pratinjau executor (NO_POST) saat uji lokal
+preview_executor/
