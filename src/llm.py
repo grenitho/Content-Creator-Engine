@@ -1129,6 +1129,8 @@ class _Ctx:
             c, r = _match_candidate(day.topik, self.weekly_candidates)
             if c and r >= 0.45:
                 self.weekly_used.add(c)
+        if HP_SUBJECT_RE.search(day.topik):
+            self.hp_week_count += 1
         if _is_overused_tip(day):
             self.overused_hits += 1
 
@@ -1309,6 +1311,18 @@ def _validate_carousel_day(
             errors.append(
                 "info_terkini wajib memuat >= 2 fakta_inti konkret (angka, nama pihak, atau "
                 "mekanisme spesifik). Bila sumber terlalu tipis, pilih sudut lain yang lebih berisi."
+            )
+
+    # ---- pembatasan tema HP: maks 2/minggu, Senin dilarang (kebijakan owner) ----
+    _is_hp = bool(HP_SUBJECT_RE.search(day.topik + " " + " ".join(slides[:3])))
+    if _is_hp:
+        if spec["date"].weekday() == 0:
+            errors.append(
+                "hari Senin tidak boleh bertema HP/aplikasi; pilih subjek teknologi lain."
+            )
+        elif ctx.hp_week_count >= 2:
+            errors.append(
+                "kuota topik bertema HP minggu ini sudah 2; pilih subjek teknologi lain."
             )
 
     # ---- duplikat SEMANTIK vs riwayat (embedding, bukan ejaan) ----
@@ -2580,6 +2594,11 @@ def _assign_categories_for_days(
         if tips_count < 2 or not _adjacent(chosen):
             break
         chosen = random.sample(remaining, k=tips_count)
+    # Kebijakan owner: Senin (slot pertama batch mingguan) tidak bertema HP.
+    if num_days == 7 and 0 in chosen:
+        alt = [i for i in remaining if i not in chosen and i != 0]
+        if alt:
+            chosen = [random.choice(alt) if i == 0 else i for i in chosen]
     for i in chosen:
         assignments[i] = "tips_hp"
 
@@ -3013,6 +3032,23 @@ def _has_concrete_marker(text: str) -> bool:
             return True
     return False
 
+
+# Subjek "tentang HP/aplikasi" untuk pembatasan mingguan (maks 2/minggu, Senin dilarang).
+HP_SUBJECT_RE = re.compile(
+    r"\b(hp|ponsel|smartphone|whatsapp|\bwa\b|android|iphone|aplikasi|layar kunci|"
+    r"cache|memori internal|notifikasi|baterai hp|layar hp)\b",
+    re.I,
+)
+NON_HP_ANCHORS = (
+    "cara kerja lampu lalu lintas yang menyesuaikan panjang antrean kendaraan",
+    "cara kerja mesin pemilah sampah otomatis di kota besar",
+    "cara kerja palang pintu perlintasan kereta api mendeteksi kereta",
+    "cara kerja mesin fotokopi kantor menggandakan dokumen",
+    "cara kerja kompor induksi memanaskan panci tanpa api terbuka",
+    "cara kerja mesin ATM menghitung dan mengeluarkan uang kertas",
+    "cara kerja pembangkit listrik tenaga sampah kota",
+    "cara kerja menara pendingin pembangkit listrik",
+)
 
 _META_SOURCE_RE = re.compile(
     r"(saya (membaca|baca|lihat) (ulasan|laporan|berita|artikel)|ulasan dari|menurut (laporan|media|portal))",
