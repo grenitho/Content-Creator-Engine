@@ -162,3 +162,18 @@ dipetakan ke padanan bahasa Indonesia dan persona brand.
   suara bapak = orang-pertama + kosakata warung; poros suara urban = spesifisitas
   nama/tahun + bebas bahasa brosur). Alat ukur tren mingguan, bukan gerbang.
 - Baseline setelah pemasangan: bapakgaptek 86.5, Urban Stories 87.9.
+
+---
+
+## Kebijakan tema HP (keputusan owner, 2026-11-01)
+
+- Maksimal **2 hari bertema HP/aplikasi per minggu** untuk bapakgaptek.
+- **Hari Senin dilarang** bertema HP (mulai minggu dengan subjek teknologi yang lebih luas).
+- Penegakan tiga lapis:
+  1. `_assign_categories_for_days`: slot Senin tidak diberi `tips_hp`.
+  2. Validator (`llm.py`): topik ber-subjek HP (`HP_SUBJECT_RE`) pada Senin atau saat
+     kuota minggu itu sudah 2 = hard error.
+  3. `run_planner.py` jaring C4 pasca-batch: memeriksa hasil akhir terhadap DB minggu
+     yang sama dan mengganti hari pelanggar via regenerate berjangkar `NON_HP_ANCHORS`.
+- Subjek HP dideteksi dari topik + 3 slide pertama (hp/ponsel/whatsapp/aplikasi/
+  layar/cache/memori internal/notifikasi/android/iphone).

@@ -191,5 +191,70 @@
   "tags": [
    "loc:jalan"
   ]
+ },
+ {
+  "tanggal": "2026-11-05",
+  "hook": "Sore kemarin saya nunggu kereta komuter di stasiun sambil ngeliat layar jadwal kedatangan yang geser-geser sendiri.",
+  "tags": [
+   "loc:jalan",
+   "time_opener"
+  ]
+ },
+ {
+  "tanggal": "2026-11-02",
+  "hook": "Siang tadi saya memegang bodi belakang ponsel yang terasa sangat panas setelah dipakai merekam video cukup lama.",
+  "tags": [
+   "time_opener"
+  ]
+ },
+ {
+  "tanggal": "2026-11-03",
+  "hook": "Anak bungsu saya kemarin menunjuk layar ponsel lipat milik temannya dan bertanya kenapa kacanya tidak pecah saat ditekuk.",
+  "tags": [
+   "fam:anak",
+   "loc:teras"
+  ]
+ },
+ {
+  "tanggal": "2026-11-04",
+  "hook": "Saat meminjam ponsel tetangga untuk memotret formulir kemarin siang, layarnya terasa lambat karena memori internal sudah penuh.",
+  "tags": [
+   "fam:tetangga"
+  ]
+ },
+ {
+  "tanggal": "2026-11-05",
+  "hook": "Sore kemarin saya merapikan meja kerja dan melihat selembar kertas tipis yang lentur di tumpukan buku.",
+  "tags": [
+   "fam:anak",
+   "loc:kantor",
+   "time_opener"
+  ]
+ },
+ {
+  "tanggal": "2026-11-06",
+  "hook": "Waktu duduk di kursi ruang tamu kemarin malam, saya melihat keponakan saya membuka catatan sambil menonton video ceramah di satu layar HP se",
+  "tags": [
+   "fam:keponakan",
+   "loc:ruang_tengah"
+  ]
+ },
+ {
+  "tanggal": "2026-11-06",
+  "hook": "Pesan masuk dari anak sulung yang menanyakan posisi perjalanan sering membuat saya buru-buru mengetik balasan di lampu merah.",
+  "tags": [
+   "fam:anak",
+   "fam:istri",
+   "loc:dapur",
+   "loc:jalan"
+  ]
+ },
+ {
+  "tanggal": "2026-11-02",
+  "hook": "Waktu menunggu jemputan di perempatan jalan raya dekat kantor kemarin sore, saya memperhatikan lampu hijau menyala lebih lama dari biasanya ",
+  "tags": [
+   "loc:jalan",
+   "loc:kantor"
+  ]
  }
 ]
