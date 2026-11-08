@@ -193,52 +193,78 @@
   ]
  },
  {
-  "tanggal": "2026-10-24",
-  "hook": "Anak bungsu saya kemarin malam asyik menunjukkan layar HP miliknya.",
+  "tanggal": "2026-11-05",
+  "hook": "Sore kemarin saya nunggu kereta komuter di stasiun sambil ngeliat layar jadwal kedatangan yang geser-geser sendiri.",
   "tags": [
-   "fam:anak"
+   "loc:jalan",
+   "time_opener"
   ]
  },
  {
-  "tanggal": "2026-10-25",
-  "hook": "Ribuan titik sambung pada bodi mobil dikerjakan oleh deretan lengan besi yang bergerak tanpa henti di dalam pabrik perakitan.",
+  "tanggal": "2026-11-02",
+  "hook": "Siang tadi saya memegang bodi belakang ponsel yang terasa sangat panas setelah dipakai merekam video cukup lama.",
   "tags": [
-   "loc:kendaraan"
+   "time_opener"
   ]
  },
  {
-  "tanggal": "2026-10-26",
-  "hook": "Galian kabel yang itu-itu saja di tengah jalan sebenarnya punya solusi lama: lorong utilitas bawah tanah yang bisa dimasuki manusia.",
+  "tanggal": "2026-11-03",
+  "hook": "Anak bungsu saya kemarin menunjuk layar ponsel lipat milik temannya dan bertanya kenapa kacanya tidak pecah saat ditekuk.",
+  "tags": [
+   "fam:anak",
+   "loc:teras"
+  ]
+ },
+ {
+  "tanggal": "2026-11-04",
+  "hook": "Saat meminjam ponsel tetangga untuk memotret formulir kemarin siang, layarnya terasa lambat karena memori internal sudah penuh.",
+  "tags": [
+   "fam:tetangga"
+  ]
+ },
+ {
+  "tanggal": "2026-11-05",
+  "hook": "Sore kemarin saya merapikan meja kerja dan melihat selembar kertas tipis yang lentur di tumpukan buku.",
+  "tags": [
+   "fam:anak",
+   "loc:kantor",
+   "time_opener"
+  ]
+ },
+ {
+  "tanggal": "2026-11-06",
+  "hook": "Waktu duduk di kursi ruang tamu kemarin malam, saya melihat keponakan saya membuka catatan sambil menonton video ceramah di satu layar HP se",
+  "tags": [
+   "fam:keponakan",
+   "loc:ruang_tengah"
+  ]
+ },
+ {
+  "tanggal": "2026-11-06",
+  "hook": "Pesan masuk dari anak sulung yang menanyakan posisi perjalanan sering membuat saya buru-buru mengetik balasan di lampu merah.",
+  "tags": [
+   "fam:anak",
+   "fam:istri",
+   "loc:dapur",
+   "loc:jalan"
+  ]
+ },
+ {
+  "tanggal": "2026-11-02",
+  "hook": "Waktu menunggu jemputan di perempatan jalan raya dekat kantor kemarin sore, saya memperhatikan lampu hijau menyala lebih lama dari biasanya ",
+  "tags": [
+   "loc:jalan",
+   "loc:kantor"
+  ]
+ },
+ {
+  "tanggal": "2026-11-09",
+  "hook": "Dulu saya kira riwayat tempat yang pernah dikunjungi di Google Maps bakal hilang sendiri setelah beberapa hari.",
   "tags": []
  },
  {
-  "tanggal": "2026-10-27",
-  "hook": "Piringan parabola raksasa di atap rumah makin jarang kelihatan — dan penggantinya nggak punya bagian yang berputar sama sekali.",
-  "tags": []
- },
- {
-  "tanggal": "2026-10-28",
-  "hook": "Banyak orang kira pemadaman api hutan cuma mengandalkan helikopter penyiram air, padahal ada usaha memancing hujan dari atas awan.",
-  "tags": []
- },
- {
-  "tanggal": "2026-10-29",
-  "hook": "Dua puluh tahun lalu setiap roket antariksa langsung dibuang ke laut setelah meluncur sekali.",
-  "tags": []
- },
- {
-  "tanggal": "2026-10-30",
-  "hook": "Silo setinggi tujuh meter berisi ribuan ton pasir biasa berdiri di kota Kankaanpaa, Finlandia, buat nyimpan tenaga listrik.",
-  "tags": []
- },
- {
-  "tanggal": "2026-10-31",
-  "hook": "Tagihan kuota internet yang cepat habis sering kali bukan karena dipakai nonton video, melainkan ulah aplikasi yang berjalan diam-diam.",
-  "tags": []
- },
- {
-  "tanggal": "2026-11-01",
-  "hook": "Pesan penipuan yang masuk ke ponsel sering kali pakai nada mendesak agar penerimanya langsung percaya.",
+  "tanggal": "2026-11-09",
+  "hook": "Banyak orang kira sampah kota dipilah satu-satu secara manual oleh pekerja, padahal fasilitas modern mengandalkan mesin besar yang bergerak ",
   "tags": []
  }
 ]

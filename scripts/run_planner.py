@@ -152,6 +152,7 @@ def main():
                 for i in range(num_days):
                     d = start_date + timedelta(days=i)
                     try:
+                        history = db.get_recent_content_history(brand_id)
                         raw_plans.append(
                             llm_engine.regenerate_single_day(
                                 brand_name,
@@ -190,6 +191,100 @@ def main():
 
             # C. Normalisasi key JSON dari Gemini agar cocok dengan database
             normalized_plans = [_normalize_plan_keys(p) for p in raw_plans]
+
+            # C2. Jaring anti-kembar LINTAS-HARI (persis + semantik) sebelum simpan.
+            from datetime import date as _date, timedelta as _td
+            from src import dedup as _dd
+
+            kept = []
+            for p in normalized_plans:
+                dup = next(
+                    (k for k in kept if k["topik"].strip().lower() == p["topik"].strip().lower()),
+                    None,
+                ) or next(
+                    (
+                        k
+                        for k in kept
+                        if _dd.cosine(_dd.embed(p["topik"]), _dd.embed(k["topik"])) >= 0.80
+                    ),
+                    None,
+                )
+                if dup is not None:
+                    print(
+                        f"   🔁 {p['tanggal_rencana']} kembar dengan {dup['tanggal_rencana']}; "
+                        "generate ulang dengan riwayat segar."
+                    )
+                    try:
+                        fresh = db.get_recent_content_history(brand_id)
+                        extra = llm_engine.regenerate_single_day(
+                            brand_name,
+                            persona,
+                            _date.fromisoformat(p["tanggal_rencana"]),
+                            previous_topics=fresh["topics"] + [k["topik"] for k in kept],
+                            previous_visual_objects=fresh["visual_objects"],
+                            previous_closings=fresh.get("closings"),
+                        )
+                        p = _normalize_plan_keys(extra)
+                    except Exception as e_dup:  # noqa: BLE001
+                        print(f"   🚫 {p['tanggal_rencana']} dibuang dari batch: {str(e_dup)[:100]}")
+                        continue
+                kept.append(p)
+
+            # C3. Isi tanggal yang hilang (hari yang gugur saat mode per-hari).
+            have = {p["tanggal_rencana"] for p in kept}
+            for i in range(num_days):
+                d = (start_date + _td(days=i)).isoformat()
+                if d in have:
+                    continue
+                try:
+                    fresh = db.get_recent_content_history(brand_id)
+                    extra = llm_engine.regenerate_single_day(
+                        brand_name,
+                        persona,
+                        _date.fromisoformat(d),
+                        previous_topics=fresh["topics"] + [k["topik"] for k in kept],
+                        previous_visual_objects=fresh["visual_objects"],
+                        previous_closings=fresh.get("closings"),
+                    )
+                    np_ = _normalize_plan_keys(extra)
+                    kept.append(np_)
+                    print(f"   ➕ {d} diisi: {np_['topik'][:50]}")
+                except Exception as e_gap:  # noqa: BLE001
+                    print(f"   🚫 {d} tetap kosong: {str(e_gap)[:100]}")
+            # C4. Kebijakan tema HP: maks 2/minggu dan Senin tidak bertema HP.
+            from src.llm import HP_SUBJECT_RE, NON_HP_ANCHORS
+
+            def _is_hp(plan):
+                return bool(
+                    HP_SUBJECT_RE.search(
+                        plan["topik"] + " " + " ".join((plan.get("slide_texts") or [])[:3])
+                    )
+                )
+
+            for idx, p in enumerate(kept):
+                d = date.fromisoformat(p["tanggal_rencana"])
+                hp_before = sum(1 for q in kept[:idx] if _is_hp(q))
+                if _is_hp(p) and (d.weekday() == 0 or hp_before >= 2):
+                    alasan = "Senin" if d.weekday() == 0 else "kuota HP penuh"
+                    anchor = NON_HP_ANCHORS[(idx + len(kept)) % len(NON_HP_ANCHORS)]
+                    print(f"   📵 {p['tanggal_rencana']} bertema HP ({alasan}); ganti ke non-HP.")
+                    try:
+                        fresh = db.get_recent_content_history(brand_id)
+                        extra = llm_engine.regenerate_single_day(
+                            brand_name,
+                            persona,
+                            d,
+                            specific_topic=anchor,
+                            category="info_teknologi",
+                            previous_topics=fresh["topics"] + [k["topik"] for k in kept],
+                            previous_visual_objects=fresh["visual_objects"],
+                            previous_closings=fresh.get("closings"),
+                        )
+                        kept[idx] = _normalize_plan_keys(extra)
+                    except Exception as e_hp:  # noqa: BLE001
+                        print(f"   ⚠️ penggantian non-HP gagal ({str(e_hp)[:80]}); hari dibiarkan.")
+            kept.sort(key=lambda x: x["tanggal_rencana"])
+            normalized_plans = kept
 
             # D. Simpan ke Database
             print("💾 Menyimpan rencana ke Supabase...")
