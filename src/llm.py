@@ -1353,7 +1353,11 @@ def _validate_carousel_day(
             "fokus pada prinsip teknologi yang bisa dipindahkan, bukan promosi satu tempat/brand."
         )
     if suspects:
-        prinsip = [f for f in day.fakta_inti if not any(su.lower() in f.lower() for su in suspects)]
+        prinsip = [
+            f
+            for f in day.fakta_inti
+            if not any(su.lower() in f.lower() for su in suspects)
+        ]
         if len(prinsip) < 2:
             errors.append(
                 "fakta_inti terlalu terpusat pada satu brand; minimal 2 butir harus menjelaskan "
@@ -1362,22 +1366,32 @@ def _validate_carousel_day(
 
     # ---- gerbang suara persona (bapak-bapak, bukan pembaca berita) ----
     tubuh = slides + [day.caption_isi]
-    fp = [t for t in slides if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
+    fp = [
+        t for t in slides if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)
+    ]
     if len(fp) < 2:
         errors.append(
             f"hanya {len(fp)} slide memakai sudut pandang pertama (saya/aku/keluarga); minimal 2 "
             "supaya suara bapak-bapaknya tidak hilang jadi bahasa berita."
         )
     if not re.search(r"\b(saya|aku)\b", day.caption_isi or "", re.I):
-        errors.append("caption harus bersuara orang pertama (saya/aku), bukan ringkasan berita.")
+        errors.append(
+            "caption harus bersuara orang pertama (saya/aku), bukan ringkasan berita."
+        )
     for i, t in enumerate(slides, 1):
-        if re.match(r"^(pihak |perbincangan|pemerintah|para ahli|menurut laporan|perdebatan)", t, re.I):
+        if re.match(
+            r"^(pihak |perbincangan|pemerintah|para ahli|menurut laporan|perdebatan)",
+            t,
+            re.I,
+        ):
             errors.append(
                 f"slide {i} dibuka seperti berita/laporan ('{t[:24]}...'); buka dari apa yang narator "
                 "lihat, dengar, atau salah sangka."
             )
-    if not any(w in " ".join(tubuh).lower() for w in
-               ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin", "bareng")):
+    if not any(
+        w in " ".join(tubuh).lower()
+        for w in ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin", "bareng")
+    ):
         errors.append(
             "tidak ada kosakata obrolan (nggak/udah/cuma/kayak/lumayan/bikin); tulisan terdengar "
             "seperti artikel, bukan bapak bercerita."
@@ -1385,36 +1399,54 @@ def _validate_carousel_day(
 
     # ---- evergreen untuk tekno_baru ----
     if cat == "tekno_baru":
-        _teks_evergreen = " ".join(tubuh) + " " + day.topik + " " + " ".join(day.fakta_inti)
+        _teks_evergreen = (
+            " ".join(tubuh) + " " + day.topik + " " + " ".join(day.fakta_inti)
+        )
         # Rasa (A) temuan baru boleh menyebut kebaruan asal dihedge sumbernya;
         # rasa (B) evergreen ketat. Penanda waktu SESAAT dilarang untuk keduanya.
-        _rasa_baru = bool(re.search(
-            r"(peneliti|riset|studi|ilmuwan|temuan|penemuan|uji coba|prototipe)",
-            _teks_evergreen, re.I))
+        _rasa_baru = bool(
+            re.search(
+                r"(peneliti|riset|studi|ilmuwan|temuan|penemuan|uji coba|prototipe)",
+                _teks_evergreen,
+                re.I,
+            )
+        )
         # Yang dilarang adalah penanda PELUNCURAN/kebaruan teknologi, bukan momen pribadi
         # narator ("kemarin sore saya membaca..." justru sesuai persona).
-        if re.search(r"(pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|diluncurkan minggu|"
-                     r"meluncur minggu|grand opening|baru saja diluncurkan)", _teks_evergreen, re.I):
+        if re.search(
+            r"(pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|diluncurkan minggu|"
+            r"meluncur minggu|grand opening|baru saja diluncurkan)",
+            _teks_evergreen,
+            re.I,
+        ):
             errors.append(
                 "tekno_baru tidak boleh memakai penanda peluncuran ('pekan lalu', 'bulan lalu', "
                 "'baru diluncurkan'); fokus pada cara kerja, bukan momen peluncuran."
             )
-        elif _rasa_baru and re.search(r"(tahun ini|baru-baru ini|2026|saat ini)", _teks_evergreen, re.I):
+        elif _rasa_baru and re.search(
+            r"(tahun ini|baru-baru ini|2026|saat ini)", _teks_evergreen, re.I
+        ):
             if not re.search(
                 r"(menurut (peneliti|ilmuwan|laporan|riset|studi)|laporan riset|kata peneliti|"
                 r"dalam (jurnal|studi|riset)|dipublikasikan di|hasil riset)",
-                _teks_evergreen, re.I):
+                _teks_evergreen,
+                re.I,
+            ):
                 errors.append(
                     "temuan baru wajib dihedge sumbernya (menurut peneliti/laporan riset/jurnal), "
                     "jangan dinyatakan sebagai fakta pasti."
                 )
-        elif not _rasa_baru and re.search(r"(tahun ini|baru-baru ini|saat ini|terbaru)", _teks_evergreen, re.I):
+        elif not _rasa_baru and re.search(
+            r"(tahun ini|baru-baru ini|saat ini|terbaru)", _teks_evergreen, re.I
+        ):
             warnings.append(
                 "konten evergreen sebaiknya tanpa 'terbaru/saat ini/tahun ini' agar tidak cepat basi."
             )
         angka = re.findall(r"\d", " ".join(slides))
         if len(angka) < 2:
-            errors.append("tekno_baru wajib memuat minimal 2 angka/ukuran yang membuat skala terasa nyata.")
+            errors.append(
+                "tekno_baru wajib memuat minimal 2 angka/ukuran yang membuat skala terasa nyata."
+            )
 
     # ---- POV Indonesia: jangan bikin pembaca mengira kondisi luar = kondisi sini ----
     if cat in ("info_teknologi", "tekno_baru", "info_terkini"):
@@ -1537,7 +1569,9 @@ def _validate_carousel_day(
     if slides:
         _hook0 = slides[0]
         _cap_first = (day.caption_isi or "").split(".")[0]
-        if openers.FORMULA_OPENERS.search(_hook0) or openers.FORMULA_OPENERS.search(_cap_first):
+        if openers.FORMULA_OPENERS.search(_hook0) or openers.FORMULA_OPENERS.search(
+            _cap_first
+        ):
             errors.append(
                 'rumus pembuka template terdeteksi (waktu+saya / "kalau saya tidak salah" / '
                 '"saya tadi ngira"); buka dari benda, orang, atau kejadian spesifik yang bisa dilihat.'
@@ -1898,21 +1932,40 @@ def _validate_thread(
                 f"tweet {_i} memakai rumus pembuka template ('{_t[:36]}...'); "
                 "buka dari benda/kejadian/informasi spesifik."
             )
-    fp_t = [t for t in tweets if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)]
+    fp_t = [
+        t for t in tweets if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)
+    ]
     if len(fp_t) < 2:
         problems.append(
             f"thread hanya {len(fp_t)} tweet bersuara orang pertama; minimal 2 supaya tetap bapak bercerita."
         )
-    if not any(w in blob for w in ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin")):
-        problems.append("thread tanpa kosakata obrolan; terdengar seperti artikel, bukan bapak bercerita.")
+    if not any(
+        w in blob for w in ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin")
+    ):
+        problems.append(
+            "thread tanpa kosakata obrolan; terdengar seperti artikel, bukan bapak bercerita."
+        )
     kws = [k.strip().lower() for k in day.kata_kunci_seo if k.strip()]
     if len(kws) > 1 and kws[1] not in blob:
         problems.append(
             f'kata kunci kedua "{kws[1]}" sebaiknya muncul natural di salah satu tweet tengah.'
         )
     if day.kategori != "tips_hp":
-        _MECH = ("cara kerja", "mesin", "sensor", "proses", "listrik", "algoritma", "sistem",
-                 "membran", "pipa", "sinyal", "energi", "jaringan", "protokol")
+        _MECH = (
+            "cara kerja",
+            "mesin",
+            "sensor",
+            "proses",
+            "listrik",
+            "algoritma",
+            "sistem",
+            "membran",
+            "pipa",
+            "sinyal",
+            "energi",
+            "jaringan",
+            "protokol",
+        )
         if not any(m in blob for m in _MECH):
             problems.append(
                 "thread tidak memuat satu pun tweet yang menjelaskan mekanisme/cara kerja; "
@@ -2035,15 +2088,18 @@ def _validate_scenes(
         # grounding ke teks slide
         fw = [w for w in _words(it.frasa_slide) if len(w) > 3]
         sw = set(_words(text))
-        if not is_cover_scene and (
-            not fw or sum(w in sw for w in fw) / len(fw) < 0.6
-        ):
+        if not is_cover_scene and (not fw or sum(w in sw for w in fw) / len(fw) < 0.6):
             errors.append(
                 f"slide {i}: frasa_slide harus dikutip dari teks slide itu, lalu adegan menggambarkan hal tersebut."
             )
 
-        if not (it.photo_query or "").strip() or len((it.photo_query or "").split()) < 2:
-            soft.append(f"slide {i}: photo_query wajib 2-6 kata benda konkret subjek slide.")
+        if (
+            not (it.photo_query or "").strip()
+            or len((it.photo_query or "").split()) < 2
+        ):
+            soft.append(
+                f"slide {i}: photo_query wajib 2-6 kata benda konkret subjek slide."
+            )
         sig = _scene_signature(it)
         if _is_generic_scene(sig):
             generic_today += 1
@@ -2233,7 +2289,8 @@ def _carousel_system(
     if ctx.banned_topics:
         history += (
             "\nTOPIK YANG DILARANG DIPAKAI/DIULANG DI BATCH INI (sudah ditolak atau sudah dipakai):\n"
-            + "\n".join(f"- {t}" for t in ctx.banned_topics[:8]) + "\n"
+            + "\n".join(f"- {t}" for t in ctx.banned_topics[:8])
+            + "\n"
         )
     if ctx.trends_block or ctx.weekly_candidates or ctx.keyword_hints_block:
         history += (
@@ -2317,7 +2374,7 @@ def _thread_system(brand_name: str, persona_prompt: str, category: str) -> str:
         if category == "info_terkini":
             cat_rules += (
                 " Sebut nama media sumbernya HANYA sebagai atribusi di AKHIR caption "
-                "(mis. \"sumber: detik.com\"); JANGAN menyebut media/sumber di dalam slide. "
+                '(mis. "sumber: detik.com"); JANGAN menyebut media/sumber di dalam slide. '
                 "Hanya fakta dari fakta_inti/blok pencarian."
             )
     return f"""{_persona_rules(brand_name, persona_prompt)}
@@ -2402,9 +2459,12 @@ def _scene_user(
     cover_first: bool = False,
 ) -> str:
     listing = "\n".join(
-        (f"{i}. [SAMPEL/COVER: buat adegan paling ikonik & dramatis dari topik ini, "
-         f"wide shot sinematik seperti poster film] {s}" if (cover_first and i == 1)
-         else f"{i}. {s}")
+        (
+            f"{i}. [SAMPEL/COVER: buat adegan paling ikonik & dramatis dari topik ini, "
+            f"wide shot sinematik seperti poster film] {s}"
+            if (cover_first and i == 1)
+            else f"{i}. {s}"
+        )
         for i, s in enumerate(slides, 1)
     )
     facts = "\n".join(f"- {f}" for f in day.fakta_inti)
@@ -2507,7 +2567,6 @@ def _call_gemini(
             )
             time.sleep(wait)
     raise last_exc if last_exc else RuntimeError("Gemini gagal tanpa pesan")
-
 
 
 # ==========================================
@@ -2858,23 +2917,57 @@ def _generate_carousels(
                 f"{feedback.get(i)}"
             )
     # Jaring pengaman: tidak boleh ada dua hari dengan topik kembar di satu batch.
+    #
+    # PENTING (perbaikan bug "hilang 2 hari"):
+    # - Regenerasi topik di sini HANYA boleh mengganti topik, bukan menjatuhkan batch.
+    #   Kandidat yang sudah ada di `results` sudah lolos semua validator keras, jadi
+    #   aman dipertahankan kalau regenerasi gagal.
+    # - Semua panggilan embedding dibungkus try/except: saat rate-limit, fungsi ini
+    #   tidak boleh crash dan tidak boleh memaksa _regen_one_day (yang strict=True).
     seen_topic: Dict[str, int] = {}
     for spec in specs:
         i = spec["index"]
         t = results[i].topik.strip()
+
+        # Cek kemiripan string dulu (cepat, tanpa API).
         dup_of = next((k for k in seen_topic if _ratio(t, k) >= 0.75), None)
+
+        # Cek kemiripan semantik hanya kalau cek string tidak menemukan duplikat.
+        # Kalau embedding tidak tersedia (None / error), lewati saja -- jangan crash.
         if dup_of is None:
-            dup_of = next(
-                (k for k in seen_topic if dedup.cosine(dedup.embed(t), dedup.embed(k)) >= dedup.DUP_COSINE),
-                None,
-            )
+            try:
+                v_t = dedup.embed(t)
+                if v_t is not None:
+                    for k in seen_topic:
+                        v_k = dedup.embed(k)
+                        if v_k is None:
+                            continue
+                        if dedup.cosine(v_t, v_k) >= dedup.DUP_COSINE:
+                            dup_of = k
+                            break
+            except Exception as e:  # noqa: BLE001
+                print(
+                    f"   ⚠️ Cek kemiripan semantik dilewati untuk {spec['date']}: {str(e)[:100]}"
+                )
+
         if dup_of is not None:
-            print(f"   🔁 {spec['date']} mirip ({dup_of[:40]}); generate ulang dengan topik berbeda.")
-            ctx.banned_topics.append(results[i].topik)
-            results[i] = _regen_one_day(
-                brand_name, persona_prompt, spec, ctx, search_block
+            print(
+                f"   🔁 {spec['date']} mirip ({dup_of[:40]}); mencoba regenerate topik."
             )
-            ctx.accept_day(results[i])
+            ctx.banned_topics.append(results[i].topik)
+            try:
+                results[i] = _regen_one_day(
+                    brand_name, persona_prompt, spec, ctx, search_block
+                )
+                ctx.accept_day(results[i])
+            except Exception as e:  # noqa: BLE001
+                # Regenerasi gagal (mis. embedding rate-limit di akhir run).
+                # JANGAN jatuhkan batch: pertahankan kandidat lama yang sudah valid,
+                # catat untuk operator.
+                print(
+                    f"   ⚠️ {spec['date']} gagal regenerate topik ({str(e)[:120]}); "
+                    f"mempertahankan kandidat lama."
+                )
         else:
             seen_topic[t] = i
     return [results[s["index"]] for s in specs]
@@ -3157,7 +3250,9 @@ def _brand_suspects(topik: str) -> List[str]:
 def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
     errors: List[str] = []
     if len(sl.kandidat) < len(specs) + 1:
-        errors.append(f"jumlah kandidat {len(sl.kandidat)} kurang dari {len(specs) + 1}.")
+        errors.append(
+            f"jumlah kandidat {len(sl.kandidat)} kurang dari {len(specs) + 1}."
+        )
     seen: List[str] = []
     for k in sl.kandidat:
         t = k.topik.strip()
@@ -3167,7 +3262,9 @@ def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
         if any(_ratio(t, h) >= 0.6 for h in ctx.history_topics[:60]):
             errors.append(f"kandidat '{t[:40]}' mirip topik yang sudah pernah dibahas.")
         if any(_ratio(t, s2) >= 0.6 for s2 in seen):
-            errors.append(f"kandidat '{t[:40]}' mirip kandidat lain di daftar yang sama.")
+            errors.append(
+                f"kandidat '{t[:40]}' mirip kandidat lain di daftar yang sama."
+            )
         if not _has_concrete_marker(t):
             errors.append(
                 f"kandidat '{t[:40]}' terlalu umum; wajib memuat angka, nama, atau tempat spesifik."
@@ -3192,7 +3289,10 @@ def _generate_weekly_shortlist(
         if feedback:
             user += "\n\nPERBAIKAN WAJIB:\n" + "\n".join(f"- {e}" for e in feedback)
         res = _call_gemini(
-            _shortlist_system(brand_name, persona_prompt), user, WeeklyShortlist, temperature=0.8
+            _shortlist_system(brand_name, persona_prompt),
+            user,
+            WeeklyShortlist,
+            temperature=0.8,
         )
         last = [k.topik.strip() for k in res.kandidat if k.topik.strip()]
         feedback = _validate_shortlist(res, specs, ctx)
@@ -3240,7 +3340,9 @@ def _run_pipeline(
                 brand_name, persona_prompt, specs, ctx, search_block
             )
             if ctx.weekly_candidates:
-                print(f"   🗂️ {len(ctx.weekly_candidates)} kandidat topik mingguan siap.")
+                print(
+                    f"   🗂️ {len(ctx.weekly_candidates)} kandidat topik mingguan siap."
+                )
         except Exception as e:  # noqa: BLE001
             print(f"   ⚠️ Shortlist mingguan dilewati ({e}).")
 
@@ -3248,9 +3350,7 @@ def _run_pipeline(
     # Sumber = kandidat mingguan (batch >=3 hari) atau specific_topic (regenerate).
     if not ctx.keyword_hints_block:
         try:
-            seed = ctx.weekly_candidates or (
-                [specific_topic] if specific_topic else []
-            )
+            seed = ctx.weekly_candidates or ([specific_topic] if specific_topic else [])
             if seed:
                 hints = seo.build_keyword_hints(seed[:6])
                 ctx.keyword_hints_block = seo.build_hints_block(hints)
@@ -3286,7 +3386,7 @@ def _run_pipeline(
         scenes = _generate_scenes(day, slides, ctx, cover_first=cover_first)
 
         prompts = [_compose_image_prompt(s) for s in scenes.slides]
-        photo_queries = [ (s.photo_query or "").strip() for s in scenes.slides ]
+        photo_queries = [(s.photo_query or "").strip() for s in scenes.slides]
         sigs = [_scene_signature(s) for s in scenes.slides]
         ctx.scenes_taken.extend(sigs)
         ctx.generic_scene_hits += sum(1 for s in sigs if _is_generic_scene(s))
@@ -3306,9 +3406,7 @@ def _run_pipeline(
                 # Bila ada cover, scene[0] adalah scene sampul; pembuka thread tetap
                 # memakai scene narasi pertama (index 1) seperti perilaku sebelumnya.
                 "thread_image_prompt": (
-                    _compose_thread_image_prompt(
-                        scenes.slides[1 if cover_first else 0]
-                    )
+                    _compose_thread_image_prompt(scenes.slides[1 if cover_first else 0])
                     if len(scenes.slides) > (1 if cover_first else 0)
                     else None
                 ),
