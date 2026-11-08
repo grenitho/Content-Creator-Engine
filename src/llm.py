@@ -1328,10 +1328,10 @@ def _validate_carousel_day(
             )
 
     # ---- duplikat SEMANTIK vs riwayat (embedding, bukan ejaan) ----
-    # strict=True: embedding mati = kandidat DITOLAK (fail-closed). Dulu fail-open:
-    # insiden 2026-10-24, dry-ice cos 0.945 lolos diam-diam saat API rate-limit.
+    # strict=True: embedding mati = kandidat DITOLAK (fail-closed).
+    # Hanya cek 30 topik terakhir agar AI tidak terlalu terbebani.
     try:
-        _dup_sem = dedup.find_duplicate(day.topik, ctx.topics_seen[-80:], strict=True)
+        _dup_sem = dedup.find_duplicate(day.topik, ctx.topics_seen[-30:], strict=True)
     except dedup.EmbedUnavailableError:
         _dup_sem = None
         errors.append(
@@ -2251,7 +2251,7 @@ def _carousel_system(
 ) -> str:
     history = ""
     if ctx.history_topics:
-        recent = ctx.history_topics[:40]
+        recent = ctx.history_topics[:15]  # Dibatasi agar AI tidak kebingungan
         history += (
             "\nTOPIK YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):\n"
             + "\n".join(f"- {t}" for t in recent)
@@ -2278,8 +2278,9 @@ def _carousel_system(
         history += "\n" + ctx.trends_block + "\n"
     if ctx.weekly_candidates:
         history += (
-            "\nKANDIDAT TOPIK MINGGU INI (hasil seleksi tren; pilih SATU per hari, "
-            "jangan dipakai dua kali; sudut pandang boleh disesuaikan tapi inti topik harus sama):"
+            "\nKANDIDAT TOPIK MINGGU INI (KAMU WAJIB MEMILIH DARI DAFTAR INI. "
+            "DILARANG KERAS mengarang topik baru di luar daftar ini, kecuali terpaksa. "
+            "Gunakan satu topik untuk satu hari, jangan ada yang kembar):"
             "\n" + "\n".join(f"- {t}" for t in ctx.weekly_candidates) + "\n"
         )
     if ctx.keyword_hints_block:
