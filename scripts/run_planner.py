@@ -170,6 +170,21 @@ def main():
                         "   ❗ Tanggal belum terisi (isi manual lewat reshuffle/regenerate): "
                         + ", ".join(skipped)
                     )
+                    # Lapor ke operator segera, jangan tunggu ditemukan di Supabase.
+                    try:
+                        tg_bot.send_text_message(
+                            tg_token,
+                            tg_chat,
+                            (
+                                f"⚠️ <b>Planner {brand_name} tidak lengkap</b>\n\n"
+                                f"Batch gagal: <code>{str(e_batch)[:200]}</code>\n"
+                                f"Tanggal belum terisi ({len(skipped)}): "
+                                + ", ".join(skipped)
+                                + "\n\nIsi manual lewat workflow Regenerate."
+                            ),
+                        )
+                    except Exception as notify_err:  # noqa: BLE001
+                        print(f"   ⚠️ Gagal kirim notifikasi Telegram: {notify_err}")
                 if not raw_plans:
                     raise
 

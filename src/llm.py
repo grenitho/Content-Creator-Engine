@@ -1115,6 +1115,8 @@ class _Ctx:
         self.specific_topic: Optional[str] = None
         # Topik yang sudah ditolak validator fatal di batch ini; jangan dipakai ulang.
         self.banned_topics: List[str] = []
+        # Pengaman: kode server versi lain mungkin merujuk atribut ini.
+        self.hp_week_count = 0
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)

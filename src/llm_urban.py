@@ -45,7 +45,7 @@ from google.genai import types
 from . import trends
 from . import seo
 from . import dedup
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 load_dotenv()
 
