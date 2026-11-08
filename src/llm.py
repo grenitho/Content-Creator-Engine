@@ -2884,31 +2884,31 @@ def _generate_carousels(
                 results[orig_idx] = day
             if errors or (warnings and not last_attempt):
                 feedback[orig_idx] = errors + warnings
-                
-                # PINTU DARURAT (Solusi Permanen): Jika sudah 2x gagal karena topik mirip,
-                # cari topik BARU dari internet via Tavily, bukan dari bank statis.
-                if attempt >= 2 and any("topik mirip" in e.lower() or "topik terlalu mirip" in e.lower() for e in errors):
-                    if tavily_client:
-                        try:
-                            print("      🚑 Mencari topik darurat dari internet...")
-                            # Cari berita teknologi terbaru
-                            res = tavily_client.search(
-                                query="penemuan teknologi terbaru atau cara kerja infrastruktur menarik minggu ini",
-                                topic="news",
-                                time_range="week",
-                                max_results=5,
-                                search_depth="basic"
-                            )
-                            items = res.get("results", [])
-                            if items:
-                                # Ambil judul sebagai topik paksa
-                                forced_topic = items[0].get("title", "").strip()
-                                if forced_topic:
-                                    print(f"      🚑 Topik dipaksa dari internet: {forced_topic[:60]}...")
-                                    ctx.specific_topic = forced_topic
-                        except Exception as e_search:
-                            print(f"      ⚠️ Gagal cari topik darurat: {e_search}")
-                        
+
+                # PINTU DARURAT: Jika gagal 2x karena topik duplikat/mirip,
+                # longgarkan aturan (hilangkan riwayat) dan paksa AI pilih dari bank.
+                if attempt >= 2 and any(
+                    "topik mirip" in e.lower() or "topik terlalu mirip" in e.lower()
+                    for e in errors
+                ):
+                    import random
+
+                    print(
+                        "      🚑 AI terjebak topik duplikat. Membersihkan history & memilih topik aman dari bank..."
+                    )
+
+                    # 1. Kosongkan history topik agar AI tidak mendeteksi duplikat
+                    ctx.history_topics = []
+                    ctx.topics_seen = []
+
+                    # 2. Ambil topik dari bank (info_teknologi)
+                    bank = TECH_INFO_TOPIC_BANK + EVERGREEN_TECH_BANK
+                    forced_topic = random.choice(bank)
+
+                    # 3. Jadikan sebagai specific_topic
+                    ctx.specific_topic = forced_topic
+                    print(f"      🚑 Topik dipaksa: {forced_topic[:50]}...")
+
                 next_pending.append(orig_idx)
                 print(
                     f"      ↻ {spec['date']} perlu diperbaiki: {(errors + warnings)[0][:110]}"
