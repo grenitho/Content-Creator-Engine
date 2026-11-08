@@ -97,15 +97,14 @@ def main():
         # (hemat kuota; dan update_specific_day_plan me-reset status ke 'draft', jadi
         # baris 'done' yang di-regenerate akan diposting ulang oleh executor).
         existing = db.get_existing_plan_rows(brand_id, [target_date.isoformat()])
-        if not existing:
-            raise ValueError(
-                f"Belum ada rencana untuk {target_date.isoformat()} di database. "
-                "Jalankan Weekly Planner dulu."
-            )
-        if any(e.get("status") == "done" for e in existing):
+        if existing and any(e.get("status") == "done" for e in existing):
             raise ValueError(
                 f"Rencana {target_date.isoformat()} sudah berstatus 'done' (sudah diposting), "
                 "tidak akan ditimpa."
+            )
+        if not existing:
+            print(
+                f"⚠️ Belum ada rencana untuk {target_date.isoformat()}, akan dibuat baru."
             )
 
         # 4. Ambil histori (sama seperti planner) supaya topik, penutup, dan adegan
