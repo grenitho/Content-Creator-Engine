@@ -63,7 +63,9 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
                 lic = (m.get("license") or "").lower()
                 if "cc" in lic or "creative" in lic:
                     who = (m.get("title") or "").replace("File:", "").strip()[:60]
-                    credits.append(f"{who} via {m.get('provider','wikimedia')} ({m.get('license')})")
+                    credits.append(
+                        f"{who} via {m.get('provider','wikimedia')} ({m.get('license')})"
+                    )
             if credits:
                 caption += "\n\nKredit foto: " + "; ".join(dict.fromkeys(credits))
         prompts = plan.get("image_prompts") or []
@@ -262,13 +264,21 @@ def main():
         + (" (DRY RUN)" if dry_run else "")
     )
 
-    today_plans = db.get_today_plans()
+    # Kalau TARGET_DATE diisi, ambil plan untuk tanggal itu (untuk pratinjau/uji).
+    # Tanpa TARGET_DATE, tetap pakai hari ini (perilaku normal).
+    _target_date_env = os.environ.get("TARGET_DATE", "").strip()
+    if _target_date_env:
+        today_plans = db.get_plans_for_date(_target_date_env)
+    else:
+        today_plans = db.get_today_plans()
     # Filter opsional untuk pratinjau/operasi per brand & per tanggal:
     #   TARGET_DATE=2026-10-10  TARGET_BRAND=bapakgaptek
     target_date = os.environ.get("TARGET_DATE", "").strip()
     target_brand = os.environ.get("TARGET_BRAND", "").strip().lower()
     if target_date:
-        today_plans = [p for p in today_plans if p.get("tanggal_rencana") == target_date]
+        today_plans = [
+            p for p in today_plans if p.get("tanggal_rencana") == target_date
+        ]
     if target_brand:
         today_plans = [
             p

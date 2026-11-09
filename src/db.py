@@ -322,6 +322,26 @@ def get_today_plans() -> List[Dict[str, Any]]:
     return plans
 
 
+def get_plans_for_date(tanggal_iso: str) -> List[Dict[str, Any]]:
+    """
+    Mengambil rencana konten untuk TANGGAL TERTENTU (format YYYY-MM-DD),
+    status 'draft'/'approved'. Dipakai untuk pratinjau/uji per tanggal
+    (mis. DRY_RUN untuk besok tanpa menunggu tanggalnya tiba).
+    """
+    response = (
+        supabase.table("content_plans")
+        .select("*, brands(*)")
+        .eq("tanggal_rencana", tanggal_iso)
+        .in_("status", ["draft", "approved"])
+        .execute()
+    )
+    plans = response.data or []
+    for plan in plans:
+        plan["slide_texts"] = as_list(plan.get("slide_texts"))
+        plan["image_prompts"] = as_list(plan.get("image_prompts"))
+    return plans
+
+
 def mark_plan_as_done(plan_id: str) -> None:
     """Mengubah status rencana menjadi 'done' setelah carousel berhasil diposting ke Telegram."""
     supabase.table("content_plans").update(

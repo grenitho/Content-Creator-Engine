@@ -2262,6 +2262,7 @@ Sistem menambahkan sendiri gaya visual dan deskripsi wajah/pakaian narator, jadi
 
 ATURAN:
 1. Isi frasa_slide dulu (kutipan dari teks slide), lalu gambarkan HAL KONKRET yang disebut/terjadi di kalimat itu -- bukan objek generik dari kategori topik.
+1b. SINKRON DENGAN SUBJEK UTAMA: adegan HARUS menggambarkan subjek utama yang menjadi topik kalimat, BUKAN objek lain yang kebetulan berdekatan. Contoh salah: slide membahas "sel silikon menyerap cahaya" tapi gambar menunjukkan bapak menunjuk kotak meteran listrik. Contoh benar: slide itu digambarkan sebagai close-up panel surya/sel silikon. Kalau slide menyebut angka/ukuran (mis. "1,7 x 1 meter", "300-400 watt"), pilih objek yang skalanya sesuai klaim itu (panel atap rumah ukuran penuh, bukan panel mainan/lampu taman). Kalau slide membahas "arus DC", gambarkan komponen yang benar-benar mengubah/menyalurkan DC (inverter, kabel panel, sel), bukan sembarang kotak listrik.
 2. Untuk kalimat abstrak (algoritma, enkripsi, dll) pilih objek nyata dari topik yang disebut di fakta_inti (perangkat, infrastruktur, lokasi), bukan ikon generik.
 3. Slide penutup: gambarkan objek/lokasi utama TOPIK dari sudut berbeda dari slide sebelumnya, ATAU reaksi narator. DILARANG perabot/suasana generik yang tidak terkait topik (sofa, ruang tamu, meja kopi).
 4. Analogi/kiasan di teks slide JANGAN digambar harfiah sebagai tempat/orang baru; tetap gambar objek asli skenarionya.
