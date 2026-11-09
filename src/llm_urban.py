@@ -1649,3 +1649,101 @@ def regenerate_single_day(
         brand_config=brand_config,
     )
     return _run_pipeline(brand_name, persona_prompt, specs, ctx, specific_topic)[0]
+
+
+def generate_script_from_facts(
+    brand_name: str,
+    persona_prompt: str,
+    target_date: date,
+    topik: str,
+    fakta_inti: List[str],
+    sumber_urls: List[str],
+    kategori: str,
+    previous_topics: Optional[List[str]] = None,
+    previous_visual_objects: Optional[List[str]] = None,
+    previous_closings: Optional[List[str]] = None,
+    previous_hooks: Optional[List[str]] = None,
+    brand_config: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """
+    Menulis script (carousel, caption, thread) HANYA berdasarkan fakta_inti yang diberikan.
+    """
+    specs = _build_day_specs(target_date, 1, category=kategori)
+    spec = specs[0]
+
+    ctx = _Ctx(
+        previous_topics,
+        previous_closings,
+        previous_visual_objects,
+        enforce_topic_dedupe=True,
+        brand_config=brand_config,
+    )
+    ctx.specific_topic = topik
+
+    system_prompt = _carousel_system(brand_name, persona_prompt, [spec], ctx)
+    system_prompt += (
+        f"\n\n=== DATA FAKTA MUTLAK ===\nKamu DILARANG KERAS mengarang fakta baru. Kamu HANYA BOLEH menulis berdasarkan fakta dan data berikut:\nTopik: {topik}\nFakta:\n"
+        + "\n".join(f"- {f}" for f in fakta_inti)
+        + f"\nSumber: {', '.join(sumber_urls)}"
+    )
+
+    # 1. Generate Carousel
+    feedback = {}
+    for attempt in range(1, 4):
+        batch = _call_gemini(
+            system_prompt,
+            _carousel_user(1, feedback, specific_topic=topik),
+            CarouselBatch,
+            temperature=0.8,
+        )
+        if not batch.hari:
+            continue
+        day = _clean_day(batch.hari[0])
+        day.tanggal = target_date.isoformat()
+
+        hard, soft = _validate_carousel_day(day, spec, ctx)
+        if not hard:
+            break
+        feedback = {0: hard + soft}
+    else:
+        raise GenerationError(
+            f"Gagal menulis carousel dari fakta setelah 3 percobaan: {feedback}"
+        )
+
+    # 2. Generate Thread
+    tweets = _generate_thread(brand_name, persona_prompt, day)
+
+    # 3. Generate Scenes
+    narr = [s.strip() for s in day.slide_texts]
+    cover = (day.judul_cover or "").strip().upper()
+    cover_first = bool(cover)
+    slides = ([cover] + narr) if cover_first else narr
+    scenes = _generate_scenes(day, ctx, slides=slides, cover_first=cover_first)
+
+    # 4. Rakit Output
+    prompts = [_compose_image_prompt(s) for s in scenes]
+    sigs = [s.adegan.strip() for s in scenes]
+
+    return {
+        "tanggal": target_date.isoformat(),
+        "topik": day.topik.strip(),
+        "caption": _compose_caption(day, target_date.toordinal(), ctx.brand_config),
+        "slide_texts": slides,
+        "image_prompts": prompts,
+        "thread_script": "\n\n".join(
+            f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
+        ),
+        "thread_image_prompt": (
+            _compose_thread_image_prompt(scenes[1 if cover_first else 0])
+            if len(scenes) > (1 if cover_first else 0)
+            else None
+        ),
+        "slide_schema_version": 2 if cover_first else 1,
+        "kategori": day.kategori,
+        "arc_name": spec["arc"]["name"],
+        "sumber_urls": sumber_urls,
+        "kata_kunci_seo": [k.strip() for k in day.kata_kunci_seo],
+        "thread_tweets": tweets,
+        "image_scenes": sigs,
+        "asal_kisah": day.asal_kisah,
+    }

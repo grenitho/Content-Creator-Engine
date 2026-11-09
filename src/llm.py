@@ -3241,7 +3241,9 @@ def generate_script_from_facts(
     Tidak melakukan pencarian Tavily baru.
     """
     # Siapkan spec palsu untuk membangun context
-    specs = _build_day_specs(target_date, 1, category=kategori)
+    specs = _build_day_specs(
+        target_date, 1, enable_persona_rotation=False, category=kategori
+    )
     spec = specs[0]
 
     ctx = _Ctx(
@@ -3271,7 +3273,7 @@ def generate_script_from_facts(
             system_prompt,
             _carousel_user([spec], feedback, search_block="", specific_topic=topik),
             CarouselBatch,
-            temperature=0.8,  # Sedikit lebih rendah agar patuh fakta
+            temperature=0.8,
         )
         if not batch.hari:
             continue
