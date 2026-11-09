@@ -1373,10 +1373,32 @@ def _validate_carousel_day(
     if day.kategori != cat:
         errors.append(f'field kategori harus "{cat}", bukan "{day.kategori}".')
 
-    if not (4 + MIN_BAGIAN <= n <= 4 + MAX_BAGIAN):
+    if not (4 + MIN_BAGIAN <= n <= 10):
+        errors.append(f"slide_texts harus {4 + MIN_BAGIAN}-10 slide (sekarang {n}).")
+
+    # Pengaman pelonggaran batas slide (5-10):
+    # 1. Total kata seluruh slide tidak boleh berlebihan. Kalau 10 slide tapi
+    #    totalnya > 300 kata, itu tanda slide dipanjang-panjangkan, bukan berisi.
+    _total_kata = sum(_word_count(s) for s in slides)
+    if _total_kata > 300:
         errors.append(
-            f"slide_texts harus {4 + MIN_BAGIAN}-{4 + MAX_BAGIAN} slide (sekarang {n})."
+            f"total kata seluruh slide {_total_kata} (maks 300). Banyak slide boleh, "
+            "tapi tiap slide tetap harus ringkas; jangan memanjangkan kalimat."
         )
+
+    # 2. Dua slide tidak boleh isinya nyaris sama (tanda satu gagasan dipecah
+    #    jadi beberapa slide artifisial).
+    for _i in range(len(slides)):
+        for _j in range(_i + 1, len(slides)):
+            if _ratio(slides[_i], slides[_j]) >= 0.80:
+                errors.append(
+                    f"slide {_i + 1} dan slide {_j + 1} isinya terlalu mirip "
+                    "(kemungkinan satu gagasan dipecah jadi dua slide). Gabungkan."
+                )
+                break
+        else:
+            continue
+        break
 
     if not day.topik.strip() or _word_count(day.topik) > 12:
         errors.append("topik kosong atau lebih dari 12 kata.")
@@ -2137,7 +2159,8 @@ LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 
 ATURAN SLIDE:
 - ISI field 'judul_cover' DULU sebelum slide_texts: headline besar untuk slide sampul. 3-8 kata, HURUF KAPITAL SEMUA, tanpa tanda baca, tanpa emoji. Harus bikin orang penasaran untuk menggeser.
 - slide_texts TETAP narasi murni dan DIMULAI DARI hook. JANGAN menaruh judul_cover di dalam slide_texts; sistem yang akan menempatkannya sebagai slide 1 gambar.
-- Jumlah slide_texts = 4 + jumlah bagian_slide (1-4 item -> 5-8 slide). Tentukan bagian_slide dari kebutuhan isi yang konkret, bukan kebiasaan.
+- Jumlah slide_texts = 4 + jumlah bagian_slide (1-6 item -> 5-10 slide). Tentukan bagian_slide dari kebutuhan isi yang konkret, bukan kebiasaan.
+- Boleh memakai sampai 10 slide JIKA informasi/faktanya memang banyak dan tiap slide membawa gagasan baru. DILARANG memecah satu gagasan menjadi beberapa slide hanya untuk menambah jumlah slide. Kalau dua slide isinya mirip, gabungkan.
 - URUTAN WAKTU: susun dulu kronologi kejadian nyata dari awal ke akhir, baru petakan ke slide. Jangan membocorkan resolusi di slide 1-2.
 - Tiap slide enak dibaca keras-keras. Kalimat boleh pendek dan boleh berupa potongan seperti orang ngomong, asal maknanya tidak menggantung. Patuhi rentang kata per peran di atas.
 - Hook berangkat langsung dari subjeknya (benda, angka, fakta, atau miskonsepsi yang diluruskan) dengan tenang dan bikin orang ingin tahu kelanjutannya; tidak perlu pura-pura kaget atau heboh, dan jangan mulai dari kegiatan narator.
