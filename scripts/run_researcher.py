@@ -25,14 +25,6 @@ def _get_tavily():
     return TavilyClient(api_key=key)
 
 
-def _is_duplicate(title, past_titles):
-    """Cek apakah judul mirip dengan yang sudah ada."""
-    for t in past_titles:
-        if difflib.SequenceMatcher(None, title.lower(), t.lower()).ratio() > 0.7:
-            return True
-    return False
-
-
 def main():
     print("🕵️ [RESEARCHER] Memulai riset cerdas...")
 
@@ -64,8 +56,9 @@ def main():
             continue
 
         # 1. Ambil riwayat topik yang sudah pernah dibahas agar tidak duplikat
+        print("   📚 Membaca history topik untuk mencegah duplikasi...")
         history = db.get_recent_content_history(brand_id)
-        used_titles = history.get("topics", [])
+        past_topics = history.get("topics", [])
 
         # 2. Tentukan Query Pencarian berdasarkan engine
         if engine_name == "urban_stories":
@@ -79,7 +72,7 @@ def main():
         print("   📚 Mencari kandidat topik unik...")
         try:
             search_topics = tavily_client.search(
-                query=base_query, max_results=15, search_depth="basic"
+                query=base_query, max_results=20, search_depth="basic"
             )
             raw_results = search_topics.get("results", [])
         except Exception as e:
@@ -98,8 +91,25 @@ def main():
 
             if len(title) < 10:  # Terlalu pendek
                 continue
-            if _is_duplicate(title, used_titles):
+
+            # --- CEK DUPLIKAT DENGAN HISTORY ---
+            is_dup = False
+            for old_topic in past_topics:
+                # Jika kemiripan teks > 60%, anggap duplikat
+                if (
+                    difflib.SequenceMatcher(
+                        None, title.lower(), old_topic.lower()
+                    ).ratio()
+                    > 0.6
+                ):
+                    is_dup = True
+                    break
+            if is_dup:
+                print(f"      🚫 Dilewati (sudah pernah dibahas): {title[:40]}...")
                 continue
+            # -----------------------------------
+
+            # Cek duplikat dengan kandidat yang sudah lolos di sesi ini
             if any(title == c["topik"] for c in unique_candidates):
                 continue
 
@@ -115,7 +125,7 @@ def main():
 
         random.shuffle(unique_candidates)  # Acak agar bervariasi
 
-        ideas_to_insert = []
+        ideas_to_insert = []  # <-- DEKLARASI DIPINDAHKAN KE SINI
 
         # 5. Loop untuk setiap hari
         for i in range(min(num_days, len(unique_candidates))):

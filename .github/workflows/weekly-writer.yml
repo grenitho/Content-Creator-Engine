@@ -1,0 +1,38 @@
+name: A2. Weekly Writer (Penulisan Script)
+
+on:
+  workflow_dispatch: # Bisa dijalankan manual
+  # schedule:
+  #   - cron: '0 5 * * 6' # Sabtu jam 12:00 WIB = 05:00 UTC
+
+concurrency:
+  group: content-plan-writes
+  cancel-in-progress: false
+
+jobs:
+  run-writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Writer Script
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TELEGRAPH_ACCESS_TOKEN: ${{ secrets.TELEGRAPH_ACCESS_TOKEN }}
+        run: python scripts/run_writer.py

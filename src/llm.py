@@ -3220,3 +3220,117 @@ def regenerate_single_day(
         brand_config=brand_config,
     )
     return _run_pipeline(brand_name, persona_prompt, specs, ctx, specific_topic)[0]
+
+
+def generate_script_from_facts(
+    brand_name: str,
+    persona_prompt: str,
+    target_date: date,
+    topik: str,
+    fakta_inti: List[str],
+    sumber_urls: List[str],
+    kategori: str,
+    previous_topics: Optional[List[str]] = None,
+    previous_visual_objects: Optional[List[str]] = None,
+    previous_closings: Optional[List[str]] = None,
+    previous_hooks: Optional[List[str]] = None,
+    brand_config: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """
+    Menulis script (carousel, caption, thread) HANYA berdasarkan fakta_inti yang diberikan.
+    Tidak melakukan pencarian Tavily baru.
+    """
+    # Siapkan spec palsu untuk membangun context
+    specs = _build_day_specs(target_date, 1, category=kategori)
+    spec = specs[0]
+
+    ctx = _Ctx(
+        previous_topics,
+        previous_closings,
+        previous_visual_objects,
+        enforce_topic_dedupe=True,
+        previous_hooks=previous_hooks,
+        brand_config=brand_config,
+    )
+
+    # Suntikkan fakta yang sudah ada agar prompt memaksa AI memakainya
+    ctx.specific_topic = topik
+
+    # Modifikasi system prompt: tambahkan instruksi fakta
+    system_prompt = _carousel_system(brand_name, persona_prompt, [spec], ctx)
+    system_prompt += (
+        f"\n\n=== DATA FAKTA MUTLAK ===\nKamu DILARANG KERAS mengarang fakta baru. Kamu HANYA BOLEH menulis berdasarkan fakta dan data berikut:\nTopik: {topik}\nFakta:\n"
+        + "\n".join(f"- {f}" for f in fakta_inti)
+        + f"\nSumber: {', '.join(sumber_urls)}"
+    )
+
+    # 1. Generate Carousel & Caption
+    feedback = {}
+    for attempt in range(1, 4):
+        batch = _call_gemini(
+            system_prompt,
+            _carousel_user([spec], feedback, search_block="", specific_topic=topik),
+            CarouselBatch,
+            temperature=0.8,  # Sedikit lebih rendah agar patuh fakta
+        )
+        if not batch.hari:
+            continue
+        day = batch.hari[0]
+        day.tanggal = target_date.isoformat()
+        day.slide_texts = [_clean_prose(_strip_emoji(t)) for t in day.slide_texts]
+        day.caption_isi = _clean_prose(_HASHTAG_LEAK_RE.sub("", day.caption_isi or ""))
+
+        errors, warnings = _validate_carousel_day(day, spec, ctx)
+        if not errors:
+            break
+        feedback = {0: errors + warnings}
+    else:
+        raise GenerationError(
+            f"Gagal menulis carousel dari fakta setelah 3 percobaan: {feedback}"
+        )
+
+    # 2. Generate Thread
+    tweets, thread_notes = _generate_thread(
+        brand_name, persona_prompt, day, search_block=""
+    )
+
+    # 3. Generate Scenes (Gambar)
+    slides = [s.strip() for s in day.slide_texts]
+    cover = (day.judul_cover or "").strip().upper()
+    cover_first = bool(cover)
+    if cover_first:
+        slides = [cover] + slides
+
+    scenes = _generate_scenes(day, slides, ctx, cover_first=cover_first)
+
+    # 4. Rakit Output
+    prompts = [_compose_image_prompt(s) for s in scenes.slides]
+    photo_queries = [(s.photo_query or "").strip() for s in scenes.slides]
+    sigs = [_scene_signature(s) for s in scenes.slides]
+
+    return {
+        "tanggal": target_date.isoformat(),
+        "topik": day.topik.strip(),
+        "caption": _compose_caption(
+            day, kategori, target_date.toordinal(), ctx.brand_config
+        ),
+        "slide_texts": slides,
+        "image_prompts": prompts,
+        "photo_queries": photo_queries,
+        "thread_script": "\n\n".join(
+            f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
+        ),
+        "thread_image_prompt": (
+            _compose_thread_image_prompt(scenes.slides[1 if cover_first else 0])
+            if len(scenes.slides) > (1 if cover_first else 0)
+            else None
+        ),
+        "slide_schema_version": 2 if cover_first else 1,
+        "kategori": kategori,
+        "arc_name": spec["arc"]["name"],
+        "sumber_urls": sumber_urls,
+        "kata_kunci_seo": [k.strip() for k in day.kata_kunci_seo],
+        "thread_tweets": tweets,
+        "image_scenes": sigs,
+        "catatan": thread_notes,
+    }
