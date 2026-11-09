@@ -1260,18 +1260,10 @@ def _validate_carousel_day(
             )
 
     tubuh = slides + [day.caption_isi]
-    fp = [
-        t for t in slides if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)
-    ]
-    if len(fp) < 2:
-        errors.append(
-            f"hanya {len(fp)} slide memakai sudut pandang pertama (saya/aku/keluarga); minimal 2 "
-            "supaya suara bapak-bapaknya tidak hilang jadi bahasa berita."
-        )
-    if not re.search(r"\b(saya|aku)\b", day.caption_isi or "", re.I):
-        errors.append(
-            "caption harus bersuara orang pertama (saya/aku), bukan ringkasan berita."
-        )
+    # POV orang pertama TIDAK lagi wajib. Persona tech_bapak sekarang boleh
+    # murni informatif/edukatif tanpa cerita pengalaman pribadi. Kalau ada
+    # "saya/aku", itu bonus, bukan syarat.
+
     for i, t in enumerate(slides, 1):
         if re.match(
             r"^(pihak |perbincangan|pemerintah|para ahli|menurut laporan|perdebatan)",
@@ -2552,17 +2544,32 @@ def _regen_one_day(
     ctx: "_Ctx",
     search_block: str,
 ) -> CarouselDay:
+    """
+    Generate ulang SATU hari setelah batch gagal.
+
+    Perbaikan penting: feedback validator DITERUSKAN ke percobaan berikutnya
+    (sebelumnya selalu {}), dan kata pembuka hook yang ditolak ditambahkan ke
+    daftar larangan sementara. Tanpa ini, Gemini mengulang kata pembuka yang
+    sama di tiap percobaan dan validator menolak dengan alasan identik.
+    """
     spec1 = dict(spec, index=0)
     last_errs: List[str] = []
+    feedback: Dict[int, List[str]] = {}
+    banned_openers: List[str] = []
     for attempt in range(1, 5):
+        # Kalau ada kata pembuka yang ditolak, sisipkan ke ctx.hooks_seen
+        # supaya validator pada percobaan ini juga menghindarinya.
+        if banned_openers:
+            ctx.hooks_seen = list(ctx.hooks_seen) + banned_openers
         batch = _call_gemini(
             _carousel_system(brand_name, persona_prompt, [spec1], ctx),
-            _carousel_user([spec1], {}, search_block, None),
+            _carousel_user([spec1], feedback, search_block, None),
             CarouselBatch,
             temperature=1.0,
         )
         if len(batch.hari) != 1:
             last_errs = ["jumlah item hari harus 1."]
+            feedback = {0: last_errs}
             continue
         day = batch.hari[0]
         day.tanggal = spec["date"].isoformat()
@@ -2572,6 +2579,24 @@ def _regen_one_day(
         if not _fatal_errors(errs):
             return day
         last_errs = errs
+        # Catat kata pembuka hook yang ditolak supaya percobaan berikutnya
+        # tidak mengulanginya.
+        if day.slide_texts:
+            _first = _opener(day.slide_texts[0])
+            if _first:
+                banned_openers.append(_first)
+        # Teruskan feedback ke percobaan berikutnya, plus larangan kata pembuka.
+        feedback = {
+            0: errs
+            + (
+                [
+                    f"JANGAN membuka slide 1 dengan kata "
+                    f"'{', '.join(banned_openers)}'; pilih kata pembuka yang lain."
+                ]
+                if banned_openers
+                else []
+            )
+        }
         ctx.banned_topics.append(day.topik)
     raise GenerationError(
         f"Carousel {spec['date']} tetap melanggar aturan fatal setelah percobaan ulang: {last_errs}"
@@ -3265,12 +3290,30 @@ def generate_script_from_facts(
     )
     ctx.specific_topic = topik
 
+    # Grounding SEO: ambil frasa nyata dari Google Suggest untuk topik ini,
+    # supaya kata_kunci_seo tidak dikarang Gemini. Kalau Suggest gagal/kosong,
+    # lanjut tanpa hints (perilaku lama).
+    try:
+        _seo_hints = seo.suggest(topik, max_results=8)
+    except Exception:
+        _seo_hints = []
+    _seo_block = ""
+    if _seo_hints:
+        _seo_block = (
+            "\n\n=== FRASA PENCARIAN NYATA (Google Suggest) untuk topik ini ===\n"
+            + "\n".join(f'- "{h}"' for h in _seo_hints)
+            + "\nATURAN KATA KUNCI: isi field kata_kunci_seo dengan memilih dari frasa nyata di atas "
+            "yang paling cocok. Hanya bila sungguh tidak ada yang cocok, boleh memakai frasa lain "
+            "yang paling mungkin diketik orang."
+        )
+
     system_prompt = _carousel_system(brand_name, persona_prompt, [spec], ctx)
     system_prompt += (
         f"\n\n=== DATA FAKTA MUTLAK ===\nKamu DILARANG KERAS mengarang fakta baru. Kamu HANYA BOLEH menulis berdasarkan fakta dan data berikut:\nTopik: {topik}\nFakta:\n"
         + "\n".join(f"- {f}" for f in fakta_inti)
         + f"\nSumber: {', '.join(sumber_urls)}"
     )
+    system_prompt += _seo_block
 
     # 1. Generate Carousel & Caption
     feedback = {}
