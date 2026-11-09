@@ -16,19 +16,37 @@ from . import trends
 from . import seo
 from . import dedup
 from pydantic import BaseModel, Field, ValidationError
+from tavily import TavilyClient
 
 load_dotenv()
 
+# ==========================================
+# INISIALISASI API
+# ==========================================
 api_key = os.environ.get("GEMINI_API_KEY")
+api_key_2 = os.environ.get("GEMINI_API_KEY_2")
 if not api_key:
     raise ValueError("❌ Error: GEMINI_API_KEY wajib diset di environment variables!")
-client = genai.Client(api_key=api_key)
+
+_api_keys = [k for k in (api_key, api_key_2) if k]
+_current_key_idx = 0
+
+
+def _get_client():
+    global _current_key_idx
+    return genai.Client(api_key=_api_keys[_current_key_idx])
+
+
+client = _get_client()
 
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
-API_MAX_RETRIES = 4
+API_MAX_RETRIES = 6
 API_RETRY_BASE_SEC = 8
 MAX_ATTEMPTS = 5
+
+tavily_api_key = os.environ.get("TAVILY_API_KEY")
+tavily_client = TavilyClient(api_key=tavily_api_key) if tavily_api_key else None
 
 
 class GenerationError(RuntimeError):

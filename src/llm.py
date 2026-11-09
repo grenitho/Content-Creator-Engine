@@ -52,14 +52,24 @@ load_dotenv()
 # INISIALISASI API
 # ==========================================
 api_key = os.environ.get("GEMINI_API_KEY")
+api_key_2 = os.environ.get("GEMINI_API_KEY_2")
 if not api_key:
     raise ValueError("❌ Error: GEMINI_API_KEY wajib diset di environment variables!")
 
-client = genai.Client(api_key=api_key)
+_api_keys = [k for k in (api_key, api_key_2) if k]
+_current_key_idx = 0
+
+
+def _get_client():
+    global _current_key_idx
+    return genai.Client(api_key=_api_keys[_current_key_idx])
+
+
+client = _get_client()
 
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
-API_MAX_RETRIES = 4
+API_MAX_RETRIES = 6
 API_RETRY_BASE_SEC = 8
 MAX_ATTEMPTS = 5
 
@@ -3238,9 +3248,8 @@ def generate_script_from_facts(
 ) -> Dict[str, Any]:
     """
     Menulis script (carousel, caption, thread) HANYA berdasarkan fakta_inti yang diberikan.
-    Tidak melakukan pencarian Tavily baru.
     """
-    # Siapkan spec palsu untuk membangun context
+    # Perbaikan: tambahkan enable_persona_rotation=False
     specs = _build_day_specs(
         target_date, 1, enable_persona_rotation=False, category=kategori
     )
@@ -3254,11 +3263,8 @@ def generate_script_from_facts(
         previous_hooks=previous_hooks,
         brand_config=brand_config,
     )
-
-    # Suntikkan fakta yang sudah ada agar prompt memaksa AI memakainya
     ctx.specific_topic = topik
 
-    # Modifikasi system prompt: tambahkan instruksi fakta
     system_prompt = _carousel_system(brand_name, persona_prompt, [spec], ctx)
     system_prompt += (
         f"\n\n=== DATA FAKTA MUTLAK ===\nKamu DILARANG KERAS mengarang fakta baru. Kamu HANYA BOLEH menulis berdasarkan fakta dan data berikut:\nTopik: {topik}\nFakta:\n"

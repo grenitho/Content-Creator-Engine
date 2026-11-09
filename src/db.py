@@ -127,6 +127,16 @@ def get_recent_content_history(
     rows = response.data or []
     topics = [r["topik"] for r in rows[:topic_limit] if r.get("topik")]
 
+    hist_rows = (
+        supabase.table("content_history")
+        .select("topik")
+        .eq("brand_id", brand_id)
+        .execute()
+        .data
+        or []
+    )
+    topics.extend([r["topik"] for r in hist_rows if r.get("topik")])
+
     visual_objects: List[str] = []
     for r in rows[:visual_object_limit]:
         visual_objects.extend(
