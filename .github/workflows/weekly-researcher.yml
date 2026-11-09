@@ -1,0 +1,37 @@
+name: A1. Weekly Researcher (Riset Fakta)
+
+on:
+  workflow_dispatch: # Bisa dijalankan manual
+  # schedule:
+  #   - cron: '0 3 * * 6' # Uncomment ini jika sudah stabil (Sabtu jam 10:00 WIB = 03:00 UTC)
+
+concurrency:
+  group: content-plan-writes
+  cancel-in-progress: false
+
+jobs:
+  run-researcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Researcher Script
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          PLAN_MODE: ${{ github.event.inputs.mode }}
+        run: python scripts/run_researcher.py

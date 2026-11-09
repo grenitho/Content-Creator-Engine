@@ -269,7 +269,9 @@ def update_specific_day_plan(
         # Baris untuk tanggal ini BELUM ADA -> INSERT, bukan lolos diam-diam.
         # (Insiden 2026-10-24: reshuffle 3 hari bolong mencetak "tersimpan" padahal
         # UPDATE menulis 0 baris; konten hasil generasi hilang.)
-        row = dict(update_fields, brand_id=brand_id, tanggal_rencana=target_date.isoformat())
+        row = dict(
+            update_fields, brand_id=brand_id, tanggal_rencana=target_date.isoformat()
+        )
         inserted = supabase.table("content_plans").insert(row).execute()
         if not inserted.data:
             raise Exception(
@@ -315,3 +317,66 @@ def mark_plan_as_done(plan_id: str) -> None:
     supabase.table("content_plans").update(
         {"status": "done", "updated_at": _now_iso()}
     ).eq("id", plan_id).execute()
+
+
+# ==========================================
+# FUNGSI UNTUK KONFIGURASI BRAND (V2 - CORE VS EXTENSION)
+# ==========================================
+
+
+def get_brand_config(brand_row: dict) -> dict:
+    """
+    Mengambil konfigurasi dinamis dari baris tabel brands.
+    Memberikan nilai default jika kolom di database kosong (backward compatibility).
+    """
+    import json
+
+    def _parse_json(val, default):
+        if not val:
+            return default
+        if isinstance(val, str):
+            try:
+                return json.loads(val)
+            except Exception:
+                return default
+        return val
+
+    # Konfigurasi default (jika database belum diisi)
+    default_taglines = ["Tetap produktif dan bijak dalam menggunakan teknologi."]
+    default_hashtags = {"tips_hp": ["tips"], "info_teknologi": ["teknologi"]}
+    default_trends = ["berita teknologi terbaru"]
+    default_seeds = ["penemuan teknologi baru"]
+
+    return {
+        "taglines": _parse_json(brand_row.get("brand_taglines"), default_taglines),
+        "hashtags": _parse_json(brand_row.get("base_hashtags"), default_hashtags),
+        "trend_queries": _parse_json(brand_row.get("trend_queries"), default_trends),
+        "topic_seed_queries": _parse_json(
+            brand_row.get("topic_seed_queries"), default_seeds
+        ),
+    }
+
+
+# ==========================================
+# FUNGSI UNTUK FASE 2: RESEARCHER & WRITER
+# ==========================================
+
+
+def get_pending_ideas(brand_id: str) -> List[Dict[str, Any]]:
+    """Mengambil ide riset yang belum ditulis (status 'pending')."""
+    response = (
+        supabase.table("content_ideas")
+        .select("*")
+        .eq("brand_id", brand_id)
+        .eq("status", "pending")
+        .order("tanggal_rencana")
+        .execute()
+    )
+    return response.data or []
+
+
+def mark_idea_as_written(idea_id: str) -> None:
+    """Mengubah status ide menjadi 'written' setelah dijadikan script."""
+    supabase.table("content_ideas").update({"status": "written"}).eq(
+        "id", idea_id
+    ).execute()

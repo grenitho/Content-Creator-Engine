@@ -22,33 +22,7 @@
 #    mentah-mentah). Yang ada hanya daftar frasa TERLARANG + cek kemiripan terhadap histori.
 # 7. "info_terkini": sumber (URL) wajib berasal dari hasil Tavily; kalau Tavily gagal,
 #    hari itu otomatis turun jadi "info_teknologi" (tidak menggagalkan seluruh planner).
-
-# RINGKASAN PERUBAHAN v11 (suara lebih manusiawi, tidak templated)
-# ----------------------------------------------------------------
-# 1. AKAR "Loh, kok ...": (a) arc "kok_bisa_info" & "penasaran_dulu" memang menyuruh hook berbentuk
-#    keheranan; (b) histori yang dikirim ke model hanya topik & penutup, BUKAN hook, jadi model tidak
-#    tahu kemarin sudah membuka dengan kata yang sama; (c) "iseng baca berita" tertulis sebagai
-#    sumber tetap narator untuk semua topik info.
-# 2. Python sekarang memilih per hari: PEMICU cerita (kejadian kecil yang selalu berbeda) dan GAYA
-#    PEMBUKA hook (deskripsi abstrak, tanpa kalimat contoh). Model menulis field baru "momen_narator"
-#    lebih dulu, jadi slide berangkat dari kejadian spesifik, bukan dari ringkasan umum.
-# 3. Histori hook disimpan otomatis di hook_history.json (run_planner.py tidak perlu diubah) dan
-#    dikirim ke prompt. Validator menolak hook berseru klise, kata pembuka yang baru dipakai,
-#    slide dengan kata pembuka kembar, dan "ternyata" berulang.
-# 4. Aturan persona ditulis ulang: lebih sedikit larangan, lebih banyak arahan "tulis seperti bicara",
-#    spesifik mengalahkan umum, kerendahan hati lewat kejadian (bukan kalimat "sebagai orang awam").
-# 5. Penutup berbentuk pertanyaan jadi jatah acak (~25% hari), bukan default.
-# 6. Em dash & markdown tebal dibuang otomatis dari slide/caption.
-# 7. (v11.1) Kata/ungkapan TERKEJUT (waduh, wah, ternyata, takjub, dst) dan tanda seru dilarang di
-#    SLIDE, CAPTION, dan TWEET -- dicek validator + dibersihkan otomatis (!). Deskripsi arc yang
-#    mendorong nada kaget ditulis ulang. Nada diganti "storytelling soft".
-# 9. (v11.2) BAHASA TERLALU TEKNIS: akar masalah ada di prompt thread ("LEBIH DETAIL dan LEBIH TEKNIS",
-#    "sebut istilah teknis aslinya", field istilah_dijelaskan yang menyuruh daftar istilah teknis, batas
-#    minimal 100 karakter/tweet yang memaksa "mengisi" dengan jargon). Semuanya diganti: thread = lebih
-#    LENGKAP dan BERCERITA, bukan lebih teknis. Validator baru: daftar jargon (HARD=error, SOFT=maks 2),
-#    rasio kata panjang, istilah_dijelaskan maks 2. Batas panjang tweet dilonggarkan.
-# 8. (v11.1) SEO: field baru kata_kunci_seo (frasa yang diketik orang). Kata kunci utama wajib ada di
-#    kalimat pertama caption dan di tweet 1-2; frasa lain tersebar natural; ada batas anti-stuffing.
+# 8. (v13) Multi-tenant: Tagline dan Hashtag ditarik dari database via brand_config.
 
 import difflib
 import json
@@ -83,16 +57,11 @@ if not api_key:
 
 client = genai.Client(api_key=api_key)
 
-# Bisa dioverride lewat env GEMINI_MODEL tanpa ubah kode.
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
-# Model untuk tahap MENULIS (carousel/caption/thread/shortlist). Gemini 3.8 Flash di
-# free tier dibatasi 5 RPM / 20 RPD, jadi ada pacing + pagu harian run + fallback.
-
-# Jeda minimum antar panggilan (detik) -- menjaga free tier tetap di bawah batas RPM.
 GEMINI_MIN_INTERVAL_SEC = float(os.environ.get("GEMINI_MIN_INTERVAL_SEC") or "4")
-API_MAX_RETRIES = 4  # untuk error jaringan/429/5xx/JSON rusak
+API_MAX_RETRIES = 4
 API_RETRY_BASE_SEC = 8
-MAX_ATTEMPTS = 5  # untuk pelanggaran aturan konten (validator)
+MAX_ATTEMPTS = 5
 
 tavily_api_key = os.environ.get("TAVILY_API_KEY")
 tavily_client = TavilyClient(api_key=tavily_api_key) if tavily_api_key else None
@@ -103,11 +72,8 @@ class GenerationError(RuntimeError):
 
 
 # ==========================================
-# ATURAN STRUKTUR (SATU SUMBER KEBENARAN -- dipakai prompt DAN validator)
+# ATURAN STRUKTUR
 # ==========================================
-# Jumlah slide = 4 + len(bagian_slide): hook, awal, penjelasan inti, [bagian x N], penutup.
-# N=1..4  ->  5..8 slide. N ditentukan Gemini dari daftar "bagian_slide" yang konkret,
-# bukan dari "perasaan" -- itu yang membuat slide fleksibel benar-benar aktif.
 SLIDE_LIMITS: Dict[str, Tuple[int, int]] = {
     "hook": (5, 25),
     "awal": (8, 35),
@@ -116,55 +82,21 @@ SLIDE_LIMITS: Dict[str, Tuple[int, int]] = {
     "penutup": (3, 20),
 }
 MIN_BAGIAN, MAX_BAGIAN = 1, 4
-SLIDE_TOLERANCE = (
-    2  # toleransi kata di validator; prompt tetap meminta rentang SLIDE_LIMITS
-)
+SLIDE_TOLERANCE = 2
 
-# Thread: minimal 5, disarankan 6-8, maksimal 10. Batas karakter aman untuk X & Threads.
 MIN_TWEETS, MAX_TWEETS = 5, 10
-MAX_TWEETS_HARD = (
-    MAX_TWEETS + 2
-)  # batas validator; prompt tetap meminta maks MAX_TWEETS
+MAX_TWEETS_HARD = MAX_TWEETS + 2
 TWEET_HARD_MAX_CHARS = 275
 TWEET_HARD_MIN_CHARS = 70
 TWEET_LAST_MIN_CHARS = 60
 TWEET_SOFT_MIN_AVG = 100
-TWEET_TARGET_MIN = 110  # hanya untuk teks prompt (target panjang per tweet)
-TWEET_SIMILARITY_LIMIT = 0.75  # >= ini: ERROR (salinan slide)
-TWEET_SIMILARITY_WARN = 0.60  # antara WARN dan LIMIT: hanya catatan
-
-# Batas caption Telegram (sendMediaGroup) = 1024; sisakan margin.
+TWEET_TARGET_MIN = 110
+TWEET_SIMILARITY_LIMIT = 0.75
+TWEET_SIMILARITY_WARN = 0.60
 CAPTION_MAX_CHARS = 1000
 
 # ==========================================
-# TAGLINE & HASHTAG DASAR (EDIT DI SINI KALAU BRAND BERUBAH)
-# ==========================================
-# Pool tagline: dirotasi per tanggal (date.toordinal() % len) di _compose_caption.
-# >= 7 isi supaya 7 hari beruntun tidak mengulang tagline yang sama.
-# STATUS: FINAL — dikurasi user 2026-10-24 (dua lama diganti; lainnya disetujui).
-BRAND_TAGLINES: List[str] = [
-    "Jangan follow, nanti ikutan gaptek.",
-    "Biar yang kelihatan canggih jadi masuk akal.",
-    "Yang penting paham, bukan kelihatan pintar.",
-    "Teknologi ribet cuma butuh penjelasan yang sabar.",
-    "Nggak perlu jadi ahli buat paham cara kerjanya.",
-    "Saya yang cari tahu, Anda tinggal baca.",
-    "Sedikit-sedikit paham, lama-lama nggak gaptek.",
-    "Versi teman ngopi, bukan versi salesman.",
-    "Gaptek itu sementara, penasaran itu selamanya.",
-]
-
-# Hashtag tetap per kategori (ditulis tanpa '#'). Hashtag topik dibuat dari kata yang
-# benar-benar muncul di konten (lihat _build_hashtags).
-BASE_HASHTAGS: Dict[str, List[str]] = {
-    "tips_hp": ["tipsHP", "bapakgaptek"],
-    "info_teknologi": ["wawasanteknologi", "bapakgaptek"],
-    "info_terkini": ["wawasanteknologi", "bapakgaptek"],
-    "tekno_baru": ["wawasanteknologi", "bapakgaptek", "tekno_baru"],
-}
-
-# ==========================================
-# VISUAL: NARATOR & GAYA (DITEMPEL OLEH PYTHON)
+# VISUAL: NARATOR & GAYA
 # ==========================================
 NARRATOR_DESC = (
     "a realistic photo of an Indonesian man in his 40s-50s, gray hair, "
@@ -177,15 +109,11 @@ STYLE_ANCHOR = (
     "generous empty space in the lower third of the frame for text overlay"
 )
 _STYLE_HEAD = ", realistic editorial photograph"
-
-# Gaya untuk gambar THREAD (X/Threads): sama dengan STYLE_ANCHOR, tapi lanskap 16:9 dan TANPA
-# ruang kosong untuk overlay teks (gambar thread polos, tanpa teks).
 THREAD_STYLE_ANCHOR = (
     ", realistic editorial photograph, natural lighting, true-to-life colors, landscape 16:9, "
     "no text, no watermarks, no logos"
 )
 
-# Latar generik yang dulu membuat gambar monoton (meja kayu, laptop, sofa...).
 _GENERIC_SCENE_KEYWORDS = (
     "desk",
     "laptop",
@@ -198,11 +126,11 @@ _GENERIC_SCENE_KEYWORDS = (
 MAX_GENERIC_SCENES_PER_DAY = 1
 MAX_GENERIC_SCENES_PER_BATCH = 3
 MAX_NARRATOR_SLIDES_PER_DAY = 2
-SCENE_DUP_THRESHOLD = 0.50  # vs histori & batch
+SCENE_DUP_THRESHOLD = 0.50
 SCENE_SAME_DAY_THRESHOLD = 0.45
 
 # ==========================================
-# ARC CERITA (hanya 3 slide pertama yang beda antar-arc)
+# ARC CERITA
 # ==========================================
 TIPS_ARC_TEMPLATES: List[Dict[str, str]] = [
     {
@@ -276,7 +204,6 @@ INFO_ARC_TEMPLATES: List[Dict[str, str]] = [
     },
 ]
 
-# Jenis penutup (DESKRIPSI abstrak, tanpa kalimat contoh -- supaya tidak disalin).
 CLOSING_TYPES: List[str] = [
     "perenungan tenang tentang skala/kerumitannya",
     "penasaran lanjut yang mengarah ke hal di sekitar pembaca",
@@ -287,7 +214,6 @@ CLOSING_TYPES: List[str] = [
 
 CLOSING_QUESTION_TYPE = "satu pertanyaan ringan yang mudah dijawab pembaca"
 
-# Frasa penutup yang sudah terlalu sering muncul (hasil audit) -- DILARANG.
 CLOSING_BANNED_PHRASES: List[str] = [
     "kemajuan atau malah bikin was-was",
     "lompatan yang lumayan jauh",
@@ -313,7 +239,6 @@ AI_CLICHES: List[str] = [
     "penasaran? simak",
     "pernahkah kamu",
     "pernahkah anda",
-    # v11: kebiasaan yang muncul di hasil nyata
     "sebagai orang awam",
     "orang awam",
     "manggut-manggut",
@@ -329,10 +254,6 @@ AI_CLICHES: List[str] = [
     "bikin takjub",
 ]
 
-# ==========================================
-# SUARA MANUSIA (v11): PEMBUKA, PEMICU, PENUTUP
-# ==========================================
-# Kata pembuka hook yang sudah jadi "tanda tangan AI" di akun ini. Dicek validator.
 HOOK_BANNED_OPENERS = {
     "loh",
     "lho",
@@ -349,8 +270,6 @@ HOOK_BANNED_OPENERS = {
     "kenapa",
 }
 
-# GAYA PEMBUKA hook. Sengaja deskripsi abstrak, BUKAN kalimat contoh (model kecil menyalin
-# contoh mentah-mentah). Python memilih satu per hari, tanpa pengulangan dalam satu batch.
 HOOK_MODES: List[str] = [
     "mulai dengan angka atau fakta spesifik yang disebut datar, tanpa kata seru (angka boleh dihedge)",
     "mulai dengan meluruskan salah kaprah umum: banyak orang kira X, padahal Y",
@@ -363,8 +282,6 @@ HOOK_MODES: List[str] = [
     "mulai dari dampaknya buat orang biasa, baru jelaskan penyebabnya",
 ]
 
-# SUDUT MASUK (v13, gaya info-first): bukan kejadian rumah tangga. Dipilih Python per hari;
-# model merincinya jadi momen_narator = satu kalimat kenapa topik ini menarik dijelaskan sekarang.
 PEMICU_POOL: Dict[str, List[str]] = {
     "tips_hp": [
         "masalah yang sering kejadian di HP banyak orang, dan satu setelan yang membereskannya",
@@ -398,34 +315,16 @@ PEMICU_POOL: Dict[str, List[str]] = {
     ],
 }
 
-# Penutup berbentuk pertanyaan jadi JATAH ACAK (bukan default) -- tanda tangan AI lainnya.
 CLOSING_QUESTION_CHANCE = 0.25
 
-# Histori hook disimpan otomatis ke file ini supaya hari/batch berikutnya tahu pembuka yang
-# sudah dipakai (run_planner.py tidak perlu diubah). Override lewat env HOOK_HISTORY_PATH.
 HOOK_HISTORY_MAX = 40
 HOOK_HISTORY_PATH = os.environ.get("HOOK_HISTORY_PATH") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "hook_history.json"
 )
 
-# ==========================================
-# PERSONA
-# ==========================================
-PERSONA_VARIANTS: List[Dict[str, str]] = [
-    {
-        "label": "bapak",
-        "descriptor": (
-            "bapak-bapak usia 40-an di Indonesia yang hobi mencari tahu cara kerja sesuatu, "
-            "bicara sebagai 'saya', BUKAN ahli/tech influencer; perannya PENJELAS: sudah "
-            "membaca dan bertanya-tanya, lalu menceritakan ulang dengan bahasa obrolan warung — "
-            "informasi dulu, bumbu pribadi tipis kemudian"
-        ),
-    },
-]
+# PERSONA_VARIANTS DIHAPUS.
+# Aturan persona kini sepenuhnya dibaca dari database (kolom persona_prompt di tabel brands).
 
-# ==========================================
-# BANK TOPIK (dipertahankan dari v9; di-SAMPLE & diacak tiap generate)
-# ==========================================
 SHARED_TOPIC_DOMAIN_BANK: List[str] = [
     "grup WhatsApp keluarga/RT (misinformasi yang diteruskan, fitur mute/pin grup)",
     "belanja online (kode promo, checkout, lacak paket, chat dengan penjual, retur barang)",
@@ -469,7 +368,6 @@ TECH_INFO_TOPIC_BANK: List[str] = [
     "teknologi daur ulang sampah jadi listrik/bahan bakar",
 ]
 
-# Tema tips yang sudah dibahas di mana-mana. Validator membatasi MAKSIMAL 1 hari per batch.
 OVERUSED_TIPS_KEYWORDS = (
     "memori",
     "penyimpanan penuh",
@@ -556,7 +454,7 @@ CATEGORY_META: Dict[str, Dict[str, Any]] = {
         ),
     },
 }
-CONTENT_CATEGORIES = CATEGORY_META  # alias kompatibilitas v9
+CONTENT_CATEGORIES = CATEGORY_META
 
 
 # ==========================================
@@ -678,7 +576,7 @@ class SceneItem(BaseModel):
         description="true hanya jika slide memuat reaksi/tindakan narator."
     )
     ekspresi_narator: str = Field(
-        description="English: gestur+ekspresi spesifik narator. String kosong jika narator_tampil=false."
+        description="English: gestur+ekspresi spesifik narator. String kosong jika narrator_tampil=false."
     )
     adegan: str = Field(
         description="English, 12-30 kata: satu subjek utama yang jelas + latar sederhana. Tanpa teks/huruf di gambar."
@@ -737,7 +635,6 @@ def _strip_emoji(text: str) -> str:
 
 
 def _limit_emoji(texts: List[str], max_total: int = 1) -> List[str]:
-    """Sisakan paling banyak `max_total` emoji di seluruh daftar teks (yang pertama)."""
     left = max_total
     out = []
     for t in texts:
@@ -767,15 +664,11 @@ _GENERIC_START_RE = re.compile(
 )
 _DASH_RE = re.compile(r"\s*[—–]\s*")
 
-# Ungkapan terkejut/seruan: dilarang di slide, caption, dan tweet.
 SURPRISE_DISPLAY = (
     "Waduh, Wah, Loh, Lho, Astaga, Ya ampun, Wow, Ternyata, kok bisa, takjub, kagum, kaget, "
     "terkejut, mengejutkan, mencengangkan, tak disangka, nggak nyangka, heran, gila"
 )
-# Bahasa terlalu teknis untuk narator bapak-bapak (v11.2).
-# HARD = satuan & istilah yang tidak mungkin keluar dari mulut bapak biasa -> error.
-# SOFT = istilah semi-teknis yang masih mungkin muncul sesekali -> maksimal 2 per konten.
-# Kata yang ikut ada di kata_kunci_seo dikecualikan (SEO kadang butuh istilah itu).
+
 JARGON_HARD = (
     "megawatt",
     "gigawatt",
@@ -843,9 +736,7 @@ JARGON_SOFT = (
     "kinerja",
     "sistem terpadu",
 )
-LONG_WORD_MAX = (
-    0.10  # porsi kata >= 11 huruf; di atas ini terdengar seperti buku/artikel
-)
+LONG_WORD_MAX = 0.10
 
 
 def _term_re(terms) -> "re.Pattern":
@@ -893,11 +784,10 @@ def _surprise_hits(text: str) -> List[str]:
 
 
 def _clean_prose(text: str) -> str:
-    """Buang kebiasaan ketik mesin: em/en dash dan markdown tebal."""
     t = _DASH_RE.sub(", ", text or "")
     t = t.replace("**", "").replace("*", "")
     t = re.sub(r"\?!+", "?", t)
-    t = re.sub(r"!+(?:[ \t]*\.)?", ".", t)  # tanpa tanda seru
+    t = re.sub(r"!+(?:[ \t]*\.)?", ".", t)
     return re.sub(r"[ \t]{2,}", " ", t).strip()
 
 
@@ -970,7 +860,7 @@ def _domain_of(url: str) -> str:
 
 
 # ==========================================
-# ADEGAN GAMBAR: KOMPOSISI, PARSING HISTORI, DEDUPE
+# ADEGAN GAMBAR
 # ==========================================
 _SCENE_STOP = set(
     "a an the of on in at with and to for its his their from next by is are as into over under "
@@ -1007,7 +897,6 @@ def _scene_tokens(text: str) -> set:
 
 
 def _prompt_to_scene(prompt: str) -> str:
-    """Kembalikan 'adegan murni' dari image_prompt lama/baru (tanpa gaya & deskripsi narator)."""
     p = (prompt or "").split(_STYLE_HEAD)[0].strip()
     if p.startswith(NARRATOR_DESC):
         p = "narrator " + p[len(NARRATOR_DESC) :].lstrip(", ").strip()
@@ -1025,7 +914,6 @@ def _compose_image_prompt(scene: SceneItem) -> str:
 
 
 def _compose_thread_image_prompt(scene: SceneItem) -> str:
-    """Prompt gambar pembuka thread: adegan slide 1 (hook) + gaya lanskap tanpa teks."""
     adegan = scene.adegan.strip().rstrip(".,; ")
     if scene.narrator_tampil:
         expr = scene.ekspresi_narator.strip().rstrip(".,; ")
@@ -1051,9 +939,7 @@ def _history_scene_signatures(
 ) -> List[str]:
     sigs: List[str] = []
     for p in previous_visual_objects or []:
-        if (
-            not isinstance(p, str) or len(p) < 20
-        ):  # buang serpihan (mis. karakter tunggal)
+        if not isinstance(p, str) or len(p) < 20:
             continue
         s = _prompt_to_scene(p)
         if s:
@@ -1070,7 +956,7 @@ def _find_similar_scene(sig: str, others: List[str], threshold: float) -> Option
 
 
 # ==========================================
-# CONTEXT BATCH (histori + apa yang sudah diterima di batch ini)
+# CONTEXT BATCH
 # ==========================================
 class _Ctx:
     def __init__(
@@ -1081,6 +967,7 @@ class _Ctx:
         search_urls: Optional[List[str]] = None,
         enforce_topic_dedupe: bool = True,
         previous_hooks: Optional[List[str]] = None,
+        brand_config: Optional[dict] = None,
     ):
         self.history_topics = [
             t for t in (previous_topics or []) if isinstance(t, str) and t
@@ -1104,19 +991,14 @@ class _Ctx:
         )
         self.generic_scene_hits = 0
         self.accepted_dates: set = set()
-        # Blok teks "sedang ramai minggu ini" (src/trends.py). Kosong = perilaku lama.
         self.trends_block: str = ""
-        # Tahap B: kandidat topik mingguan + yang sudah terpakai di batch ini.
         self.weekly_candidates: List[str] = []
         self.weekly_used: set = set()
-        # Tahap C: blok frasa pencarian nyata (Google Suggest). Kosong = perilaku lama.
         self.keyword_hints_block: str = ""
-        # Tahap D: topik spesifik yang WAJIB dipakai (regenerate), None = bebas.
         self.specific_topic: Optional[str] = None
-        # Topik yang sudah ditolak validator fatal di batch ini; jangan dipakai ulang.
         self.banned_topics: List[str] = []
-        # Pengaman: kode server versi lain mungkin merujuk atribut ini.
         self.hp_week_count = 0
+        self.brand_config: dict = brand_config or {}
 
     def accept_day(self, day: CarouselDay) -> None:
         self.topics_seen.append(day.topik)
@@ -1125,8 +1007,6 @@ class _Ctx:
             self.hooks_seen.append(day.slide_texts[0])
             _save_hook_history(self.hooks_seen)
             openers.record(day.tanggal, day.slide_texts[0], day.momen_narator)
-        # Tahap B: tandai kandidat mingguan yang dipakai hari ini supaya hari lain
-        # di batch yang sama tidak memakai kandidat yang sama.
         if self.weekly_candidates:
             c, r = _match_candidate(day.topik, self.weekly_candidates)
             if c and r >= 0.45:
@@ -1138,7 +1018,6 @@ class _Ctx:
 
 
 def _match_candidate(topik: str, candidates: List[str]) -> Tuple[str, float]:
-    """Kandidat mingguan yang paling mirip dengan topik, beserta skor kemiripannya."""
     best, best_c = 0.0, ""
     for c in candidates:
         r = _ratio(topik, c)
@@ -1148,12 +1027,6 @@ def _match_candidate(topik: str, candidates: List[str]) -> Tuple[str, float]:
 
 
 def _topic_covers(topik: str, target: str, threshold: float = 0.6) -> bool:
-    """
-    True bila >= `threshold` kata inti `target` muncul di `topik`.
-
-    Dipakai untuk menegaskan specific_topic: tahan terhadap parafrase (urutan dan
-    kata sambung boleh beda) tapi tetap menolak topik yang sesungguhnya berbeda.
-    """
     if not target:
         return True
     tw = set(_words(topik))
@@ -1234,7 +1107,9 @@ def _slide_role(i: int, n: int) -> str:
     return "bagian"
 
 
-def _build_hashtags(day: CarouselDay, category: str) -> Tuple[List[str], List[str]]:
+def _build_hashtags(
+    day: CarouselDay, category: str, base_hashtags: dict
+) -> Tuple[List[str], List[str]]:
     corpus = set(
         _words(
             " ".join(
@@ -1247,7 +1122,8 @@ def _build_hashtags(day: CarouselDay, category: str) -> Tuple[List[str], List[st
             )
         )
     )
-    tags = [f"#{t}" for t in BASE_HASHTAGS.get(category, [])]
+    cat_tags = base_hashtags.get(category, [])
+    tags = [f"#{t}" for t in cat_tags]
     valid_topical, dropped = [], []
     for raw in day.hashtag_topik:
         ws = _words(raw)
@@ -1271,13 +1147,19 @@ def _build_hashtags(day: CarouselDay, category: str) -> Tuple[List[str], List[st
     return tags + valid_topical[:3], dropped
 
 
-def _compose_caption(day: CarouselDay, category: str, rotation_index: int) -> str:
+def _compose_caption(
+    day: CarouselDay, category: str, rotation_index: int, brand_config: dict
+) -> str:
     body = day.caption_isi.strip()
-    for tg in BRAND_TAGLINES:
+    taglines = brand_config.get("taglines", ["Tetap produktif."])
+    hashtags = brand_config.get("hashtags", {})
+
+    for tg in taglines:
         body = body.replace(tg, "")
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
-    tagline = BRAND_TAGLINES[rotation_index % len(BRAND_TAGLINES)]
-    tags, _ = _build_hashtags(day, category)
+
+    tagline = taglines[rotation_index % len(taglines)]
+    tags, _ = _build_hashtags(day, category, hashtags)
     return f"{body}\n\n{tagline}\n\n{' '.join(tags)}"
 
 
@@ -1287,9 +1169,7 @@ def _validate_carousel_day(
     errors: List[str] = []
     warnings: List[str] = []
     cat = spec["category"]
-    # Toleransi: kadang Gemini ikut menaruh judul_cover sebagai slide_texts[0]
-    # walau sudah dilarang di prompt. Buang duplikatnya di sini (normalisasi),
-    # bukan lewat retry yang membuang kuota Gemini.
+
     _cov = (day.judul_cover or "").strip().upper()
     if _cov and day.slide_texts and day.slide_texts[0].strip().upper() == _cov:
         day.slide_texts = list(day.slide_texts[1:])
@@ -1297,7 +1177,6 @@ def _validate_carousel_day(
     slides = [s.strip() for s in day.slide_texts]
     n = len(slides)
 
-    # Slide harus berisi ISINYA, bukan cerita tentang sumber/medianya.
     for i, s in enumerate(slides, 1):
         if _META_SOURCE_RE.search(s) or _DOMAIN_RE.search(s):
             errors.append(
@@ -1305,8 +1184,6 @@ def _validate_carousel_day(
                 "disebut sekali sebagai atribusi di caption atau slide penutup."
             )
 
-    # info_terkini gampang jadi dangkal kalau sumbernya tipis: paksa minimal dua
-    # fakta_inti yang konkret (angka / nama pihak / mekanisme spesifik).
     if cat == "info_terkini":
         konkret = [f for f in day.fakta_inti if _has_concrete_marker(f)]
         if len(konkret) < 2:
@@ -1315,7 +1192,6 @@ def _validate_carousel_day(
                 "mekanisme spesifik). Bila sumber terlalu tipis, pilih sudut lain yang lebih berisi."
             )
 
-    # ---- pembatasan tema HP: maks 2/minggu, Senin dilarang (kebijakan owner) ----
     _is_hp = bool(HP_SUBJECT_RE.search(day.topik + " " + " ".join(slides[:3])))
     if _is_hp:
         if spec["date"].weekday() == 0:
@@ -1327,9 +1203,6 @@ def _validate_carousel_day(
                 "kuota topik bertema HP minggu ini sudah 2; pilih subjek teknologi lain."
             )
 
-    # ---- duplikat SEMANTIK vs riwayat (embedding, bukan ejaan) ----
-    # strict=True: embedding mati = kandidat DITOLAK (fail-closed).
-    # Hanya cek 30 topik terakhir agar AI tidak terlalu terbebani.
     try:
         _dup_sem = dedup.find_duplicate(day.topik, ctx.topics_seen[-30:], strict=True)
     except dedup.EmbedUnavailableError:
@@ -1344,7 +1217,6 @@ def _validate_carousel_day(
             "Pilih subjek yang benar-benar berbeda."
         )
 
-    # ---- topik yang sudah ditolak fatal di batch ini ----
     for b in ctx.banned_topics:
         if _ratio(day.topik, b) >= 0.7:
             errors.append(
@@ -1352,16 +1224,13 @@ def _validate_carousel_day(
             )
             break
 
-    # ---- anti-promosi: konten ilmu, bukan advertorial ----
     suspects = _brand_suspects(day.topik)
     body = " ".join(slides + [day.caption_isi])
     for sus in suspects:
-        n = len(re.findall(re.escape(sus), body, re.I))
-        if n > 2:
-            # Peringatan saja: nama bisa jadi SUBJEK cerita (kapal, terowongan, legenda),
-            # bukan brand komersial. Yang fatal adalah bahasa brosur & tidak adanya prinsip.
+        n_sus = len(re.findall(re.escape(sus), body, re.I))
+        if n_sus > 2:
             warnings.append(
-                f"nama '{sus}' disebut {n}x; pastikan ia subjek ilmu, bukan promosi satu tempat."
+                f"nama '{sus}' disebut {n_sus}x; pastikan ia subjek ilmu, bukan promosi satu tempat."
             )
     if _PROMO_RE.search(body):
         errors.append(
@@ -1380,7 +1249,6 @@ def _validate_carousel_day(
                 "prinsip/mekanisme yang tetap benar tanpa menyebut nama brand."
             )
 
-    # ---- gerbang suara persona (bapak-bapak, bukan pembaca berita) ----
     tubuh = slides + [day.caption_isi]
     fp = [
         t for t in slides if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)
@@ -1413,13 +1281,10 @@ def _validate_carousel_day(
             "seperti artikel, bukan bapak bercerita."
         )
 
-    # ---- evergreen untuk tekno_baru ----
     if cat == "tekno_baru":
         _teks_evergreen = (
             " ".join(tubuh) + " " + day.topik + " " + " ".join(day.fakta_inti)
         )
-        # Rasa (A) temuan baru boleh menyebut kebaruan asal dihedge sumbernya;
-        # rasa (B) evergreen ketat. Penanda waktu SESAAT dilarang untuk keduanya.
         _rasa_baru = bool(
             re.search(
                 r"(peneliti|riset|studi|ilmuwan|temuan|penemuan|uji coba|prototipe)",
@@ -1427,30 +1292,24 @@ def _validate_carousel_day(
                 re.I,
             )
         )
-        # Yang dilarang adalah penanda PELUNCURAN/kebaruan teknologi, bukan momen pribadi
-        # narator ("kemarin sore saya membaca..." justru sesuai persona).
         if re.search(
-            r"(pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|diluncurkan minggu|"
-            r"meluncur minggu|grand opening|baru saja diluncurkan)",
+            r"(pekan lalu|minggu lalu|bulan lalu|baru diluncurkan|diluncurkan minggu|meluncur minggu|grand opening|baru saja diluncurkan)",
             _teks_evergreen,
             re.I,
         ):
             errors.append(
-                "tekno_baru tidak boleh memakai penanda peluncuran ('pekan lalu', 'bulan lalu', "
-                "'baru diluncurkan'); fokus pada cara kerja, bukan momen peluncuran."
+                "tekno_baru tidak boleh memakai penanda peluncuran ('pekan lalu', 'bulan lalu', 'baru diluncurkan'); fokus pada cara kerja, bukan momen peluncuran."
             )
         elif _rasa_baru and re.search(
             r"(tahun ini|baru-baru ini|2026|saat ini)", _teks_evergreen, re.I
         ):
             if not re.search(
-                r"(menurut (peneliti|ilmuwan|laporan|riset|studi)|laporan riset|kata peneliti|"
-                r"dalam (jurnal|studi|riset)|dipublikasikan di|hasil riset)",
+                r"(menurut (peneliti|ilmuwan|laporan|riset|studi)|laporan riset|kata peneliti|dalam (jurnal|studi|riset)|dipublikasikan di|hasil riset)",
                 _teks_evergreen,
                 re.I,
             ):
                 errors.append(
-                    "temuan baru wajib dihedge sumbernya (menurut peneliti/laporan riset/jurnal), "
-                    "jangan dinyatakan sebagai fakta pasti."
+                    "temuan baru wajib dihedge sumbernya (menurut peneliti/laporan riset/jurnal), jangan dinyatakan sebagai fakta pasti."
                 )
         elif not _rasa_baru and re.search(
             r"(tahun ini|baru-baru ini|saat ini|terbaru)", _teks_evergreen, re.I
@@ -1464,33 +1323,23 @@ def _validate_carousel_day(
                 "tekno_baru wajib memuat minimal 2 angka/ukuran yang membuat skala terasa nyata."
             )
 
-    # ---- POV Indonesia: jangan bikin pembaca mengira kondisi luar = kondisi sini ----
     if cat in ("info_teknologi", "tekno_baru", "info_terkini"):
         _body_pov = " ".join(slides + [day.caption_isi])
         if _LUAR_RE.search(_body_pov) and not _LOKAL_RE.search(_body_pov):
             errors.append(
-                "POV Indonesia hilang: subjek berada di luar negeri tapi tidak ada satu pun slide "
-                "yang menyebut posisi Indonesia (sudah ada/belum/masih rencana). Tambahkan slide "
-                "perbandingan lokal supaya pembaca tidak salah paham."
+                "POV Indonesia hilang: subjek berada di luar negeri tapi tidak ada satu pun slide yang menyebut posisi Indonesia (sudah ada/belum/masih rencana). Tambahkan slide perbandingan lokal supaya pembaca tidak salah paham."
             )
         if _MANFAAT_LOKAL_RE.search(_body_pov) and not _LOKAL_RE.search(_body_pov):
             errors.append(
-                "manfaat lokal tanpa dasar: tulisan menyiratkan rumah/warga kita sudah menikmati "
-                "fasilitas asing tersebut. Nyatakan sebagai harapan/perbandingan, atau sebutkan "
-                "contoh lokal yang benar-benar ada (dihedge)."
+                "manfaat lokal tanpa dasar: tulisan menyiratkan rumah/warga kita sudah menikmati fasilitas asing tersebut. Nyatakan sebagai harapan/perbandingan, atau sebutkan contoh lokal yang benar-benar ada (dihedge)."
             )
 
-    # ---- cover harus hook, bukan label datar ----
     _cover_txt = (day.judul_cover or "").strip()
     if _cover_txt and _ratio(_cover_txt, day.topik.upper()) > 0.85:
         warnings.append(
-            "judul_cover hampir sama dengan topik; buat lebih memancing penasaran "
-            "(ketegangan atau pertanyaan tersirat), bukan label datar nama tempat/kota."
+            "judul_cover hampir sama dengan topik; buat lebih memancing penasaran (ketegangan atau pertanyaan tersirat), bukan label datar nama tempat/kota."
         )
 
-    # ---- keselarasan dengan kandidat mingguan (tahap B) ----
-    # Soft untuk penyimpangan (topik luar kandidat tetap boleh bila lebih kuat),
-    # hard untuk kandidat yang sudah dipakai hari lain di batch yang sama.
     if ctx.weekly_candidates:
         cand, skor = _match_candidate(day.topik, ctx.weekly_candidates)
         if cand and cand in ctx.weekly_used:
@@ -1502,16 +1351,11 @@ def _validate_carousel_day(
                 "topik tidak berasal dari KANDIDAT TOPIK MINGGU INI; pastikan memang lebih kuat daripada semua kandidat."
             )
 
-    # ---- topik spesifik wajib (tahap D, jalur regenerate) ----
     if ctx.specific_topic and not _topic_covers(day.topik, ctx.specific_topic):
         errors.append(
-            f'topik harus sesuai topik spesifik yang diminta: "{ctx.specific_topic[:60]}". '
-            "Boleh diparafrase, tapi kata-kata intinya harus masuk."
+            f'topik harus sesuai topik spesifik yang diminta: "{ctx.specific_topic[:60]}". Boleh diparafrase, tapi kata-kata intinya harus masuk.'
         )
 
-    # ---- judul cover (slide sampul) ----
-    # slide_texts tetap naratif (hook di index 0); judul_cover field terpisah yang
-    # nanti disisipkan pipeline sebagai slide gambar ke-1. Lihat _run_pipeline.
     cover = (day.judul_cover or "").strip()
     if not cover:
         errors.append("judul_cover kosong; wajib diisi sebagai headline slide sampul.")
@@ -1539,7 +1383,6 @@ def _validate_carousel_day(
             "fakta_inti minimal 3 item dan tiap item berupa kalimat spesifik (>=3 kata)."
         )
 
-    # panjang kata per peran slide
     bad_len = []
     for i, s in enumerate(slides):
         role = _slide_role(i, n)
@@ -1565,7 +1408,6 @@ def _validate_carousel_day(
     for _m in _AI_TELLS_SOFT_RE.finditer(joined_all):
         warnings.append(f'frasa khas AI (soft): "{_m.group(0)}".')
 
-    # penutup: tidak boleh frasa terlarang / mirip penutup lama
     if slides:
         closing = slides[-1].lower()
         for ph in CLOSING_BANNED_PHRASES:
@@ -1581,7 +1423,6 @@ def _validate_carousel_day(
                 )
                 break
 
-    # ---- pembuka anti-template (v12) ----
     if slides:
         _hook0 = slides[0]
         _cap_first = (day.caption_isi or "").split(".")[0]
@@ -1589,11 +1430,8 @@ def _validate_carousel_day(
             _cap_first
         ):
             errors.append(
-                'rumus pembuka template terdeteksi (waktu+saya / "kalau saya tidak salah" / '
-                '"saya tadi ngira"); buka dari benda, orang, atau kejadian spesifik yang bisa dilihat.'
+                'rumus pembuka template terdeteksi (waktu+saya / "kalau saya tidak salah" / "saya tadi ngira"); buka dari benda, orang, atau kejadian spesifik yang bisa dilihat.'
             )
-        # Pengulangan situasi = peringatan (dunia persona memang rumah/keluarga);
-        # yang fatal adalah RUMUS kalimat dan kemiripan makna pembuka.
         for _cf in openers.conflicts(_hook0, day.momen_narator, day.tanggal):
             warnings.append("situasi pembuka terpakai ulang: " + _cf)
         try:
@@ -1611,16 +1449,13 @@ def _validate_carousel_day(
         except dedup.EmbedUnavailableError:
             _dup_hook = None
             errors.append(
-                "verifikasi kemiripan pembuka GAGAL (embedding Gemini tidak tersedia/rate-limit); "
-                "kandidat ditolak demi keamanan -- coba lagi."
+                "verifikasi kemiripan pembuka GAGAL (embedding Gemini tidak tersedia/rate-limit); kandidat ditolak demi keamanan -- coba lagi."
             )
         if _dup_hook:
             errors.append(
-                f'pembuka terlalu mirip dengan pembuka sebelumnya: "{_dup_hook[:60]}". '
-                "Cari pintu masuk yang benar-benar berbeda."
+                f'pembuka terlalu mirip dengan pembuka sebelumnya: "{_dup_hook[:60]}". Cari pintu masuk yang benar-benar berbeda.'
             )
 
-    # ---- suara manusia (v11) ----
     if slides:
         hook = slides[0]
         hw = _words(hook)
@@ -1668,7 +1503,6 @@ def _validate_carousel_day(
             "momen_narator terlalu singkat/generik; tulis satu kalimat sudut masuk (kenapa topik ini menarik sekarang)."
         )
 
-    # ---- bahasa terlalu teknis (v11.2) ----
     _txts = slides + [day.caption_isi]
     j_hard, j_soft = _jargon_hits(_txts, day.kata_kunci_seo)
     if j_hard:
@@ -1684,7 +1518,7 @@ def _validate_carousel_day(
         errors.append(
             f"bahasa terlalu formal ({_lw:.0%} kata panjang); pakai kata pendek yang biasa diucapkan di obrolan."
         )
-    # ---- kata terkejut & SEO (v11.1) ----
+
     hits = sorted({h for t in slides + [day.caption_isi] for h in _surprise_hits(t)})
     if hits:
         errors.append(
@@ -1712,7 +1546,6 @@ def _validate_carousel_day(
                 "kata kunci utama sebaiknya muncul juga di salah satu slide (mis. slide 2-3)."
             )
 
-    # topik: tidak boleh mirip histori/batch; tema tips terlalu umum maksimal 1 per batch
     if ctx.enforce_topic_dedupe:
         dup = _find_similar_topic(day.topik, ctx.topics_seen)
         if dup:
@@ -1721,11 +1554,9 @@ def _validate_carousel_day(
             )
     if _is_overused_tip(day) and ctx.overused_hits >= 1:
         errors.append(
-            "tema tips (memori/cache/baterai/lemot/notifikasi) sudah dipakai hari lain di batch ini. "
-            "Pilih tema tips yang berbeda."
+            "tema tips (memori/cache/baterai/lemot/notifikasi) sudah dipakai hari lain di batch ini. Pilih tema tips yang berbeda."
         )
 
-    # kategori-spesifik
     bagian_slides = slides[3:-1] if n >= 5 else []
     if cat == "tips_hp":
         if bagian_slides:
@@ -1779,17 +1610,24 @@ def _validate_carousel_day(
     elif day.sumber_urls:
         warnings.append("sumber_urls seharusnya kosong untuk kategori ini.")
 
-    # caption
     cap = day.caption_isi
     if "#" in cap:
         errors.append("caption_isi tidak boleh berisi hashtag (ditambah sistem).")
-    tags, dropped = _build_hashtags(day, cat)
-    n_topical = len(tags) - len(BASE_HASHTAGS.get(cat, []))
+
+    # Ambil hashtags dari brand_config
+    hashtags = ctx.brand_config.get("hashtags", {})
+    cat_tags = hashtags.get(cat, [])
+    tags, dropped = _build_hashtags(day, cat, hashtags)
+    n_topical = len(tags) - len(cat_tags)
     if n_topical < 2:
         errors.append(
             f"hashtag_topik yang valid kurang dari 2 (dibuang: {dropped}); pakai kata yang benar-benar ada di konten."
         )
-    tagline = max(BRAND_TAGLINES, key=len)
+
+    # Ambil taglines dari brand_config
+    taglines = ctx.brand_config.get("taglines", ["Tetap produktif."])
+    tagline = max(taglines, key=len)
+
     total_len = len(cap.strip()) + 2 + len(tagline) + 2 + len(" ".join(tags))
     if total_len > CAPTION_MAX_CHARS:
         errors.append(
@@ -1940,13 +1778,10 @@ def _validate_thread(
         errors.append(
             f"kata/ungkapan terkejut dilarang di thread: {t_hits}. Tulis tenang dan natural, tanpa seruan."
         )
-    # v13.1: rumus pembuka template DILARANG di SEMUA tweet (dulu hanya tweet 1,
-    # sehingga "Kalau saya tidak salah tangkap..." bocor 6x di tweet tengah pekan 25-31 Okt).
     for _i, _t in enumerate(tweets, 1):
         if openers.FORMULA_OPENERS.search(_t):
             errors.append(
-                f"tweet {_i} memakai rumus pembuka template ('{_t[:36]}...'); "
-                "buka dari benda/kejadian/informasi spesifik."
+                f"tweet {_i} memakai rumus pembuka template ('{_t[:36]}...'); buka dari benda/kejadian/informasi spesifik."
             )
     fp_t = [
         t for t in tweets if re.search(r"\b(saya|aku|istri|anak|keponakan)\b", t, re.I)
@@ -1984,12 +1819,9 @@ def _validate_thread(
         )
         if not any(m in blob for m in _MECH):
             problems.append(
-                "thread tidak memuat satu pun tweet yang menjelaskan mekanisme/cara kerja; "
-                "pembaca harus pulang membawa ilmu, bukan hanya cerita."
+                "thread tidak memuat satu pun tweet yang menjelaskan mekanisme/cara kerja; pembaca harus pulang membawa ilmu, bukan hanya cerita."
             )
     if kws:
-        # Tahap D: diperketat dari "tweet 1 atau 2" menjadi WAJIB di tweet 1,
-        # karena tweet pertama yang paling sering tampil di preview/penelusuran.
         if kws[0] not in (tweets[0].lower() if tweets else ""):
             errors.append(
                 f'kata kunci utama "{kws[0]}" harus muncul persis di TWEET 1, sebagai bagian kalimat yang mengalir.'
@@ -2008,7 +1840,6 @@ def _validate_thread(
                 errors.append(f'tweet penutup memakai frasa terlarang: "{ph}".')
                 break
 
-    # WAJIB berbeda dari carousel
     copies = []
     near = []
     for i, t in enumerate(tweets, 1):
@@ -2057,10 +1888,7 @@ def _validate_thread(
 # VALIDATOR: ADEGAN GAMBAR
 # ==========================================
 def _validate_scenes(
-    res: SceneResult,
-    slides: List[str],
-    ctx: _Ctx,
-    cover_first: bool = False,
+    res: SceneResult, slides: List[str], ctx: _Ctx, cover_first: bool = False
 ) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -2077,8 +1905,6 @@ def _validate_scenes(
         ad = it.adegan.strip()
         low = ad.lower()
         wc = _word_count(ad)
-        # Slide 1 (bila cover_first) adalah SAMPEL: teksnya headline pendek, jadi
-        # aturan panjang adegan & grounding frasa_slide tidak berlaku di situ.
         is_cover_scene = cover_first and i == 1
         if not is_cover_scene and not (8 <= wc <= 40):
             errors.append(f"slide {i}: adegan {wc} kata (harus 12-30, toleransi 8-40).")
@@ -2101,7 +1927,6 @@ def _validate_scenes(
                 errors.append(
                     f"slide {i}: narrator_tampil=true tapi ekspresi_narator kosong."
                 )
-        # grounding ke teks slide
         fw = [w for w in _words(it.frasa_slide) if len(w) > 3]
         sw = set(_words(text))
         if not is_cover_scene and (not fw or sum(w in sw for w in fw) / len(fw) < 0.6):
@@ -2113,7 +1938,7 @@ def _validate_scenes(
             not (it.photo_query or "").strip()
             or len((it.photo_query or "").split()) < 2
         ):
-            soft.append(
+            errors.append(
                 f"slide {i}: photo_query wajib 2-6 kata benda konkret subjek slide."
             )
         sig = _scene_signature(it)
@@ -2151,32 +1976,20 @@ def _validate_scenes(
 # ==========================================
 def _persona_rules(brand_name: str, persona_prompt: str) -> str:
     cliches = ", ".join(f'"{c}"' for c in AI_CLICHES)
-    return f"""Kamu menulis untuk akun edukasi teknologi "{brand_name}". Karakter brand: {persona_prompt}
+    return f"""Kamu menulis untuk akun "{brand_name}". 
+KARAKTER BRAND (WAJIB DIPATUHI): {persona_prompt}
 
-SIAPA YANG BICARA
-Seorang bapak-bapak Indonesia usia 40-an, bicara sebagai "saya". Perannya di akun ini PENJELAS, bukan tokoh utama cerita: dia sudah membaca, menonton, dan bertanya-tanya, lalu menceritakan ulang ke teman ngopi dengan bahasa yang sederhana. Bintang kontennya adalah INFORMASI — benda, angka, cara kerja — sementara "saya" hadir tipis sebagai pemandu yang jujur (opini, reaksi, salah sangka yang dikoreksi). Dia bukan ahli dan bukan tech influencer, tapi JANGAN pernah mengumumkan itu lewat kalimat ("sebagai orang awam", "saya cuma orang biasa", "saya gaptek"). Kerendahan hatinya terlihat dari pilihan kata yang jujur ("saya baru paham", "kabarnya", "belum saya coba sendiri"), bukan dari drama rumah tangga. Pembaca dianggap lebih update darinya; dia tidak menggurui dan tidak pernah menyiratkan pembaca ikut gaptek.
+NADA & GAYA BAHASA
+Tulis seperti orang bicara, bukan seperti artikel. Pakai bahasa lisan sehari-hari ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin"). Kalimat boleh pendek-pendek, boleh terpotong seperti orang ngomong. Tapi bukan bahasa gaul anak muda (tanpa "gaes", "bestie", "anjay").
+Spesifik mengalahkan umum. Tiap slide memuat sesuatu yang bisa dibayangkan: benda, nama orang atau tempat, angka, jam, atau ucapan seseorang. Kalimat yang bisa ditempel ke topik lain tanpa diubah ("Banyak perusahaan berlomba...", "Teknologi makin canggih...") berarti belum jadi.
+Satu slide, satu hal. Jangan merangkum dan jangan menyimpulkan dengan nada menggurui.
 
-NADA: PENJELAS YANG SANTAI
-Menjelaskan seperti teman yang sudah riset dan pengin cerita: langsung ke inti, runtut, sabar, dengan bahasa obrolan warung kopi. Informasi dulu, kisah pribadi kemudian — maksimal 1-2 kalimat opini atau reaksi per konten. JANGAN jadikan kejadian rumah tangga (anak bertanya, istri minta tolong, kemarin sore di teras, tadi pagi di warung) sebagai pintu masuk konten; keluarga boleh muncul maksimal sebagai bumbu satu kalimat, tidak tiap hari. Tidak terkejut-kejut, tidak heboh, tanpa tanda seru, dan tidak memuji teknologi dengan kata besar. Rasa tertarik terlihat dari detail spesifik yang disebut datar, bukan dari seruan atau kata sifat berlebihan.
-
-DILARANG KERAS di slide, caption, dan tweet: kata atau ungkapan terkejut/seruan ({SURPRISE_DISPLAY}), tanda seru, dan penutup pujian kosong. Kalau ada hal yang menarik, tunjukkan lewat fakta atau detailnya, bukan lewat reaksi.
-
-CARA MENULIS
-- Tulis seperti orang bicara, bukan seperti artikel. Pakai bahasa lisan sehari-hari ("nggak", "udah", "cuma", "kayak", "lumayan", "bikin"). Kalimat boleh pendek-pendek, boleh terpotong seperti orang ngomong. Tapi bukan bahasa gaul anak muda (tanpa "gaes", "bestie", "anjay").
-- Spesifik mengalahkan umum. Tiap slide memuat sesuatu yang bisa dibayangkan: benda, nama orang atau tempat, angka, jam, atau ucapan seseorang. Kalimat yang bisa ditempel ke topik lain tanpa diubah ("Banyak perusahaan berlomba...", "Teknologi makin canggih...") berarti belum jadi. Ganti dengan hal yang benar-benar terjadi atau benar-benar ada.
-- Narator boleh punya perasaan, tapi disampaikan tenang: lewat detail yang dia perhatikan atau candaan kecil pada dirinya sendiri. Tidak perlu netral seperti berita, tidak perlu heboh.
-- Satu slide, satu hal. Jangan merangkum dan jangan menyimpulkan dengan nada menggurui.
-- Pakai kata yang biasa diucapkan bapak-bapak di warung kopi atau grup WhatsApp. Kalau sebuah hal punya nama teknis, ceritakan dulu dengan kata biasa ("bagian yang menyimpan listrik"), nama aslinya boleh disebut SEKALI saja kalau memang perlu dan langsung diterangkan. Satuan teknis (megawatt, gigabyte, Mbps) diganti perbandingan sehari-hari (setara berapa rumah, berapa lama HP dicas) atau angkanya dibuang. Analogi hanya kalau langsung klik, maksimal SATU per konten.
-- Tingkat bahasa: setara obrolan, bukan buku pelajaran. Kalimat rata-rata di bawah 18 kata, kata pendek lebih disukai daripada kata berimbuhan panjang.
-- Variasi itu nyata: pembuka tiap slide, panjang kalimat, dan cara menutup tidak boleh seragam. Jangan membuka dua slide dengan kata yang sama.
+DILARANG KERAS di slide, caption, dan tweet: kata atau ungkapan terkejut/seruan ({SURPRISE_DISPLAY}), tanda seru, dan penutup pujian kosong.
+HINDARI (kebiasaan mesin): {cliches}; kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus...").
 
 SEO (caption dan thread)
 Tiap hari ada field kata_kunci_seo: frasa yang benar-benar diketik orang saat mencari topik ini. Frasa pertama adalah kata kunci utama. Pakai sebagai bagian kalimat yang mengalir, bukan ditempel, dan jangan diulang berlebihan. Rinciannya ada di aturan caption dan thread.
 
-UJI SEBELUM DISERAHKAN
-Uji warung kopi: bayangkan menjelaskannya ke teman yang penasaran. Kata apa pun yang bikin dia bertanya "apaan tuh?" harus diganti dengan kata biasa. Lalu bacakan keras-keras dalam kepala. Kalau terdengar seperti pembaca berita, iklan, artikel blog, atau penceramah AI ("mari kita simak", "pernahkah Anda membayangkan"), tulis ulang. Kalau pembukanya bisa diganti "Kemarin sore saya..." tanpa isi berubah, berarti pembukanya masih gaya diary — ganti, berangkat dari subjeknya. Kalau ada kata seru atau reaksi terkejut, hapus. Kalau dua slide bisa ditukar tempatnya dan tidak ada yang sadar, salah satunya terlalu kosong.
-
-HINDARI (kebiasaan mesin): {cliches}; kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus..."); kalimat yang menyiratkan pembaca gaptek; pertanyaan retoris besar tentang masa depan di akhir.
 AKURASI: jangan mengarang. Kalau ragu soal angka/tanggal/rekor, pakai "sekitar", "kisaran", "katanya", atau buang angkanya; jangan menyebut "yang tercepat/terbesar saat ini" sebagai fakta pasti."""
 
 
@@ -2251,7 +2064,7 @@ def _carousel_system(
 ) -> str:
     history = ""
     if ctx.history_topics:
-        recent = ctx.history_topics[:15]  # Dibatasi agar AI tidak kebingungan
+        recent = ctx.history_topics[:15]
         history += (
             "\nTOPIK YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):\n"
             + "\n".join(f"- {t}" for t in recent)
@@ -2278,18 +2091,18 @@ def _carousel_system(
         history += "\n" + ctx.trends_block + "\n"
     if ctx.weekly_candidates:
         history += (
-            "\nKANDIDAT TOPIK MINGGU INI (KAMU WAJIB MEMILIH DARI DAFTAR INI. "
-            "DILARANG KERAS mengarang topik baru di luar daftar ini, kecuali terpaksa. "
-            "Gunakan satu topik untuk satu hari, jangan ada yang kembar):"
-            "\n" + "\n".join(f"- {t}" for t in ctx.weekly_candidates) + "\n"
+            "\nKANDIDAT TOPIK MINGGU INI (KAMU WAJIB MEMILIH DARI DAFTAR INI. DILARANG KERAS mengarang topik baru di luar daftar ini, kecuali terpaksa. Gunakan satu topik untuk satu hari, jangan ada yang kembar):\n"
+            + "\n".join(f"- {t}" for t in ctx.weekly_candidates)
+            + "\n"
         )
     if ctx.keyword_hints_block:
         history += "\n" + ctx.keyword_hints_block + "\n"
     _situ = openers.recent_situations(7)
     if _situ:
         history += (
-            "\nSITUASI PEMBUKA YANG SUDAH DIPAKAI PEKAN INI (jangan dipakai ulang, "
-            "termasuk variasi katanya):\n" + "\n".join(f"- {t}" for t in _situ) + "\n"
+            "\nSITUASI PEMBUKA YANG SUDAH DIPAKAI PEKAN INI (jangan dipakai ulang, termasuk variasi katanya):\n"
+            + "\n".join(f"- {t}" for t in _situ)
+            + "\n"
         )
     _recent_tags = set()
     for _e in openers.load_history()[-6:]:
@@ -2298,8 +2111,7 @@ def _carousel_system(
     _fresh = [x for x in _all_pool if not (openers.tags_of(x) & _recent_tags)]
     if _fresh:
         history += (
-            "\nSUDUT MASUK YANG MASIH SEGAR (pilih salah satu, atau ciptakan sendiri — "
-            "utamakan berangkat dari subjek/informasi, bukan kejadian rumah tangga):\n"
+            "\nSUDUT MASUK YANG MASIH SEGAR (pilih salah satu, atau ciptakan sendiri — utamakan berangkat dari subjek/informasi, bukan kejadian rumah tangga):\n"
             + "\n".join(f"- {x}" for x in random.sample(_fresh, k=min(6, len(_fresh))))
             + "\n"
         )
@@ -2310,11 +2122,7 @@ def _carousel_system(
             + "\n"
         )
     if ctx.trends_block or ctx.weekly_candidates or ctx.keyword_hints_block:
-        history += (
-            "\nPENGINGAT: blok tren/kandidat/kata kunci di atas HANYA membantu memilih topik "
-            "dan frasa pencarian. ATURAN KEDALAMAN ISI (fakta konkret, angka, nama, mekanisme, "
-            "bahasa obrolan) tetap prioritas tertinggi dan tidak boleh dikorbankan.\n"
-        )
+        history += "\nPENGINGAT: blok tren/kandidat/kata kunci di atas HANYA membantu memilih topik dan frasa pencarian. ATURAN KEDALAMAN ISI (fakta konkret, angka, nama, mekanisme, bahasa obrolan) tetap prioritas tertinggi dan tidak boleh dikorbankan.\n"
     banned = "\n".join(f'- "{p}"' for p in CLOSING_BANNED_PHRASES)
     blocks = "\n\n".join(_day_block(s) for s in specs)
     return f"""{_persona_rules(brand_name, persona_prompt)}
@@ -2322,8 +2130,7 @@ def _carousel_system(
 === TUGAS: CAROUSEL + CAPTION (thread ditulis di tahap terpisah) ===
 Keluarkan objek JSON {{"hari": [...]}} dengan {len(specs)} item, urut sesuai hari di bawah.
 
-LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 3) momen_narator (satu kalimat sudut masuk: kenapa topik ini menarik dijelaskan sekarang — bukan kejadian rumah tangga),
-4) fakta_inti (dasar SEMUA konten, termasuk thread nanti), 5) bagian_slide, 6) judul_cover, 7) slide_texts, 8) caption_isi, 9) hashtag_topik.
+LANGKAH KERJA PER HARI (ikuti urutan field): 1) pilih topik, 2) kata_kunci_seo, 3) momen_narator (satu kalimat sudut masuk: kenapa topik ini menarik dijelaskan sekarang — bukan kejadian rumah tangga), 4) fakta_inti (dasar SEMUA konten, termasuk thread nanti), 5) bagian_slide, 6) judul_cover, 7) slide_texts, 8) caption_isi, 9) hashtag_topik.
 
 ATURAN SLIDE:
 - ISI field 'judul_cover' DULU sebelum slide_texts: headline besar untuk slide sampul. 3-8 kata, HURUF KAPITAL SEMUA, tanpa tanda baca, tanpa emoji. Harus bikin orang penasaran untuk menggeser.
@@ -2338,13 +2145,8 @@ ATURAN SLIDE:
 FRASA PENUTUP YANG DILARANG (sudah terlalu sering muncul):
 {banned}
 
-ATURAN CAPTION: penjelasan santai sudut pandang orang pertama — BUKAN jurnal pribadi. Kalimat pertama langsung ke inti informasi,
-lalu 2-4 kalimat menerangkan dengan bahasa obrolan, ditutup SATU kalimat opini/reaksi "saya" yang jujur dan spesifik (bukan pujian kosong).
-Jangan memulai dari kegiatan narator atau kejadian rumah tangga. Maksimal 650 karakter. Detail harus KONSISTEN dengan slide dan fakta_inti (jangan menambah
-perbandingan ukuran/angka yang tidak ada di sana), tapi jangan terdengar seperti ringkasan slide. Untuk tips_hp tulis langkah berurutan bernama menu. Jangan memerintah pembaca.
-Tanpa kata terkejut, tanpa tanda seru.
-SEO CAPTION: kata_kunci_seo[0] WAJIB ada persis di kalimat pertama; minimal satu frasa kata_kunci_seo lain muncul persis di tengah; semuanya sebagai bagian kalimat yang
-mengalir dan tiap frasa maksimal 2 kali. JANGAN menulis hashtag ('#') atau tagline di caption_isi; hashtag hanya di field hashtag_topik (tanpa '#', 2-3 item, kata yang benar-benar ada di slide/caption).
+ATURAN CAPTION: penjelasan santai sudut pandang orang pertama — BUKAN jurnal pribadi. Kalimat pertama langsung ke inti informasi, lalu 2-4 kalimat menerangkan dengan bahasa obrolan, ditutup SATU kalimat opini/reaksi "saya" yang jujur dan spesifik (bukan pujian kosong). Jangan memulai dari kegiatan narator atau kejadian rumah tangga. Maksimal 650 karakter. Detail harus KONSISTEN dengan slide dan fakta_inti (jangan menambah perbandingan ukuran/angka yang tidak ada di sana), tapi jangan terdengar seperti ringkasan slide. Untuk tips_hp tulis langkah berurutan bernama menu. Jangan memerintah pembaca. Tanpa kata terkejut, tanpa tanda seru.
+SEO CAPTION: kata_kunci_seo[0] WAJIB ada persis di kalimat pertama; minimal satu frasa kata_kunci_seo lain muncul persis di tengah; semuanya sebagai bagian kalimat yang mengalir dan tiap frasa maksimal 2 kali. JANGAN menulis hashtag ('#') atau tagline di caption_isi; hashtag hanya di field hashtag_topik (tanpa '#', 2-3 item, kata yang benar-benar ada di slide/caption).
 
 === INSTRUKSI PER HARI (IKUTI PERSIS, SESUAI URUTAN ARRAY) ===
 {blocks}
@@ -2377,45 +2179,25 @@ def _carousel_user(
 
 def _thread_system(brand_name: str, persona_prompt: str, category: str) -> str:
     if category == "tips_hp":
-        cat_rules = (
-            "Jelaskan dulu KENAPA masalahnya terjadi (mekanisme singkat), lalu langkah bernomor dengan nama menu/tombol persis seperti tampil "
-            "di HP (sebut 'di HP Android saya' atau 'di iPhone', dan akui menu di HP lain bisa sedikit beda), apa yang terjadi setelah tiap "
-            "langkah, serta apa yang TIDAK terhapus dan risikonya. Bedakan 'Hapus Cache' dan 'Hapus Data'."
-        )
+        cat_rules = "Jelaskan dulu KENAPA masalahnya terjadi (mekanisme singkat), lalu langkah bernomor dengan nama menu/tombol persis seperti tampil di HP (sebut 'di HP Android saya' atau 'di iPhone', dan akui menu di HP lain bisa sedikit beda), apa yang terjadi setelah tiap langkah, serta apa yang TIDAK terhapus dan risikonya. Bedakan 'Hapus Cache' dan 'Hapus Data'."
     else:
-        cat_rules = (
-            "Jelaskan cara kerja/latarnya bertahap. Jelaskan dengan kata sehari-hari lebih dulu; istilah aslinya hanya bila benar-benar perlu, maksimal sekali dan langsung diterangkan. "
-            "Pakai angka/nama negara/perusahaan yang ada di fakta_inti (dihedge bila perlu). Tambahkan dampak untuk orang biasa dan "
-            "batasannya (tidak selalu berlaku di semua kasus)."
-        )
+        cat_rules = "Jelaskan cara kerja/latarnya bertahap. Jelaskan dengan kata sehari-hari lebih dulu; istilah aslinya hanya bila benar-benar perlu, maksimal sekali dan langsung diterangkan. Pakai angka/nama negara/perusahaan yang ada di fakta_inti (dihedge bila perlu). Tambahkan dampak untuk orang biasa dan batasannya (tidak selalu berlaku di semua kasus)."
         if category == "info_terkini":
-            cat_rules += (
-                " Sebut nama media sumbernya HANYA sebagai atribusi di AKHIR caption "
-                '(mis. "sumber: detik.com"); JANGAN menyebut media/sumber di dalam slide. '
-                "Hanya fakta dari fakta_inti/blok pencarian."
-            )
+            cat_rules += ' Sebut nama media sumbernya HANYA sebagai atribusi di AKHIR caption (mis. "sumber: detik.com"); JANGAN menyebut media/sumber di dalam slide. Hanya fakta dari fakta_inti/blok pencarian.'
     return f"""{_persona_rules(brand_name, persona_prompt)}
 
 === TUGAS: THREAD X/THREADS (miniblog yang berdiri sendiri, TANPA gambar) ===
-Thread ini menceritakan topik yang SAMA dengan carousel, tetapi LEBIH LENGKAP dan LEBIH BERCERITA, bukan lebih teknis. Carousel ringkasan visual;
-thread menceritakan prosesnya: apa yang narator baca, tanyakan, dan pahami, dengan kata sehari-hari. Kalau satu penjelasan terasa butuh istilah rumit,
-cari cara bicara yang lebih sederhana, bukan menambah istilah. DILARANG menyalin atau memparafrase tipis kalimat slide carousel.
+Thread ini menceritakan topik yang SAMA dengan carousel, tetapi LEBIH LENGKAP dan LEBIH BERCERITA, bukan lebih teknis. Carousel ringkasan visual; thread menceritakan prosesnya: apa yang narator baca, tanyakan, dan pahami, dengan kata sehari-hari. Kalau satu penjelasan terasa butuh istilah rumit, cari cara bicara yang lebih sederhana, bukan menambah istilah. DILARANG menyalin atau memparafrase tipis kalimat slide carousel.
 
-JUMLAH: minimal {MIN_TWEETS} tweet, disarankan 6-8, maksimal {MAX_TWEETS}. Tentukan dari fakta_inti: kira-kira 2 tweet pembuka/konteks +
-satu tweet per fakta yang butuh penjelasan sendiri + 1 tweet dampak/batasan + 1 penutup. Tidak boleh ada penjelasan yang menggantung:
-setiap istilah/angka/klaim yang muncul HARUS dijelaskan di tweet yang sama atau sebelumnya, dan thread tidak boleh berjanji "nanti dilanjut".
-BATAS: tiap tweet {TWEET_TARGET_MIN}-270 karakter (maks {TWEET_HARD_MAX_CHARS}), diakhiri tanda baca akhir kalimat, satu gagasan per tweet,
-tanpa hashtag, tanpa penomoran/penanda, emoji maksimal satu di seluruh thread.
+JUMLAH: minimal {MIN_TWEETS} tweet, disarankan 6-8, maksimal {MAX_TWEETS}. Tentukan dari fakta_inti: kira-kira 2 tweet pembuka/konteks + satu tweet per fakta yang butuh penjelasan sendiri + 1 tweet dampak/batasan + 1 penutup. Tidak boleh ada penjelasan yang menggantung: setiap istilah/angka/klaim yang muncul HARUS dijelaskan di tweet yang sama atau sebelumnya, dan thread tidak boleh berjanji "nanti dilanjut".
+BATAS: tiap tweet {TWEET_TARGET_MIN}-270 karakter (maks {TWEET_HARD_MAX_CHARS}), diakhiri tanda baca akhir kalimat, satu gagasan per tweet, tanpa hashtag, tanpa penomoran/penanda, emoji maksimal satu di seluruh thread.
 
 ALUR:
 1. Tweet 1 (hook): langsung ke informasi/subjek dengan sudut yang BERBEDA dari hook carousel — benda, angka, atau miskonsepsi yang diluruskan; boleh setipis pengakuan "Dulu saya kira..., ternyata...". Jangan membuka dengan seruan (Loh, Lho, Kok, Wah, Waduh, Eh) atau "Ternyata". Tidak ada kata terkejut dan tanda seru di tweet mana pun.
 2. Tweet 2: kenapa topik ini menarik atau apa yang biasanya disalahpahami orang soal ini.
-3. Tweet tengah: penjelasan bertahap sesuai fakta_inti. Sisipkan kata_kunci_seo[1] (bila ada) secara
-   natural di salah satu tweet tengah sebagai bagian kalimat, bukan ditempel. {cat_rules}
-4. Tweet sebelum penutup: dampak untuk orang biasa ATAU batasan/koreksi, dengan sikap merendah (mis. mengakui bagian yang belum sepenuhnya narator
-   pahami dan mempersilakan pembaca mengoreksi). Narator tidak mau terlihat lebih pintar dari pembaca.
-5. Tweet terakhir: penutup singkat + SATU pertanyaan ringan yang mudah dijawab. Kalimatnya harus baru; hindari frasa terlarang:
-   {"; ".join(f'"{p}"' for p in CLOSING_BANNED_PHRASES)}.
+3. Tweet tengah: penjelasan bertahap sesuai fakta_inti. Sisipkan kata_kunci_seo[1] (bila ada) secara natural di salah satu tweet tengah sebagai bagian kalimat, bukan ditempel. {cat_rules}
+4. Tweet sebelum penutup: dampak untuk orang biasa ATAU batasan/koreksi, dengan sikap merendah (mis. mengakui bagian yang belum sepenuhnya narator pahami dan mempersilakan pembaca mengoreksi). Narator tidak mau terlihat lebih pintar dari pembaca.
+5. Tweet terakhir: penutup singkat + SATU pertanyaan ringan yang mudah dijawab. Kalimatnya harus baru; hindari frasa terlarang: {"; ".join(f'"{p}"' for p in CLOSING_BANNED_PHRASES)}.
 
 Isi field istilah_dijelaskan DULU (maksimal 2 istilah, hanya yang benar-benar tak punya padanan sehari-hari; boleh kosong), baru tweets.
 Bentuk tweet tengah (placeholder, bukan kalimat untuk disalin): <kata sehari-hari untuk hal itu>. Di <contoh nyata dekat narator>, <fakta atau angka dalam perbandingan biasa>."""
@@ -2456,14 +2238,11 @@ Sistem menambahkan sendiri gaya visual dan deskripsi wajah/pakaian narator, jadi
 ATURAN:
 1. Isi frasa_slide dulu (kutipan dari teks slide), lalu gambarkan HAL KONKRET yang disebut/terjadi di kalimat itu -- bukan objek generik dari kategori topik.
 2. Untuk kalimat abstrak (algoritma, enkripsi, dll) pilih objek nyata dari topik yang disebut di fakta_inti (perangkat, infrastruktur, lokasi), bukan ikon generik.
-3. Slide penutup: gambarkan objek/lokasi utama TOPIK dari sudut berbeda dari slide sebelumnya, ATAU reaksi narator. DILARANG perabot/suasana generik yang tidak
-   terkait topik (sofa, ruang tamu, meja kopi).
+3. Slide penutup: gambarkan objek/lokasi utama TOPIK dari sudut berbeda dari slide sebelumnya, ATAU reaksi narator. DILARANG perabot/suasana generik yang tidak terkait topik (sofa, ruang tamu, meja kopi).
 4. Analogi/kiasan di teks slide JANGAN digambar harfiah sebagai tempat/orang baru; tetap gambar objek asli skenarionya.
 5. Tiap adegan harus berbeda jauh (objek utama berbeda, bukan cuma beda satu kata) dari adegan lain hari ini DAN dari daftar "SUDAH DIPAKAI".
-6. Narator BOLEH tampil di MAKSIMAL {MAX_NARRATOR_SLIDES_PER_DAY} slide, hanya jika slide memuat reaksi/tindakan dia sendiri. Jika tampil, isi ekspresi_narator dengan gestur
-   dan ekspresi yang spesifik, berbeda tiap slide dan berbeda dari daftar "SUDAH DIPAKAI". Jangan menampilkannya hanya sebagai pajangan.
-7. Semua field berbahasa Inggris kecuali frasa_slide. Adegan 12-30 kata: satu subjek utama yang jelas, latar sederhana, tanpa teks/huruf/angka/logo di gambar.
-   Tangan boleh tapi pose sederhana (satu jari mengetuk layar, satu tangan memegang HP); hindari pose jari rumit.
+6. Narator BOLEH tampil di MAKSIMAL {MAX_NARRATOR_SLIDES_PER_DAY} slide, hanya jika slide memuat reaksi/tindakan dia sendiri. Jika tampil, isi ekspresi_narator dengan gestur dan ekspresi yang spesifik, berbeda tiap slide dan berbeda dari daftar "SUDAH DIPAKAI". Jangan menampilkannya hanya sebagai pajangan.
+7. Semua field berbahasa Inggris kecuali frasa_slide. Adegan 12-30 kata: satu subjek utama yang jelas, latar sederhana, tanpa teks/huruf/angka/logo di gambar. Tangan boleh tapi pose sederhana (satu jari mengetuk layar, satu tangan memegang HP); hindari pose jari rumit.
 8. Maksimal {MAX_GENERIC_SCENES_PER_DAY} slide per hari yang berlatar meja/laptop/sofa/ruang tamu/cangkir kopi. Jangan default ke "HP di atas meja kayu".
 Jumlah item slides HARUS sama dengan jumlah slide dan berurutan."""
 
@@ -2477,8 +2256,7 @@ def _scene_user(
 ) -> str:
     listing = "\n".join(
         (
-            f"{i}. [SAMPEL/COVER: buat adegan paling ikonik & dramatis dari topik ini, "
-            f"wide shot sinematik seperti poster film] {s}"
+            f"{i}. [SAMPEL/COVER: buat adegan paling ikonik & dramatis dari topik ini, wide shot sinematik seperti poster film] {s}"
             if (cover_first and i == 1)
             else f"{i}. {s}"
         )
@@ -2520,7 +2298,6 @@ _last_call_ts = 0.0
 
 
 def _throttle() -> None:
-    """Jeda minimal antar panggilan Gemini (menghormati batas RPM tier gratis)."""
     global _last_call_ts
     wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - _last_call_ts)
     if wait > 0:
@@ -2531,10 +2308,6 @@ def _throttle() -> None:
 def _call_gemini(
     system_instruction: str, prompt_user: str, schema, temperature: float = 0.9
 ):
-    """
-    Memanggil Gemini (MODEL_NAME) dengan structured output dan mengembalikan instance
-    Pydantic `schema`. Retry otomatis untuk 429/5xx/timeout dan JSON yang tidak lolos skema.
-    """
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
         response_mime_type="application/json",
@@ -2558,7 +2331,7 @@ def _call_gemini(
             print(
                 f"   ⚠️ Respons Gemini tidak lolos skema (percobaan {attempt}/{API_MAX_RETRIES}): {str(e)[:160]}"
             )
-        except Exception as e:  # noqa: BLE001 - error SDK/jaringan beragam
+        except Exception as e:
             last_exc = e
             msg = str(e)
             transient = any(
@@ -2579,18 +2352,16 @@ def _call_gemini(
                 raise
             wait = API_RETRY_BASE_SEC * attempt
             print(
-                f"   ⚠️ Error Gemini (percobaan {attempt}/{API_MAX_RETRIES}): {msg[:150]}\n"
-                f"      ulang dalam {wait}s..."
+                f"   ⚠️ Error Gemini (percobaan {attempt}/{API_MAX_RETRIES}): {msg[:150]}\n      ulang dalam {wait}s..."
             )
             time.sleep(wait)
     raise last_exc if last_exc else RuntimeError("Gemini gagal tanpa pesan")
 
 
 # ==========================================
-# TAVILY (info_terkini)
+# TAVILY
 # ==========================================
 def _fetch_tavily_context(target_date: date) -> Tuple[str, List[str]]:
-    """Kembalikan (blok teks untuk prompt, daftar URL sah). Raise kalau tidak tersedia."""
     if tavily_client is None:
         raise ValueError("TAVILY_API_KEY belum diset.")
     result = tavily_client.search(
@@ -2625,7 +2396,7 @@ def _fetch_tavily_context(target_date: date) -> Tuple[str, List[str]]:
 
 
 # ==========================================
-# PENENTUAN KATEGORI / ARC / PERSONA (di Python, bukan diserahkan ke Gemini)
+# PENENTUAN KATEGORI / ARC / PERSONA
 # ==========================================
 def _assign_categories_for_days(
     num_days: int, enable_latest_info_day: bool = True
@@ -2638,8 +2409,6 @@ def _assign_categories_for_days(
     remaining = list(range(num_days))
     assignments = ["info_teknologi"] * num_days
 
-    # info_terkini ditaruh di 3 hari PERTAMA batch: paling dekat dengan waktu pencarian berita,
-    # jadi narasi "baru baca berita minggu ini" tidak basi.
     if enable_latest_info_day and num_days >= 5:
         idx = random.choice(remaining[:3])
         assignments[idx] = "info_terkini"
@@ -2656,7 +2425,6 @@ def _assign_categories_for_days(
         if tips_count < 2 or not _adjacent(chosen):
             break
         chosen = random.sample(remaining, k=tips_count)
-    # Kebijakan owner: Senin (slot pertama batch mingguan) tidak bertema HP.
     if num_days == 7 and 0 in chosen:
         alt = [i for i in remaining if i not in chosen and i != 0]
         if alt:
@@ -2664,8 +2432,6 @@ def _assign_categories_for_days(
     for i in chosen:
         assignments[i] = "tips_hp"
 
-    # TEKNO BARU: variasi 1-2 hari per minggu supaya akun tidak berputar di trik HP
-    # dan tools gratis yang bisa basi. Evergreen, jadi aman ditaruh di hari mana pun.
     remaining = [i for i in remaining if i not in chosen]
     if remaining:
         tk = min(1 if num_days <= 5 else 2, len(remaining))
@@ -2694,15 +2460,9 @@ def _assign_arcs_for_days(categories: List[str]) -> List[Dict[str, str]]:
 def _assign_personas_for_days(
     num_days: int, enable_rotation: bool
 ) -> List[Dict[str, str]]:
-    if not enable_rotation or len(PERSONA_VARIANTS) == 1:
-        return [PERSONA_VARIANTS[0]] * num_days
-    out, last = [], None
-    for _ in range(num_days):
-        cands = [p for p in PERSONA_VARIANTS if p["label"] != last]
-        c = random.choice(cands or PERSONA_VARIANTS)
-        out.append(c)
-        last = c["label"]
-    return out
+    # V2: Persona tidak lagi dirotasi dari Python.
+    # Aturan persona sepenuhnya diambil dari database (persona_prompt) dan dikirim ke Gemini via _persona_rules.
+    return [{"label": "default", "descriptor": "db_persona"}] * num_days
 
 
 def _build_day_specs(
@@ -2727,8 +2487,7 @@ def _build_day_specs(
             m = [a for a in CATEGORY_META[cat]["arcs"] if a["name"] == arc_name]
             if not m:
                 raise ValueError(
-                    f"❌ Arc '{arc_name}' tidak ada untuk kategori '{cat}'. "
-                    f"Pilihan: {[a['name'] for a in CATEGORY_META[cat]['arcs']]}"
+                    f"❌ Arc '{arc_name}' tidak ada untuk kategori '{cat}'. Pilihan: {[a['name'] for a in CATEGORY_META[cat]['arcs']]}"
                 )
             arcs.append(m[0])
     else:
@@ -2744,7 +2503,6 @@ def _build_day_specs(
     specs: List[Dict[str, Any]] = []
     for i in range(num_days):
         pool = PEMICU_POOL[categories[i]]
-        # rotasi lintas hari: buang pemicu yang tag situasinya baru saja terpakai
         recent_tags = set()
         for e in openers.load_history()[-6:]:
             recent_tags.update(e.get("tags") or [])
@@ -2775,7 +2533,7 @@ def _build_day_specs(
 
 
 # ==========================================
-# TAHAP 1: CAROUSEL + CAPTION (batch, dengan retry per hari)
+# TAHAP 1: CAROUSEL + CAPTION
 # ==========================================
 def _regen_one_day(
     brand_name: str,
@@ -2784,10 +2542,6 @@ def _regen_one_day(
     ctx: "_Ctx",
     search_block: str,
 ) -> CarouselDay:
-    """
-    Generate ulang SATU hari setelah kandidat batch ditolak karena pelanggaran fatal.
-    Topik lama sudah masuk ctx.banned_topics sehingga validator memaksa topik berbeda.
-    """
     spec1 = dict(spec, index=0)
     last_errs: List[str] = []
     for attempt in range(1, 5):
@@ -2822,16 +2576,15 @@ def _generate_carousels(
     search_block: str,
     specific_topic: Optional[str],
 ) -> List[CarouselDay]:
-    results: Dict[int, CarouselDay] = {}  # kandidat terbaik per hari
-    clean: set = set()  # hari yang lolos tanpa error/warning
-    last_candidate: Dict[int, CarouselDay] = {}  # kandidat terakhir yang 'layak pakai'
+    results: Dict[int, CarouselDay] = {}
+    clean: set = set()
+    last_candidate: Dict[int, CarouselDay] = {}
     feedback: Dict[int, List[str]] = {}
     pending = [s["index"] for s in specs]
     by_index = {s["index"]: s for s in specs}
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         sub = [by_index[i] for i in pending]
-        # index di dalam sub-batch dipetakan ulang agar prompt tetap berurutan
         remapped = [dict(s, index=k) for k, s in enumerate(sub)]
         fb_remap = {
             k: feedback.get(s["index"], [])
@@ -2863,8 +2616,6 @@ def _generate_carousels(
             )
             errors, warnings = _validate_carousel_day(day, spec, ctx)
             last_attempt = attempt == MAX_ATTEMPTS
-            # Simpan kandidat untuk best-effort HANYA bila struktur dasarnya aman:
-            # kategori benar, jumlah slide 5-8, dan (info_terkini) sumber sah.
             if (
                 day.kategori == spec["category"]
                 and 5 <= len(day.slide_texts) <= 8
@@ -2884,31 +2635,19 @@ def _generate_carousels(
                 results[orig_idx] = day
             if errors or (warnings and not last_attempt):
                 feedback[orig_idx] = errors + warnings
-
-                # PINTU DARURAT: Jika gagal 2x karena topik duplikat/mirip,
-                # longgarkan aturan (hilangkan riwayat) dan paksa AI pilih dari bank.
                 if attempt >= 2 and any(
                     "topik mirip" in e.lower() or "topik terlalu mirip" in e.lower()
                     for e in errors
                 ):
-                    import random
-
                     print(
                         "      🚑 AI terjebak topik duplikat. Membersihkan history & memilih topik aman dari bank..."
                     )
-
-                    # 1. Kosongkan history topik agar AI tidak mendeteksi duplikat
                     ctx.history_topics = []
                     ctx.topics_seen = []
-
-                    # 2. Ambil topik dari bank (info_teknologi)
                     bank = TECH_INFO_TOPIC_BANK + EVERGREEN_TECH_BANK
                     forced_topic = random.choice(bank)
-
-                    # 3. Jadikan sebagai specific_topic
                     ctx.specific_topic = forced_topic
                     print(f"      🚑 Topik dipaksa: {forced_topic[:50]}...")
-
                 next_pending.append(orig_idx)
                 print(
                     f"      ↻ {spec['date']} perlu diperbaiki: {(errors + warnings)[0][:110]}"
@@ -2924,8 +2663,8 @@ def _generate_carousels(
         if not pending:
             break
 
-    for i in pending:  # sisa setelah percobaan terakhir
-        if i in results and i not in clean:  # kandidat tanpa error (hanya warning)
+    for i in pending:
+        if i in results and i not in clean:
             ctx.accept_day(results[i])
             clean.add(i)
         elif i in last_candidate:
@@ -2937,11 +2676,8 @@ def _generate_carousels(
                 results[i] = day_c
                 ctx.accept_day(day_c)
             elif specific_topic is None:
-                # Pelanggaran FATAL (advertorial/dangkal): JANGAN ditayangkan.
-                # Ban topiknya, lalu coba ulang hari ini sendirian dengan topik lain.
                 print(
-                    f"   🚫 {by_index[i]['date']} menolak kandidat best-effort "
-                    f"(pelanggaran fatal): {_fatal_errors(feedback.get(i, [])) or feedback.get(i)}"
+                    f"   🚫 {by_index[i]['date']} menolak kandidat best-effort (pelanggaran fatal): {_fatal_errors(feedback.get(i, [])) or feedback.get(i)}"
                 )
                 ctx.banned_topics.append(day_c.topik)
                 if ctx.weekly_candidates:
@@ -2955,32 +2691,18 @@ def _generate_carousels(
                 ctx.accept_day(day2)
             else:
                 raise GenerationError(
-                    f"Carousel {by_index[i]['date']} melanggar aturan fatal setelah "
-                    f"{MAX_ATTEMPTS} percobaan: {feedback.get(i)}"
+                    f"Carousel {by_index[i]['date']} melanggar aturan fatal setelah {MAX_ATTEMPTS} percobaan: {feedback.get(i)}"
                 )
         else:
             raise GenerationError(
-                f"Carousel {by_index[i]['date']} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: "
-                f"{feedback.get(i)}"
+                f"Carousel {by_index[i]['date']} gagal memenuhi aturan setelah {MAX_ATTEMPTS} percobaan: {feedback.get(i)}"
             )
-    # Jaring pengaman: tidak boleh ada dua hari dengan topik kembar di satu batch.
-    #
-    # PENTING (perbaikan bug "hilang 2 hari"):
-    # - Regenerasi topik di sini HANYA boleh mengganti topik, bukan menjatuhkan batch.
-    #   Kandidat yang sudah ada di `results` sudah lolos semua validator keras, jadi
-    #   aman dipertahankan kalau regenerasi gagal.
-    # - Semua panggilan embedding dibungkus try/except: saat rate-limit, fungsi ini
-    #   tidak boleh crash dan tidak boleh memaksa _regen_one_day (yang strict=True).
+
     seen_topic: Dict[str, int] = {}
     for spec in specs:
         i = spec["index"]
         t = results[i].topik.strip()
-
-        # Cek kemiripan string dulu (cepat, tanpa API).
         dup_of = next((k for k in seen_topic if _ratio(t, k) >= 0.75), None)
-
-        # Cek kemiripan semantik hanya kalau cek string tidak menemukan duplikat.
-        # Kalau embedding tidak tersedia (None / error), lewati saja -- jangan crash.
         if dup_of is None:
             try:
                 v_t = dedup.embed(t)
@@ -2992,11 +2714,10 @@ def _generate_carousels(
                         if dedup.cosine(v_t, v_k) >= dedup.DUP_COSINE:
                             dup_of = k
                             break
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 print(
                     f"   ⚠️ Cek kemiripan semantik dilewati untuk {spec['date']}: {str(e)[:100]}"
                 )
-
         if dup_of is not None:
             print(
                 f"   🔁 {spec['date']} mirip ({dup_of[:40]}); mencoba regenerate topik."
@@ -3007,13 +2728,9 @@ def _generate_carousels(
                     brand_name, persona_prompt, spec, ctx, search_block
                 )
                 ctx.accept_day(results[i])
-            except Exception as e:  # noqa: BLE001
-                # Regenerasi gagal (mis. embedding rate-limit di akhir run).
-                # JANGAN jatuhkan batch: pertahankan kandidat lama yang sudah valid,
-                # catat untuk operator.
+            except Exception as e:
                 print(
-                    f"   ⚠️ {spec['date']} gagal regenerate topik ({str(e)[:120]}); "
-                    f"mempertahankan kandidat lama."
+                    f"   ⚠️ {spec['date']} gagal regenerate topik ({str(e)[:120]}); mempertahankan kandidat lama."
                 )
         else:
             seen_topic[t] = i
@@ -3027,7 +2744,6 @@ def _generate_thread(
     brand_name: str, persona_prompt: str, day: CarouselDay, search_block: str
 ) -> Tuple[List[str], List[str]]:
     feedback: List[str] = []
-    # kandidat paling "tidak buruk" (error paling sedikit) yang masih aman dipublikasikan
     least_bad: Optional[Tuple[int, List[str], List[str]]] = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         print(
@@ -3042,14 +2758,11 @@ def _generate_thread(
         errors, warnings = _validate_thread(res, day, day.kategori)
         tweets = _clean_tweets(res.tweets)
         if not errors:
-            # Warning hanya catatan: TIDAK memicu regenerasi (percobaan ulang sering
-            # justru memperburuk hasil dan menghabiskan kuota API).
             if warnings:
                 print(
                     f"      ⚠️ thread {day.tanggal} diterima dengan catatan: {warnings}"
                 )
             return tweets, warnings
-        # kandidat cadangan: jumlah & panjang tweet aman untuk X/Threads
         safe = (
             MIN_TWEETS <= len(tweets) <= MAX_TWEETS_HARD
             and all(len(t) <= TWEET_HARD_MAX_CHARS for t in tweets)
@@ -3099,9 +2812,6 @@ def _generate_scenes(
 
 
 # ==========================================
-# ORKESTRASI
-# ==========================================
-# ==========================================
 # TAHAP B: KANDIDAT TOPIK MINGGUAN
 # ==========================================
 def _shortlist_system(brand_name: str, persona_prompt: str) -> str:
@@ -3115,12 +2825,8 @@ Aturan:
 - Jangan mengulang atau memiripkan topik yang sudah pernah dibahas.
 - Sebar kategori sesuai kebutuhan audiens minggu itu.
 - Tiap kandidat spesifik: ada objek, pihak, atau angka nyata; bukan tema luas seperti "keamanan data".
-- DILARANG memilih peluncuran produk/layanan satu perusahaan (siaran pers: peresmian, pengenalan
-  layanan, kehadiran figur publik) sebagai inti topik, KECUALI prinsip teknologinya berlaku umum dan
-  bisa dijelaskan tanpa menyebut brand lebih dari sekali. Nilai berita bukan nilai promosi.
-- Untuk kategori tekno_baru pilih salah satu rasa: (A) temuan/riset yang baru dipublikasikan
-  (wajib bisa dihedge sumbernya) atau (B) teknologi lama yang sampai sekarang masih relevan
-  dan menarik dijelaskan cara kerjanya.
+- DILARANG memilih peluncuran produk/layanan satu perusahaan (siaran pers: peresmian, pengenalan layanan, kehadiran figur publik) sebagai inti topik, KECUALI prinsip teknologinya berlaku umum dan bisa dijelaskan tanpa menyebut brand lebih dari sekali. Nilai berita bukan nilai promosi.
+- Untuk kategori tekno_baru pilih salah satu rasa: (A) temuan/riset yang baru dipublikasikan (wajib bisa dihedge sumbernya) atau (B) teknologi lama yang sampai sekarang masih relevan dan menarik dijelaskan cara kerjanya.
 """
 
 
@@ -3138,11 +2844,6 @@ TOPIK YANG SUDAH PERNAH DIBAHAS (jangan diulang atau dimiripkan):
 
 
 def _has_concrete_marker(text: str) -> bool:
-    """
-    True bila teks memuat penanda konkret: angka, atau nama diri/tempat (token
-    berhuruf kapital yang BUKAN kata pertama kalimat dan bukan kata umum).
-    Dipakai untuk menolak kandidat topik yang terlalu umum.
-    """
     if re.search(r"\d", text or ""):
         return True
     toks = (text or "").split()
@@ -3154,10 +2855,8 @@ def _has_concrete_marker(text: str) -> bool:
     return False
 
 
-# Subjek "tentang HP/aplikasi" untuk pembatasan mingguan (maks 2/minggu, Senin dilarang).
 HP_SUBJECT_RE = re.compile(
-    r"\b(hp|ponsel|smartphone|whatsapp|\bwa\b|android|iphone|aplikasi|layar kunci|"
-    r"cache|memori internal|notifikasi|baterai hp|layar hp)\b",
+    r"\b(hp|ponsel|smartphone|whatsapp|\bwa\b|android|iphone|aplikasi|layar kunci|cache|memori internal|notifikasi|baterai hp|layar hp)\b",
     re.I,
 )
 NON_HP_ANCHORS = (
@@ -3177,8 +2876,6 @@ _META_SOURCE_RE = re.compile(
 )
 _DOMAIN_RE = re.compile(r"\b[\w-]+\.(com|id|co|net|org|io)\b", re.I)
 
-# Error yang TIDAK BOLEH lolos lewat jalur best-effort (konten rusak lebih baik
-# gagal terang daripada tayang sebagai promosi/dangkal).
 FATAL_MARKERS = (
     "sumber/medianya",
     "fakta_inti konkret",
@@ -3186,7 +2883,6 @@ FATAL_MARKERS = (
     "terpusat pada satu brand",
     "bahasa brosur",
     "sudah ditolak sebelumnya",
-    # suara persona & evergreen: konten tanpa suara bapak-bapak bukan konten brand ini
     "orang pertama",
     "sudut pandang pertama",
     "penanda waktu sesaat",
@@ -3205,11 +2901,6 @@ FATAL_MARKERS = (
     "manfaat lokal tanpa dasar",
 )
 
-# ==========================================
-# ANTI-SLOP: pola tulisan khas AI (adaptasi Wikipedia "Signs of AI writing",
-# blader/humanizer (MIT), dan poros prose-linter; dipetakan ke padanan Indonesia).
-# HARD = ditolak validator; SOFT = peringatan.
-# ==========================================
 AI_TELLS_HARD = (
     r"turut (?:serta )?meramaikan|ikut meramaikan",
     r"membuka wawasan|menambah wawasan kita",
@@ -3238,8 +2929,6 @@ AI_TELLS_SOFT = (
 _AI_TELLS_HARD_RE = re.compile("|".join(AI_TELLS_HARD), re.I)
 _AI_TELLS_SOFT_RE = re.compile("|".join(AI_TELLS_SOFT), re.I)
 
-# Tell tambahan untuk gaya PENJELAS (v13, engine tech saja; Urban pakai llm_urban.py).
-# Risiko gaya info-first = klise penceramah AI dan nada marketing.
 AI_TELLS_TECH_HARD = (
     r"pernahkah (?:anda|kamu|kalian|kita) (?:membayangkan|kepikiran|berpikir|terpikir)",
     r"mari kita (?:simak|bahas|lihat|telusuri|cari tahu)",
@@ -3256,23 +2945,19 @@ _AI_TELLS_TECH_HARD_RE = re.compile("|".join(AI_TELLS_TECH_HARD), re.I)
 _AI_TELLS_TECH_SOFT_RE = re.compile("|".join(AI_TELLS_TECH_SOFT), re.I)
 
 _LUAR_RE = re.compile(
-    r"(Australia|Amerika|United States|\bAS\b|Jepang|Jerman|China|Tiongkok|Korea|Inggris|"
-    r"Eropa|Singapura|Belanda|Skandinavia|Denmark|Norwegia|Kanada|India|Vietnam|Thailand)",
+    r"(Australia|Amerika|United States|\bAS\b|Jepang|Jerman|China|Tiongkok|Korea|Inggris|Eropa|Singapura|Belanda|Skandinavia|Denmark|Norwegia|Kanada|India|Vietnam|Thailand)",
     re.I,
 )
 _LOKAL_RE = re.compile(
-    r"(Indonesia|\bPLN\b|Jakarta|Jawa|Sumatera|Sulawesi|Kalimantan|Bali|Surabaya|Bandung|"
-    r"Medan|Makassar|negara kita|di kita|nusantara|pemerintah kita)",
+    r"(Indonesia|\bPLN\b|Jakarta|Jawa|Sumatera|Sulawesi|Kalimantan|Bali|Surabaya|Bandung|Medan|Makassar|negara kita|di kita|nusantara|pemerintah kita)",
     re.I,
 )
 _MANFAAT_LOKAL_RE = re.compile(
     r"(rumah kita|colokan (di )?rumah|listrik kita|di kota kita|jalan kita|warga kita)",
     re.I,
 )
-
 _PROMO_RE = re.compile(
-    r"(miss\s|puteri\s|duta\s|brand\s+ambassador|figur\s+publik|harga|promo|diskon|"
-    r"meresmikan|memperkenalkan\s+layanan|grand\s+opening|peresmian)",
+    r"(miss\s|puteri\s|duta\s|brand\s+ambassador|figur\s+publik|harga|promo|diskon|meresmikan|memperkenalkan\s+layanan|grand\s+opening|peresmian)",
     re.I,
 )
 
@@ -3282,10 +2967,6 @@ def _fatal_errors(errors: List[str]) -> List[str]:
 
 
 def _brand_suspects(topik: str) -> List[str]:
-    """
-    Nama diri/brand yang mungkin jadi pusat topik: rangkaian token berhuruf kapital
-    yang bukan kata pertama kalimat dan bukan kata umum.
-    """
     toks = (topik or "").split()
     out: List[str] = []
     i = 0
@@ -3336,8 +3017,7 @@ def _validate_shortlist(sl: WeeklyShortlist, specs, ctx) -> List[str]:
         mp = (k.manfaat_persona or "").strip()
         if len(mp.split()) < 6:
             errors.append(
-                f"kandidat '{t[:40]}' tidak menjelaskan manfaat ilmu bagi pembaca persona "
-                "(manfaat_persona terlalu pendek/kosong)."
+                f"kandidat '{t[:40]}' tidak menjelaskan manfaat ilmu bagi pembaca persona (manfaat_persona terlalu pendek/kosong)."
             )
         seen.append(t)
     return errors
@@ -3372,13 +3052,12 @@ def _run_pipeline(
     ctx: _Ctx,
     specific_topic: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    # Konteks pencarian (hanya bila ada hari info_terkini). Gagal -> turun ke info_teknologi.
     search_block = ""
     if any(s["category"] == "info_terkini" for s in specs):
         try:
             search_block, urls = _fetch_tavily_context(specs[0]["date"])
             ctx.search_urls = set(urls)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(
                 f"   ⚠️ Pencarian Tavily tidak tersedia ({e}). Hari 'info_terkini' diturunkan jadi 'info_teknologi'."
             )
@@ -3386,18 +3065,15 @@ def _run_pipeline(
                 if s["category"] == "info_terkini":
                     s["category"] = "info_teknologi"
 
-    # Sinyal tren mingguan (src/trends.py). Gagal/tidak tersedia -> blok kosong,
-    # sehingga pemilihan topik berjalan PERSIS seperti sebelum fitur ini.
     if not ctx.trends_block:
         try:
-            ctx.trends_block = trends.build_trends_block("tech_bapak")
+            queries = ctx.brand_config.get("trend_queries", [])
+            ctx.trends_block = trends.build_trends_block(queries)
             if ctx.trends_block:
                 print("   📈 Sinyal tren mingguan dimuat ke prompt pemilihan topik.")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"   ⚠️ Deteksi tren dilewati ({e}).")
 
-    # Tahap B: kandidat topik mingguan. Dilewati untuk regenerate 1 hari
-    # (specific_topic) atau batch kecil, sehingga perilaku lama tetap utuh di sana.
     if not specific_topic and len(specs) >= 3 and not ctx.weekly_candidates:
         try:
             ctx.weekly_candidates = _generate_weekly_shortlist(
@@ -3407,11 +3083,9 @@ def _run_pipeline(
                 print(
                     f"   🗂️ {len(ctx.weekly_candidates)} kandidat topik mingguan siap."
                 )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"   ⚠️ Shortlist mingguan dilewati ({e}).")
 
-    # Tahap C: frasa pencarian nyata (Google Suggest) untuk grounding kata_kunci_seo.
-    # Sumber = kandidat mingguan (batch >=3 hari) atau specific_topic (regenerate).
     if not ctx.keyword_hints_block:
         try:
             seed = ctx.weekly_candidates or ([specific_topic] if specific_topic else [])
@@ -3422,7 +3096,7 @@ def _run_pipeline(
                     print(
                         f"   🔑 Frasa pencarian nyata termuat untuk {len(hints)} topik."
                     )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"   ⚠️ Grounding kata kunci dilewati ({e}).")
 
     ctx.specific_topic = specific_topic
@@ -3438,11 +3112,6 @@ def _run_pipeline(
             brand_name, persona_prompt, day, search_block
         )
         slides = [s.strip() for s in day.slide_texts]
-        # === SATU-SATUNYA titik penyisipan cover ===
-        # slide_texts dari Gemini tetap naratif (hook di index 0) supaya seluruh
-        # validator/_slide_role/hook-history tidak perlu berubah. Di sini judul_cover
-        # disisipkan sebagai elemen pertama sehingga jumlah slide & prompt jadi n+1
-        # dan image_gen merender slide 1 sebagai cover (lihat is_cover di image_gen).
         cover = (day.judul_cover or "").strip().upper()
         cover_first = bool(cover)
         if cover_first:
@@ -3459,29 +3128,24 @@ def _run_pipeline(
             {
                 "tanggal": spec["date"].isoformat(),
                 "topik": day.topik.strip(),
-                "caption": _compose_caption(day, cat, spec["date"].toordinal()),
+                "caption": _compose_caption(
+                    day, cat, spec["date"].toordinal(), ctx.brand_config
+                ),
                 "slide_texts": slides,
                 "image_prompts": prompts,
                 "photo_queries": photo_queries,
                 "thread_script": "\n\n".join(
                     f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
                 ),
-                # gambar pembuka thread (disimpan ke kolom thread_image_prompt)
-                # Bila ada cover, scene[0] adalah scene sampul; pembuka thread tetap
-                # memakai scene narasi pertama (index 1) seperti perilaku sebelumnya.
                 "thread_image_prompt": (
                     _compose_thread_image_prompt(scenes.slides[1 if cover_first else 0])
                     if len(scenes.slides) > (1 if cover_first else 0)
                     else None
                 ),
-                # penanda struktur slide: 1 = lama (tanpa cover), 2 = cover di index 0
                 "slide_schema_version": 2 if cover_first else 1,
-                # metadata tambahan (tidak wajib disimpan; dipakai Telegraph/log)
                 "kategori": cat,
                 "arc_name": spec["arc"]["name"],
                 "sumber_urls": list(day.sumber_urls),
-                # tahap C: ikutkan kata kunci supaya grounding bisa diaudit & dipakai
-                # ulang oleh tahap D (Telegraph) tanpa memanggil Gemini lagi.
                 "kata_kunci_seo": [k.strip() for k in day.kata_kunci_seo],
                 "thread_tweets": tweets,
                 "image_scenes": sigs,
@@ -3503,7 +3167,7 @@ def _log_slide_count_distribution(items: List[Dict[str, Any]]) -> None:
 
 
 # ==========================================
-# API PUBLIK (kompatibel dengan run_planner.py / run_regenerate.py)
+# API PUBLIK
 # ==========================================
 def generate_weekly_plan(
     brand_name: str,
@@ -3515,19 +3179,15 @@ def generate_weekly_plan(
     enable_persona_rotation: bool = False,
     previous_closings: Optional[List[str]] = None,
     previous_hooks: Optional[List[str]] = None,
+    brand_config: Optional[dict] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Membuat rencana konten `num_days` hari mulai `start_date`.
-    Tiap item berisi: tanggal, topik, caption, slide_texts, image_prompts, thread_script,
-    plus metadata (kategori, arc_name, sumber_urls, thread_tweets, image_scenes).
-    Raise GenerationError kalau ada hari yang gagal memenuhi aturan keras.
-    """
     specs = _build_day_specs(start_date, num_days, enable_persona_rotation)
     ctx = _Ctx(
         previous_topics,
         previous_closings,
         previous_visual_objects,
         previous_hooks=previous_hooks,
+        brand_config=brand_config,
     )
     plans = _run_pipeline(brand_name, persona_prompt, specs, ctx)
     _log_slide_count_distribution(plans)
@@ -3546,8 +3206,8 @@ def regenerate_single_day(
     category: Optional[str] = None,
     previous_closings: Optional[List[str]] = None,
     previous_hooks: Optional[List[str]] = None,
+    brand_config: Optional[dict] = None,
 ) -> Dict[str, Any]:
-    """Membuat ulang SATU hari. Mengembalikan dict dengan kunci yang sama seperti generate_weekly_plan."""
     specs = _build_day_specs(
         target_date, 1, enable_persona_rotation, category, arc_name
     )
@@ -3555,7 +3215,8 @@ def regenerate_single_day(
         previous_topics,
         previous_closings,
         previous_visual_objects,
-        enforce_topic_dedupe=not specific_topic,  # topik yang diminta admin tidak di-dedupe
+        enforce_topic_dedupe=not specific_topic,
         previous_hooks=previous_hooks,
+        brand_config=brand_config,
     )
     return _run_pipeline(brand_name, persona_prompt, specs, ctx, specific_topic)[0]

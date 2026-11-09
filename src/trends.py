@@ -1,20 +1,9 @@
 # src/trends.py
 """
 Deteksi topik yang SEDANG RAMAI (tren) untuk memperkaya pemilihan topik mingguan.
-
-Kenapa modul terpisah: supaya logika tren bisa diuji sendiri dan tidak memperumit
-llm.py / llm_urban.py. Kedua modul itu cukup memanggil build_trends_block() dan
-menempelkan hasilnya ke prompt bila tidak kosong.
-
-Sumber: Tavily (topic=news). Bila TAVILY_API_KEY tidak ada atau TRENDS_ENABLED=0,
-semua fungsi mengembalikan keadaan kosong sehingga perilaku sistem PERSIS seperti
-sebelum fitur ini ada (tidak ada perubahan diam-diam).
-
-Cara kerja skor:
-  - tiap hasil berita diberi bobot berdasarkan umur publikasi (makin baru makin berat)
-  - frasa 2-3 kata yang muncul lintas judul dihitung dengan bobot tersebut
-  - frasa dengan akumulasi bobot tertinggi = "sedang ramai"
+V2: Query pencarian tidak lagi di-hardcode. Diambil dari config (Supabase).
 """
+
 from __future__ import annotations
 
 import os
@@ -22,20 +11,6 @@ import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-
-# Query per engine. Beberapa query (bukan satu) supaya frasa ramai benar-benar
-# muncul lintas pencarian, bukan kebetulan satu artikel.
-TREND_QUERIES: Dict[str, List[str]] = {
-    "tech_bapak": [
-        "berita teknologi yang sedang viral minggu ini indonesia",
-        "fitur aplikasi atau hp baru yang ramai dibicarakan minggu ini",
-        "keluhan pengguna smartphone yang sedang ramai minggu ini",
-    ],
-    "urban_stories": [
-        "kisah misteri atau kejadian aneh yang sedang viral minggu ini",
-        "kasus belum terpecahkan yang ramai dibicarakan kembali minggu ini",
-    ],
-}
 
 _STOP = set(
     """yang dan di ke dari untuk dengan pada ini itu akan sudah juga bisa saat setelah
@@ -95,8 +70,6 @@ def _age_days(published: Optional[str]) -> Optional[float]:
 
 
 def _weight(age: Optional[float]) -> float:
-    # age None = Tavily tidak mengirim tanggal; karena pencarian dibatasi
-    # time_range=week, anggap saja baru (tapi sedikit di bawah yang pasti baru).
     if age is None:
         return 0.8
     if age <= 3:
@@ -109,20 +82,20 @@ def _weight(age: Optional[float]) -> float:
 
 
 def fetch_trend_items(
-    engine: str,
+    queries: List[str],
     client: Any = None,
     per_query: int = 4,
     time_range: str = "week",
 ) -> List[Dict[str, Any]]:
     """Ambil hasil berita mentah dari beberapa query. Tidak pernah raise."""
-    if not trends_enabled():
+    if not trends_enabled() or not queries:
         return []
     client = client or _get_client()
     if client is None:
         return []
     items: List[Dict[str, Any]] = []
     seen_urls = set()
-    for q in TREND_QUERIES.get(engine, []):
+    for q in queries:
         try:
             res = client.search(
                 query=q,
@@ -170,7 +143,6 @@ def hot_phrases(items: List[Dict[str, Any]], top: int = 8) -> List[Tuple[str, fl
     for phrase, sc in ranked:
         if sc < 0.8:
             break
-        # buang frasa yang sudah tercakup frasa lain yang lebih panjang & lebih kuat
         if any(phrase != p and phrase in p for p, _ in out):
             continue
         out.append((phrase, round(sc, 2)))
@@ -180,7 +152,7 @@ def hot_phrases(items: List[Dict[str, Any]], top: int = 8) -> List[Tuple[str, fl
 
 
 def build_trends_block(
-    engine: str,
+    trend_queries: List[str],
     client: Any = None,
     categories: Optional[List[str]] = None,
 ) -> str:
@@ -188,7 +160,7 @@ def build_trends_block(
     Blok teks untuk ditempel ke prompt sistem. Kembali "" bila tren tidak
     tersedia, sehingga perilaku lama tidak berubah.
     """
-    items = fetch_trend_items(engine, client=client)
+    items = fetch_trend_items(trend_queries, client=client)
     if not items:
         return ""
     phrases = hot_phrases(items, top=5)
@@ -198,10 +170,14 @@ def build_trends_block(
         f"=== SEDANG RAMAI MINGGU INI (deteksi tren via Tavily, {len(items)} sumber berita) ===",
         "Frasa yang paling sering muncul lintas judul (bobot = frekuensi x kemutakhiran):",
     ]
-    lines += [f"- \"{p}\" (skor {s})" for p, s in phrases]
+    lines += [f'- "{p}" (skor {s})' for p, s in phrases]
     lines.append("Beberapa judul ramai sebagai konteks:")
     for it in items[:4]:
-        when = f", {int(it['age_days'])} hari lalu" if it.get("age_days") is not None else ""
+        when = (
+            f", {int(it['age_days'])} hari lalu"
+            if it.get("age_days") is not None
+            else ""
+        )
         lines.append(f"- {it['title']} ({it['domain']}{when})")
     cats = categories or ["info_teknologi", "info_terkini"]
     lines.append(

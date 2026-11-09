@@ -1,16 +1,9 @@
 # src/dedup.py
 """
 Dedupe SEMANTIK (embedding Gemini) + verifikasi fakta (Tavily).
-
-Kenapa modul ini ada: dedupe berbasis kemiripan string lolos untuk topik yang
-"bagi manusia sama" tetapi susunan katanya berbeda (mis. "Teknologi pameran cetak
-dan mesin raksasa" vs "Melihat pameran mesin cetak raksasa di pameran industri").
-Embedding menangkap makna, bukan ejaan.
-
-Verifikasi fakta: mesin pernah mengangkat kisah fiktif ("Hantu Botuna di Gorontalo")
-karena gudang kisah berasal dari memori model. story_documented() menuntut bukti
-bahwa kisah benar-benar dibahas internet oleh >=2 domain berbeda.
+V2: Query pencarian untuk topik tidak lagi di-hardcode. Diambil dari config (Supabase).
 """
+
 from __future__ import annotations
 
 import math
@@ -19,7 +12,6 @@ import time
 from typing import List, Optional
 
 _EMBED_MODEL = os.environ.get("GEMINI_EMBED_MODEL") or "gemini-embedding-001"
-# Ambang dikalibrasi pada pasangan duplikat nyata minggu 12-18 & 19-25 (lihat docs).
 DUP_COSINE = float(os.environ.get("TOPIC_DUP_COSINE") or 0.80)
 _cache: dict = {}
 
@@ -35,10 +27,22 @@ def _embed_keys() -> List[str]:
 
     Sumber: GEMINI_EMBED_KEYS (dipisah koma) ATAU GEMINI_API_KEY + GEMINI_API_KEY_2.
     Kunci kedua dipakai otomatis saat kunci pertama kena rate-limit (429) — kuota
-    embedding free-tier cepat habis pada run planner/reshuffle besar (insiden 24 Okt)."""
-    ks = [x.strip() for x in (os.environ.get("GEMINI_EMBED_KEYS") or "").split(",") if x.strip()]
+    embedding free-tier cepat habis pada run planner/reshuffle besar (insiden 24 Okt).
+    """
+    ks = [
+        x.strip()
+        for x in (os.environ.get("GEMINI_EMBED_KEYS") or "").split(",")
+        if x.strip()
+    ]
     if not ks:
-        ks = [k for k in (os.environ.get("GEMINI_API_KEY"), os.environ.get("GEMINI_API_KEY_2")) if k]
+        ks = [
+            k
+            for k in (
+                os.environ.get("GEMINI_API_KEY"),
+                os.environ.get("GEMINI_API_KEY_2"),
+            )
+            if k
+        ]
     return ks
 
 
@@ -54,7 +58,7 @@ def embed(text: str) -> Optional[List[float]]:
         return None
     v = None
     transient = False
-    for attempt in range(2):  # dua pass menyapu semua kunci
+    for attempt in range(2):
         for key in keys:
             try:
                 import requests
@@ -69,14 +73,13 @@ def embed(text: str) -> Optional[List[float]]:
                     v = (r.json().get("embedding") or {}).get("values") or None
                     break
                 if r.status_code in (429, 500, 502, 503, 504):
-                    transient = True   # kunci ini sedang limit/down: rotasi
-                # 400/403 dsb: kunci rusak permanen -> coba kunci berikutnya
+                    transient = True
             except Exception:
-                transient = True       # jaringan/timeout: coba kunci berikutnya
+                transient = True
         if v:
             break
         if attempt == 0 and transient:
-            time.sleep(3)              # jeda singkat sebelum pass kedua
+            time.sleep(3)
     if not v:
         return None
     _cache[k] = v
@@ -93,14 +96,12 @@ def cosine(a: Optional[List[float]], b: Optional[List[float]]) -> float:
 
 
 def find_duplicate(
-    topic: str, others: List[str], threshold: Optional[float] = None,
+    topic: str,
+    others: List[str],
+    threshold: Optional[float] = None,
     strict: bool = False,
 ) -> Optional[str]:
-    """Topik dari `others` yang secara MAKNA sama dengan `topic`, atau None.
-
-    strict=True (dipakai validator engine tech): kegagalan embedding melempar
-    EmbedUnavailableError supaya pemanggil menolak kandidat (FAIL-CLOSED).
-    strict=False (default; jalur Urban & lainnya): perilaku lama persis sama."""
+    """Topik dari `others` yang secara MAKNA sama dengan `topic`, atau None."""
     thr = threshold if threshold is not None else DUP_COSINE
     v = embed(topic)
     if not v:
@@ -126,8 +127,7 @@ def find_duplicate(
 
 
 def _to_search_english(topik: str) -> str:
-    """Terjemahkan topik ke query pencarian Inggris (kisah terdokumentasi biasanya
-    berbahasa Inggris); gagal -> pakai topik apa adanya."""
+    """Terjemahkan topik ke query pencarian Inggris."""
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return topik
@@ -141,9 +141,13 @@ def _to_search_english(topik: str) -> str:
             json={
                 "contents": [{"parts": [{"text": topik}]}],
                 "systemInstruction": {
-                    "parts": [{"text": "Terjemahkan menjadi SATU query pencarian bahasa "
-                                       "Inggris yang menyebut nama/peristiwa intinya. "
-                                       "Balas query saja, tanpa penjelasan."}]
+                    "parts": [
+                        {
+                            "text": "Terjemahkan menjadi SATU query pencarian bahasa "
+                            "Inggris yang menyebut nama/peristiwa intinya. "
+                            "Balas query saja, tanpa penjelasan."
+                        }
+                    ]
                 },
             },
             timeout=20,
@@ -159,18 +163,28 @@ def _to_search_english(topik: str) -> str:
 def story_documented(topik: str, min_domains: int = 2, min_cos: float = 0.72) -> bool:
     """
     True bila kisah benar-benar terdokumentasi: minimal `min_domains` domain berbeda
-    memuat halaman yang MAKNA-nya dekat dengan topik (cosine embedding >= min_cos).
-    Kisah karangan tidak akan punya padanan di internet sehingga gugur di sini.
-    Tanpa TAVILY_API_KEY atau bila error jaringan -> True (fail-open terkontrol).
+    memuat halaman yang MAKNA-nya dekat dengan topik.
     """
     key = os.environ.get("TAVILY_API_KEY")
     if not key:
         return True
-    # Domain self-published/social TIDAK dihitung sebagai bukti: konten kita sendiri
-    # (Telegraph/Telegram/IG/TikTok) akan mengkontaminasi verifikasi.
-    SELF = ("telegra.ph", "t.me", "telegram.me", "telegram.org", "instagram.com",
-            "tiktok.com", "facebook.com", "fb.com", "x.com", "twitter.com",
-            "threads.net", "youtube.com", "youtu.be", "pinterest.com", "medium.com")
+    SELF = (
+        "telegra.ph",
+        "t.me",
+        "telegram.me",
+        "telegram.org",
+        "instagram.com",
+        "tiktok.com",
+        "facebook.com",
+        "fb.com",
+        "x.com",
+        "twitter.com",
+        "threads.net",
+        "youtube.com",
+        "youtu.be",
+        "pinterest.com",
+        "medium.com",
+    )
     q_en = _to_search_english(topik)
     vt = embed(q_en + " " + topik)
     if not vt:
@@ -184,7 +198,9 @@ def story_documented(topik: str, min_domains: int = 2, min_cos: float = 0.72) ->
         doms = set()
         for it in res.get("results", []) or []:
             u = (it.get("url") or "").strip()
-            title = ((it.get("title") or "") + " " + (it.get("content") or "")[:220]).strip()
+            title = (
+                (it.get("title") or "") + " " + (it.get("content") or "")[:220]
+            ).strip()
             if not u or not title or "//" not in u:
                 continue
             dom = u.split("//", 1)[1].split("/", 1)[0].replace("www.", "")
@@ -199,25 +215,15 @@ def story_documented(topik: str, min_domains: int = 2, min_cos: float = 0.72) ->
         return True
 
 
-def fetch_topic_seeds(engine: str, k: int = 6) -> List[str]:
+def fetch_topic_seeds(queries: List[str], k: int = 6) -> List[str]:
     """
     Kandidat topik dari pencarian internet, dipakai bila gudang internal menipis
     atau seluruh kandidat ditolak verifikasi fakta.
     """
     key = os.environ.get("TAVILY_API_KEY")
-    if not key:
+    if not key or not queries:
         return []
-    queries = {
-        "urban_stories": [
-            "kisah misteri nyata terdokumentasi Indonesia",
-            "kasus belum terpecahkan sejarah dunia",
-            "urban legend terkenal berdasarkan kisah nyata",
-        ],
-        "tech_bapak": [
-            "penemuan teknologi baru riset terbaru",
-            "rekayasa infrastruktur terbesar dunia cara kerja",
-        ],
-    }.get(engine, [])
+
     out: List[str] = []
     try:
         from tavily import TavilyClient
