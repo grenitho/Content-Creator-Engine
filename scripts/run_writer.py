@@ -41,10 +41,9 @@ def main():
         brand_config = db.get_brand_config(brand)
         history = db.get_recent_content_history(brand_id)
 
-        if engine_name == "urban_stories":
-            from src import llm_urban as llm_engine
-        else:
-            from src import llm as llm_engine
+        from src import engine as llm_engine
+
+        engine_profile = brand.get("engine_profile", "tech")
 
         plans_to_insert = []
         target_date = date.fromisoformat(idea["tanggal_rencana"])
@@ -63,6 +62,7 @@ def main():
                 fakta_inti=fakta_inti,
                 sumber_urls=sumber_urls,
                 kategori=idea["kategori"],
+                engine_profile=engine_profile,  # <-- tambahkan ini
                 previous_topics=history["topics"],
                 previous_visual_objects=history["visual_objects"],
                 previous_closings=history.get("closings"),
