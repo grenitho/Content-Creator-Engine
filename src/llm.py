@@ -2010,6 +2010,8 @@ Satu slide, satu hal. Jangan merangkum dan jangan menyimpulkan dengan nada mengg
 
 DILARANG KERAS di slide, caption, dan tweet: kata atau ungkapan terkejut/seruan ({SURPRISE_DISPLAY}), tanda seru, dan penutup pujian kosong.
 DILARANG MEMAKAI FRASA INI (sudah terlalu sering dipakai mesin): "menariknya", "di balik layar", "tak hanya itu", "hal ini tentu", "perkembangan pesat", "di era digital", "yuk simak", "jangan sampai ketinggalan", "mengubah cara kita", "tidak bisa dipungkiri", "lompatan besar", "teknologi zaman sekarang", "bikin takjub", "bukan sekadar".
+
+ATURAN HOOK SLIDE 1: DILARANG membuka slide 1 dengan kata atau frasa: "banyak orang", "sebagian orang", "banyak yang", "di zaman", "seiring", "perkembangan", "teknologi", "dengan". Mulailah LANGSUNG dari subjek spesifik (benda, angka, fakta, nama tempat).
 HINDARI (kebiasaan mesin): {cliches}; kalimat perintah ke pembaca ("Coba lakukan...", "Anda harus...").
 
 SEO (caption dan thread)
