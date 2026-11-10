@@ -3333,9 +3333,16 @@ def generate_script_from_facts(
 
     system_prompt = _carousel_system(brand_name, persona_prompt, [spec], ctx)
     system_prompt += (
-        f"\n\n=== DATA FAKTA MUTLAK ===\nKamu DILARANG KERAS mengarang fakta baru. Kamu HANYA BOLEH menulis berdasarkan fakta dan data berikut:\nTopik: {topik}\nFakta:\n"
+        f"\n\n=== DATA FAKTA MUTLAK ===\n"
+        f"Kamu DILARANG KERAS mengarang fakta baru. Kamu HANYA BOLEH menulis berdasarkan fakta dan data berikut.\n\n"
+        f"=== ATURAN JUDUL KONTEN ===\n"
+        f"ABAIKAN judul topik mentah berikut: '{topik}'.\n"
+        f"Judul topik mentah itu HANYA sebagai penanda internal. Kamu WAJIB membuat judul konten (field `judul_cover` dan `topik`) "
+        f"yang 100% BERDASARKAN pada 'Fakta Inti' di bawah. Pilih satu sudut pandang paling menarik dari fakta tersebut, "
+        f"lalu jadikan itu sebagai judul yang memancing penasaran.\n\n"
+        f"=== FAKTA INTI (SUMBER KEBENARAN UTAMA) ===\n"
         + "\n".join(f"- {f}" for f in fakta_inti)
-        + f"\nSumber: {', '.join(sumber_urls)}"
+        + f"\n\nSumber Referensi (hanya untuk atribusi, jangan dijadikan judul): {', '.join(sumber_urls)}"
     )
     system_prompt += _seo_block
 
