@@ -278,6 +278,7 @@ def generate_script_from_facts(
     engine_profile: str = "tech",
     previous_topics: Optional[List[str]] = None,
     previous_visual_objects: Optional[List[str]] = None,
+    previous_closings: Optional[List[str]] = None,
     brand_config: Optional[dict] = None,
 ) -> Dict[str, Any]:
 
