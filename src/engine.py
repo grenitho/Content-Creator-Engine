@@ -371,6 +371,9 @@ Kategori: {kategori}
     if engine_profile == "tech" and not day.momen_narator:
         day.momen_narator = day.judul_cover
 
+    # ==========================================
+    # TAHAP 2: SCENES (Dengan Retry)
+    # ==========================================
     scene_prompt = f"""Buat adegan gambar untuk {len(day.slide_texts)} slide berikut:
 {chr(10).join(f"{i+1}. {s}" for i, s in enumerate(day.slide_texts))}
 
@@ -378,26 +381,35 @@ Kembalikan JSON SceneResult (slides array).
 Setiap adegan 12-30 kata bahasa Inggris, subjek utama harus sinkron dengan teks slide.
 """
     scenes = []
-    try:
-        res = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=scene_prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=SceneResult,
-                temperature=0.9,
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                    disable=True
+    for attempt in range(3):
+        try:
+            res = client.models.generate_content(
+                model=MODEL_NAME,
+                contents=scene_prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=SceneResult,
+                    temperature=0.9,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                        disable=True
+                    ),
                 ),
-            ),
-        )
-        scenes = SceneResult.model_validate_json(res.text).slides
-    except Exception as e:
-        print(f"      ⚠️ Gagal generate scenes: {e}")
+            )
+            scenes = SceneResult.model_validate_json(res.text).slides
+            break
+        except Exception as e:
+            print(
+                f"      ⚠️ Gagal generate scenes (percobaan {attempt+1}/3): {str(e)[:100]}"
+            )
+            time.sleep(5)
+
+    # Fallback Scenes (Jika 3 kali gagal)
+    if not scenes:
+        print("      ⚠️ Fallback Scenes: Membuat prompt gambar standar.")
         scenes = [
             SceneItem(
                 frasa_slide=s[:30],
-                adegan=f"a cinematic shot representing {s[:50]}",
+                adegan=f"A cinematic documentary shot illustrating {topik}",
                 photo_query=topik,
             )
             for s in day.slide_texts
@@ -413,28 +425,43 @@ Setiap adegan 12-30 kata bahasa Inggris, subjek utama harus sinkron dengan teks 
         image_prompts.append(adegan.strip().rstrip(".,; ") + profile["style_anchor"])
         photo_queries.append(s.photo_query or topik)
 
+    # ==========================================
+    # TAHAP 3: THREAD (Dengan Retry & Fallback)
+    # ==========================================
     thread_prompt = f"""Buat thread Twitter 6-8 tweet untuk topik: {day.judul_cover}
 Fakta: {chr(10).join(fakta_inti)}
 Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
 Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 """
     tweets = []
-    try:
-        res = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=thread_prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=ThreadResult,
-                temperature=0.85,
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                    disable=True
+    for attempt in range(3):
+        try:
+            res = client.models.generate_content(
+                model=MODEL_NAME,
+                contents=thread_prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ThreadResult,
+                    temperature=0.85,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                        disable=True
+                    ),
                 ),
-            ),
-        )
-        tweets = ThreadResult.model_validate_json(res.text).tweets
-    except Exception as e:
-        print(f"      ⚠️ Gagal generate thread: {e}")
+            )
+            tweets = ThreadResult.model_validate_json(res.text).tweets
+            break
+        except Exception as e:
+            print(
+                f"      ⚠️ Gagal generate thread (percobaan {attempt+1}/3): {str(e)[:100]}"
+            )
+            time.sleep(5)
+
+    # Fallback Thread (Jika 3 kali gagal)
+    if not tweets:
+        print("      ⚠️ Fallback Thread: Menggunakan potongan slide.")
+        tweets = [
+            s for s in day.slide_texts[:6]
+        ]  # Ambil 6 slide pertama sebagai thread sederhana
 
     taglines = (
         brand_config.get("taglines", ["Tetap produktif."])
@@ -448,7 +475,7 @@ Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 
     return {
         "tanggal": day.tanggal,
-        "topik": day.judul_cover,  # <-- Menggunakan judul_cover sebagai topik
+        "topik": day.judul_cover,
         "caption": caption_final,
         "slide_texts": [day.judul_cover] + day.slide_texts,
         "image_prompts": image_prompts,
