@@ -78,7 +78,22 @@ def main():
 
         if plans_to_insert:
             try:
-                from scripts.run_planner import _normalize_plan_keys
+                # Fungsi ini dulu ada di run_planner.py (sudah dihapus).
+                # Kita pindahkan ke sini agar run_writer.py mandiri.
+                def _normalize_plan_keys(plan: dict) -> dict:
+                    return {
+                        "tanggal_rencana": plan.get("tanggal"),
+                        "topik": plan.get("topik"),
+                        "caption": plan.get("caption"),
+                        "image_prompts": plan.get("image_prompts"),
+                        "photo_queries": plan.get("photo_queries"),
+                        "slide_texts": plan.get("slide_texts", []),
+                        "thread_script": plan.get("thread_script"),
+                        "thread_image_prompt": plan.get("thread_image_prompt"),
+                        "slide_schema_version": int(
+                            plan.get("slide_schema_version") or 1
+                        ),
+                    }
 
                 normalized = [_normalize_plan_keys(p) for p in plans_to_insert]
                 db.insert_content_plans(brand_id, normalized, on_existing="replace")
