@@ -15,3 +15,20 @@ temp_images/
 
 # hasil pratinjau executor (NO_POST) saat uji lokal
 preview_executor/
+
+# Video engine — artefak sementara, JANGAN di-commit
+video_engine/work/
+video_engine/out/
+video_engine/*/work/
+video_engine/*/out/
+video_engine/*/inputs/*.mp3
+video_engine/*/inputs/*.jpg
+video_engine/*/out/*.mp4
+video_engine/*/out/*.jpg
+video_engine/*/config.json
+video_engine/demo/
+video_engine/test_*/
+*.mp4.tmp
+
+# KECUALI riwayat gaya (harus di-commit balik agar gaya tidak monoton)
+!video_engine/style_history.json

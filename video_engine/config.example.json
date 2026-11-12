@@ -1,0 +1,31 @@
+{
+ "_catatan": "CONTOH skema v3 (video 'Kereta Maglev'). Nama file img/v hanya contoh. Kunci berawalan underscore diabaikan. Isi style dari hasil pick_style.py.",
+ "output": "kereta_maglev_bapak_gaptek.mp4",
+ "work_dir": "/home/claude/work/",
+ "out_dir": "/mnt/user-data/outputs/",
+ "input_dirs": ["/home/claude/inputs"],
+ "style": {"pack": "sirene", "format": "mitos_fakta"},
+ "_style_bebas": "Tanpa pack: {\"frame\":\"phone\",\"frame_alt\":\"full\",\"frame_hook\":\"full\",\"motion\":\"whip\",\"subtitle\":\"chat\",\"accent\":\"cyan\",\"audio\":\"santai\"}. Pack + override: {\"pack\":\"sirene\",\"accent\":\"cyan\"}",
+ "hook": {
+  "line1": "KERETA INI", "line2": "TIDAK MENYENTUH REL",
+  "counter": {"value": 603, "unit": "KM / JAM", "start_word": "Tapi", "end_word": "603"}
+ },
+ "scenes": [
+  {"img": "img1.jpg", "v": "v1.mp3",
+   "text": "Kereta ini tidak menyentuh rel sama sekali. Tapi bisa melaju 603 kilometer per jam."},
+  {"img": "img2.jpg", "v": "v2.mp3", "label": "MITOS",
+   "text": "Banyak orang kira kereta ini pakai mesin jet. Padahal bukan.",
+   "chips": [["jet", "MESIN JET?", "tebakan yang keliru"]]},
+  {"img": "img3.jpg", "v": "v3.mp3", "label": "FAKTA",
+   "text": "Faktanya, kereta ini melayang pakai magnet. Gesekannya hampir nol.",
+   "cam": [[0.5, 0.5, 1.0], [0.5, 0.62, 1.4]], "ease": "smooth",
+   "chips": [["magnet", "MAGNET", "melayang sekitar 10 mm"]]},
+  {"img": "img4.jpg", "v": "v4.mp3", "step": 2, "frame": "full",
+   "text": "Magnet di rel mengangkat badan kereta. Magnet lain mendorongnya maju.", "fx": "vib"},
+  {"img": "img5.jpg", "v": "v5.mp3", "big": {"value": "603", "unit": "KM/JAM"},
+   "text": "Jadi kereta ini tidak bergesekan. Makanya bisa secepat itu."},
+  {"img": "img6.jpg", "v": "v6.mp3",
+   "text": "Menarik, kan? Follow Bapak Gaptek, biar teknologi nggak bikin bingung.",
+   "chips": [["Follow", "FOLLOW", "@Bapak_Gaptek", "cta"]]}
+ ]
+}

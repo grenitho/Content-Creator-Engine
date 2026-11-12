@@ -1,0 +1,54 @@
+[
+ {
+  "frame": "full",
+  "frame_alt": null,
+  "frame_hook": null,
+  "motion": "cinematic",
+  "subtitle": "karaoke",
+  "accent": "kuning",
+  "audio": "cinematic",
+  "pack": "sinema",
+  "image_style": "sinematik",
+  "format": "bebas",
+  "tanggal": "2026-11-12"
+ },
+ {
+  "frame": "cards",
+  "frame_alt": "full",
+  "frame_hook": "full",
+  "motion": "stopmotion",
+  "subtitle": "karaoke",
+  "accent": "magenta",
+  "audio": "embun",
+  "pack": "album",
+  "image_style": "kolase",
+  "format": "before_after",
+  "tanggal": "2026-11-12"
+ },
+ {
+  "frame": "phone",
+  "frame_alt": "full",
+  "frame_hook": "full",
+  "motion": "whip",
+  "subtitle": "chat",
+  "accent": "cyan",
+  "audio": "santai",
+  "pack": "layar_hp",
+  "image_style": "vektor_flat",
+  "format": "langkah",
+  "tanggal": "2026-11-12"
+ },
+ {
+  "frame": "full",
+  "frame_alt": "split",
+  "frame_hook": null,
+  "motion": "snap",
+  "subtitle": "box",
+  "accent": "merah",
+  "audio": "hangat",
+  "pack": "sirene",
+  "image_style": "dokumenter",
+  "format": "tebak",
+  "tanggal": "2026-11-12"
+ }
+]
