@@ -410,3 +410,35 @@ def mark_idea_as_written(idea_id: str) -> None:
     supabase.table("content_ideas").update({"status": "written"}).eq(
         "id", idea_id
     ).execute()
+
+
+def get_plan_for_video() -> dict:
+    """Mengambil 1 content_plan yang siap dirender video."""
+    res = (
+        supabase.table("content_plans")
+        .select("*")
+        .eq("status", "done")
+        .eq("video_status", "pending")
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def get_idea_by_id(idea_id: str) -> dict:
+    """Mengambil data riset dari content_ideas berdasarkan ID."""
+    res = supabase.table("content_ideas").select("*").eq("id", idea_id).execute()
+    return res.data[0] if res.data else None
+
+
+def get_brand_by_id(brand_id: str) -> dict:
+    """Mengambil data brand."""
+    res = supabase.table("brands").select("*").eq("id", brand_id).execute()
+    return res.data[0] if res.data else None
+
+
+def update_video_status(plan_id: str, status: str) -> None:
+    """Update status render video."""
+    supabase.table("content_plans").update({"video_status": status}).eq(
+        "id", plan_id
+    ).execute()

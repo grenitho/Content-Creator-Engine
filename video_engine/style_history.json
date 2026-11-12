@@ -50,5 +50,18 @@
   "image_style": "dokumenter",
   "format": "tebak",
   "tanggal": "2026-11-12"
+ },
+ {
+  "frame": "comic",
+  "frame_alt": "cards",
+  "frame_hook": "full",
+  "motion": "kinetic",
+  "subtitle": "giant",
+  "accent": "hijau",
+  "audio": "santai",
+  "pack": "komik",
+  "image_style": "komik",
+  "format": "countdown",
+  "tanggal": "2026-11-12"
  }
 ]

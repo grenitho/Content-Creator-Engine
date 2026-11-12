@@ -28,6 +28,8 @@ video_engine/*/out/*.jpg
 video_engine/*/config.json
 video_engine/demo/
 video_engine/test_*/
+video_engine/test_*/
+video_engine/proyek_*/
 *.mp4.tmp
 
 # KECUALI riwayat gaya (harus di-commit balik agar gaya tidak monoton)
