@@ -99,7 +99,7 @@ def main():
         scene_cfg = {"img": f"img{i+1}.jpg", "v": f"v{i+1}.mp3", "text": sc["text"]}
 
         # Salin field format cerita jika ada
-        for field in ("label", "step", "num", "who", "time", "big", "chips"):
+        for field in ("label", "step", "num", "who", "time", "big", "chips", "fx"):
             if sc.get(field):
                 scene_cfg[field] = sc[field]
 

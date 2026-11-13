@@ -26,24 +26,23 @@ def main():
     brand_id = plan["brand_id"]
     topik = plan["topik"]
 
-    # Ambil fakta dari content_ideas terkait
+    # 1. Ambil fakta dari content_ideas
     idea_id = plan.get("idea_id")
     fakta = []
-    if idea_id:
+    if idea_id and idea_id != "null":
         idea = db.get_idea_by_id(idea_id)
         if idea:
             fakta = db.as_list(idea.get("fakta_inti"))
 
     # Fallback: Jika fakta_inti kosong, gunakan slide_texts dari content_plans
     if not fakta:
-        print(
-            "[INFO] idea_id kosong atau fakta_inti tidak ditemukan. Menggunakan teks dari content_plans."
-        )
+        print("[INFO] idea_id kosong. Menggunakan teks dari content_plans.")
         slide_texts = db.as_list(plan.get("slide_texts"))
         caption = plan.get("caption", "")
         fakta_str = " ".join(slide_texts) + " " + caption
 
         if len(fakta_str.strip()) > 20:
+            # Pisahkan per kalimat agar Gemini tahu mana fakta utuh
             fakta = [
                 s.strip() for s in re.split(r"(?<=[.!?])\s+", fakta_str) if s.strip()
             ]
@@ -56,33 +55,37 @@ def main():
 
     brand = db.get_brand_by_id(brand_id)
     brand_name = brand["brand_name"]
+    persona_prompt = brand.get("persona_prompt", "Pemandu teknologi yang ramah.")
 
     print(f"Memproses Plan: {topik}")
     print(f"Brand: {brand_name}")
 
     try:
-        # Tentukan topik_type berdasarkan brand atau topik
-        # (Sementara kita hardcode untuk pemetaan, nanti bisa dari DB)
-        # Tentukan preferensi gaya berdasarkan brand
+        # 2. Tentukan preferensi gaya berdasarkan brand
         if "Urban" in brand_name:
-            # Urban Stories (Horor/Misteri) -> Paksa pakai 'sinema' (gelap, cinematic)
-            # atau 'album' (retro) untuk nuansa horor klasik
+            # Urban Stories (Horor/Misteri)
             style = video_style.pick_style(topic_type="cerita")
-            # Paksa override pack agar tidak dapat 'sirene' atau 'komik' yang ceria
             if style.get("pack") not in ("sinema", "album"):
                 style = {"pack": "sinema", "format": "bebas"}
         else:
-            # Bapak Gaptek (Tech) -> Paksa pakai 'layar_hp' (tips), 'sinema' (infrastruktur), atau 'komik' (fakta unik)
+            # Bapak Gaptek (Tech)
             style = video_style.pick_style(topic_type="tips")
             if style.get("pack") not in ("layar_hp", "sinema", "komik"):
                 style = {"pack": "layar_hp", "format": "langkah"}
 
+        print(f"Gaya terpilih: {style}")
+
+        # 3. Generate script dengan persona yang benar
         script = video_script_generator.generate_script(
-            brand_name=brand_name, topik=topik, fakta_inti=fakta, style_data=style
+            brand_name=brand_name,
+            persona_prompt=persona_prompt,
+            topik=topik,
+            fakta_inti=fakta,
+            style_data=style,
         )
         print(f"Naskah sukses: {script.judul} ({len(script.scenes)} adegan)")
 
-        # Siapkan Folder
+        # 4. Siapkan Folder
         slug_dir = os.path.join("video_engine", f"proyek_{script.slug}")
         inputs_dir = os.path.join(slug_dir, "inputs")
         os.makedirs(inputs_dir, exist_ok=True)
@@ -92,7 +95,7 @@ def main():
         with open(os.path.join(slug_dir, "style.json"), "w", encoding="utf-8") as f:
             json.dump(style, f)
 
-        # Generate Voice & Images
+        # 5. Generate Voice & Images
         for i, sc in enumerate(script.scenes, 1):
             print(f"  Generate v{i}.mp3...", end=" ", flush=True)
             video_tts.tts(sc.text, os.path.join(inputs_dir, f"v{i}.mp3"))
@@ -106,7 +109,7 @@ def main():
             )
             print("OK")
 
-        # Rakit Config
+        # 6. Rakit Config & Render
         print("Merakit config.json...")
         cmd_make = [sys.executable, "video_engine/make_video.py", slug_dir]
         res = subprocess.run(
@@ -114,7 +117,6 @@ def main():
         )
         print(res.stdout.strip())
 
-        # Render
         print("Merender video...")
         original_dir = os.getcwd()
         os.chdir("video_engine")
@@ -124,8 +126,6 @@ def main():
 
         final_mp4 = os.path.join(slug_dir, "out", f"{script.slug}.mp4")
         print(f"[SUKSES] Video selesai: {final_mp4}")
-
-        # Catatan: Update URL ke Supabase belum diimplementasikan karena butuh Storage.
 
     except Exception as e:
         print(f"[GAGAL] Error saat memproses plan {plan_id}: {e}")

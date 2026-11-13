@@ -22,11 +22,16 @@ class VideoScene(BaseModel):
     prompt_gambar: str = Field(
         description="Prompt gambar bahasa Inggris. Tanpa teks, logo, angka. Subjek di tengah."
     )
+    fx: Optional[str] = Field(
+        default=None,
+        description="Efek kamera. Isi 'hook' untuk adegan pembuka (getar keras), 'vib' untuk adegan menegangkan (getar halus), atau biarkan kosong untuk zoom halus.",
+    )
 
     label: Optional[str] = Field(
         default=None,
         description="MITOS, FAKTA, SALAH, BENAR, HOAKS, BAHAYA, AMAN, TIPS",
     )
+
     step: Optional[int] = Field(
         default=None, description="Angka 1, 2, 3 untuk format langkah"
     )
