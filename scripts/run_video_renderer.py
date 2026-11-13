@@ -14,14 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def main():
-    print("[VIDEO RENDERER] Memulai proses pembuatan video...")
-
-    plan = db.get_plan_for_video()
-    if not plan:
-        print("[INFO] Tidak ada draf yang siap dirender videonya.")
-        return
-
+def process_plan(plan):
     plan_id = plan["id"]
     brand_id = plan["brand_id"]
     topik = plan["topik"]
@@ -34,22 +27,20 @@ def main():
         if idea:
             fakta = db.as_list(idea.get("fakta_inti"))
 
-    # Fallback: Jika fakta_inti kosong, gunakan slide_texts dari content_plans
+    # Fallback: Jika fakta_inti kosong, gunakan slide_texts
     if not fakta:
         print("[INFO] idea_id kosong. Menggunakan teks dari content_plans.")
         slide_texts = db.as_list(plan.get("slide_texts"))
         caption = plan.get("caption", "")
         fakta_str = " ".join(slide_texts) + " " + caption
-
         if len(fakta_str.strip()) > 20:
-            # Pisahkan per kalimat agar Gemini tahu mana fakta utuh
             fakta = [
                 s.strip() for s in re.split(r"(?<=[.!?])\s+", fakta_str) if s.strip()
             ]
         else:
             print(f"[GAGAL] Plan {plan_id} tidak memiliki teks yang cukup.")
             db.update_video_status(plan_id, "failed")
-            return
+            return False
 
     db.update_video_status(plan_id, "rendering")
 
@@ -57,25 +48,22 @@ def main():
     brand_name = brand["brand_name"]
     persona_prompt = brand.get("persona_prompt", "Pemandu teknologi yang ramah.")
 
-    # 2. CEK KEAMANAN TELEGRAM: Pastikan token & chat ID milik brand ini ada
     tg_token = brand.get("tg_bot_token")
     tg_chat = brand.get("tg_chat_id")
     if not tg_token or not tg_chat:
         print(
-            f"[GAGAL KEAMANAN] Brand {brand_name} tidak memiliki konfigurasi Telegram (token/chat_id)."
+            f"[GAGAL KEAMANAN] Brand {brand_name} tidak memiliki konfigurasi Telegram."
         )
         db.update_video_status(plan_id, "failed")
-        return
+        return False
 
-    print(f"Memproses Plan: {topik}")
+    print(f"\nMemproses Plan: {topik}")
     print(f"Brand: {brand_name}")
 
     try:
-        # 3. Tentukan preferensi gaya berdasarkan brand
         if "Urban" in brand_name:
             style = {"pack": "sinema", "format": "bebas"}
         else:
-            # Bapak Gaptek (Tech) -> Analisis topik untuk memilih tema
             topik_lower = topik.lower()
             kata_kunci_hp = [
                 "hp",
@@ -90,7 +78,6 @@ def main():
                 "internet",
                 "sinyal",
             ]
-
             if any(k in topik_lower for k in kata_kunci_hp):
                 style = {"pack": "layar_hp", "format": "langkah"}
             elif (
@@ -104,7 +91,6 @@ def main():
 
         print(f"Gaya terpilih (Kunci Tema): {style}")
 
-        # 4. Generate script dengan persona yang benar
         script = video_script_generator.generate_script(
             brand_name=brand_name,
             persona_prompt=persona_prompt,
@@ -114,7 +100,6 @@ def main():
         )
         print(f"Naskah sukses: {script.judul} ({len(script.scenes)} adegan)")
 
-        # 5. Siapkan Folder
         slug_dir = os.path.join("video_engine", f"proyek_{script.slug}")
         inputs_dir = os.path.join(slug_dir, "inputs")
         os.makedirs(inputs_dir, exist_ok=True)
@@ -124,7 +109,6 @@ def main():
         with open(os.path.join(slug_dir, "style.json"), "w", encoding="utf-8") as f:
             json.dump(style, f)
 
-        # 6. Generate Voice & Images
         for i, sc in enumerate(script.scenes, 1):
             print(f"  Generate v{i}.mp3...", end=" ", flush=True)
             video_tts.tts(sc.text, os.path.join(inputs_dir, f"v{i}.mp3"))
@@ -138,11 +122,9 @@ def main():
             )
             print("OK")
 
-        # 7. Rakit Config & Render
         print("Merakit config.json...")
         cmd_make = [sys.executable, "video_engine/make_video.py", slug_dir]
         res = subprocess.run(cmd_make, capture_output=True, text=True, encoding="utf-8")
-
         if res.returncode != 0:
             print("[GAGAL MERAKIT CONFIG]")
             print(res.stdout.strip())
@@ -161,7 +143,6 @@ def main():
         final_mp4 = os.path.join(slug_dir, "out", f"{script.slug}.mp4")
         print(f"[SUKSES] Video selesai: {final_mp4}")
 
-        # 8. Kirim ke Telegram
         if os.path.exists(final_mp4):
             caption = f"🎬 <b>Video Baru: {script.judul}</b>\n\nTopik: {topik}"
             print("Mengirim video ke Telegram...")
@@ -179,19 +160,45 @@ def main():
                     resp = requests.post(url, files=files, data=data, timeout=120)
                     if resp.status_code == 200:
                         print("[OK] Video berhasil dikirim ke Telegram.")
-                        db.update_video_status(
-                            plan_id, "done"
-                        )  # Update status jadi done
+                        db.update_video_status(plan_id, "done")
+                        return True
                     else:
                         print(f"[GAGAL] Kirim Telegram: {resp.text}")
             except Exception as e:
                 print(f"[GAGAL] Error saat kirim Telegram: {e}")
+
+        # Jika sampai sini tanpa return True (gagal kirim), anggap gagal
+        db.update_video_status(plan_id, "failed")
+        return False
 
     except Exception as e:
         print(f"[GAGAL] Error saat memproses plan {plan_id}: {e}")
         db.update_video_status(plan_id, "failed")
         if "original_dir" in locals():
             os.chdir(original_dir)
+        return False
+
+
+def main():
+    print("[VIDEO RENDERER] Memulai proses pembuatan video (Batch Mode)...")
+
+    # Ambil maksimal 6 plan sekaligus
+    plans = db.get_plans_for_video(limit=6)
+    if not plans:
+        print("[INFO] Tidak ada draf yang siap dirender videonya hari ini.")
+        return
+
+    print(f"Ditemukan {len(plans)} konten yang perlu dibuatkan video.")
+
+    success_count = 0
+    for i, plan in enumerate(plans):
+        print(f"\n=== VIDEO {i+1}/{len(plans)} ===")
+        if process_plan(plan):
+            success_count += 1
+
+    print(
+        f"\n[VIDEO RENDERER] Selesai! {success_count} dari {len(plans)} video berhasil dibuat."
+    )
 
 
 if __name__ == "__main__":

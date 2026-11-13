@@ -412,8 +412,8 @@ def mark_idea_as_written(idea_id: str) -> None:
     ).execute()
 
 
-def get_plan_for_video() -> dict:
-    """Mengambil 1 content_plan yang siap dirender video untuk HARI INI."""
+def get_plans_for_video(limit: int = 6) -> list:
+    """Mengambil plan yang siap dirender video (prioritas tanggal terlama/hari ini)."""
     from datetime import date
 
     today = date.today().isoformat()
@@ -423,12 +423,12 @@ def get_plan_for_video() -> dict:
         .select("*")
         .eq("status", "done")
         .eq("video_status", "pending")
-        .eq("tanggal_rencana", today)  # <-- FILTER HANYA HARI INI
+        .lte("tanggal_rencana", today)  # Ambil hari ini atau yang tertinggal
         .order("tanggal_rencana", desc=False)
-        .limit(1)
+        .limit(limit)
         .execute()
     )
-    return res.data[0] if res.data else None
+    return res.data
 
 
 def get_idea_by_id(idea_id: str) -> dict:
