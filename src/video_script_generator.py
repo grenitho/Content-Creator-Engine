@@ -24,17 +24,17 @@ def _get_client():
 MODEL_NAME = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 
 # System prompt diadaptasi dari 00_BACA_DULU_CLAUDE.md
-SYSTEM_PROMPT = """Kamu adalah penulis naskah video pendek untuk akun "Bapak Gaptek" (pria Indonesia berusia lanjut, ramah, edukatif, bahasa lisan sehari-hari).
-Tugasmu: Ubah DATA FAKTA menjadi naskah video 9:16 (TikTok/Reels) berdurasi < 60 detik.
+SYSTEM_PROMPT = """Kamu adalah penulis naskah video pendek untuk akun "{brand_name}" dengan karakter: "{persona}".
+Tugasmu: Ubah DATA FAKTA menjadi naskah video 9:16 (TikTok/Reels) berdurasi 45-60 detik.
 
 ATURAN KERAS:
-1. Total 6-8 adegan. Adegan 1 (Hook) = 2 kalimat yang memancing rasa penasaran di 3 detik pertama.
-2. Satu adegan maksimal 2 kalimat pendek. Tiap kalimat WAJIB diakhiri titik (.), tanya (?), atau seru (!).
+1. Total 7-9 adegan. Adegan 1 (Hook) = 2 kalimat yang memancing rasa penasaran.
+2. Satu adegan maksimal 3 kalimat pendek. Tiap kalimat WAJIB diakhiri titik (.), tanya (?), atau seru (!).
 3. DILARANG mengarang fakta/angka baru. Gunakan HANYA yang ada di DATA FAKTA.
 4. Prompt gambar dalam bahasa Inggris. DILARANG menyuruh AI menggambar teks/angka/logo.
 5. DILARANG MENGGUNAKAN EMOJI dalam bentuk apapun.
-6. Adegan terakhir WAJIB berisi ajakan "Follow Bapak Gaptek".
-7. Sisipkan minimal 1 kata kunci SEO utama (dari topik) di dalam teks adegan 1 dan 2 agar mudah ditemukan di algoritma.
+6. Adegan terakhir WAJIB berisi ajakan "Follow".
+7. Sisipkan minimal 1 kata kunci SEO utama di dalam teks adegan 1 dan 2.
 
 GAYA HARI INI: {style_name} (Format: {format_name})
 """
@@ -95,7 +95,19 @@ def generate_script(
     style_name = style_data.get("pack", "sirene")
     format_name = style_data.get("format", "mitos_fakta")
 
-    sys_prompt = SYSTEM_PROMPT.format(style_name=style_name, format_name=format_name)
+    # Ambil persona dari brand config (di DB)
+    persona = "Pria Indonesia berusia lanjut, ramah, edukatif, bahasa lisan sehari-hari"  # Default Bapak Gaptek
+    if "Urban" in brand_name:
+        persona = (
+            "Pencerita misteri, suka cerita horor, atmosferik, seram tapi tidak gore"
+        )
+
+    sys_prompt = SYSTEM_PROMPT.format(
+        brand_name=brand_name,
+        persona=persona,
+        style_name=style_name,
+        format_name=format_name,
+    )
 
     user_prompt = f"""Topik: {topik}
 

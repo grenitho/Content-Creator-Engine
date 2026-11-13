@@ -25,7 +25,7 @@ async def _edge_tts_async(text: str, path: str, voice: str, rate: str):
 
 
 def tts(
-    text: str, path: str, voice: str = "id-ID-ArdiNeural", rate: str = "+15%"
+    text: str, path: str, voice: str = "id-ID-ArdiNeural", rate: str = "+5%"
 ) -> str:
     """
     Generate suara dari teks.

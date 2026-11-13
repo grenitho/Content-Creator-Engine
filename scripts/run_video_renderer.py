@@ -63,12 +63,19 @@ def main():
     try:
         # Tentukan topik_type berdasarkan brand atau topik
         # (Sementara kita hardcode untuk pemetaan, nanti bisa dari DB)
-        topic_type = "tips"
-        if "Urban" in brand_name or "Misteri" in topik or "Chupacabra" in topik:
-            topic_type = "cerita"  # Urban pakai cerita
-
-        style = video_style.pick_style(topic_type=topic_type)
-        print(f"Gaya terpilih: {style}")
+        # Tentukan preferensi gaya berdasarkan brand
+        if "Urban" in brand_name:
+            # Urban Stories (Horor/Misteri) -> Paksa pakai 'sinema' (gelap, cinematic)
+            # atau 'album' (retro) untuk nuansa horor klasik
+            style = video_style.pick_style(topic_type="cerita")
+            # Paksa override pack agar tidak dapat 'sirene' atau 'komik' yang ceria
+            if style.get("pack") not in ("sinema", "album"):
+                style = {"pack": "sinema", "format": "bebas"}
+        else:
+            # Bapak Gaptek (Tech) -> Paksa pakai 'layar_hp' (tips), 'sinema' (infrastruktur), atau 'komik' (fakta unik)
+            style = video_style.pick_style(topic_type="tips")
+            if style.get("pack") not in ("layar_hp", "sinema", "komik"):
+                style = {"pack": "layar_hp", "format": "langkah"}
 
         script = video_script_generator.generate_script(
             brand_name=brand_name, topik=topik, fakta_inti=fakta, style_data=style
