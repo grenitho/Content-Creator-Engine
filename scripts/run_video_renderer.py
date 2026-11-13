@@ -114,9 +114,14 @@ def main():
         # 6. Rakit Config & Render
         print("Merakit config.json...")
         cmd_make = [sys.executable, "video_engine/make_video.py", slug_dir]
-        res = subprocess.run(
-            cmd_make, check=True, capture_output=True, text=True, encoding="utf-8"
-        )
+        res = subprocess.run(cmd_make, capture_output=True, text=True, encoding="utf-8")
+
+        if res.returncode != 0:
+            print("[GAGAL MERAKIT CONFIG]")
+            print(res.stdout.strip())
+            print(res.stderr.strip())
+            raise RuntimeError("make_video.py gagal (kemungkinan durasi > 60 detik)")
+
         print(res.stdout.strip())
 
         print("Merender video...")

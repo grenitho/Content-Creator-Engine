@@ -70,9 +70,9 @@ def main():
 
     # Hitung estimasi total durasi (VO + jeda 0.15s per adegan + 4s end card)
     est_total = total_voice_dur + (0.15 * num_scenes) + 4.0
-    if est_total > 60.0:
+    if est_total > 75.0:
         print(
-            f"[ERROR] GAGAL: Estimasi durasi video {est_total:.1f} detik (melebihi batas 60 detik)."
+            f"[ERROR] GAGAL: Estimasi durasi video {est_total:.1f} detik (melebihi batas 75 detik)."
         )
         print(f"   Durasi VO: {total_voice_dur:.1f}s, Adegan: {num_scenes}")
         sys.exit(1)
