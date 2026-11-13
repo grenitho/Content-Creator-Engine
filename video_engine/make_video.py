@@ -95,10 +95,17 @@ def main():
     os.makedirs(config["work_dir"], exist_ok=True)
     os.makedirs(config["out_dir"], exist_ok=True)
 
+    # Ambil frame utama dari style untuk dikunci
+    main_frame = style_data.get("frame")
+
     for i, sc in enumerate(scenes):
         scene_cfg = {"img": f"img{i+1}.jpg", "v": f"v{i+1}.mp3", "text": sc["text"]}
 
-        # Salin field format cerita jika ada
+        # KUNCI TEMA: Paksa scene memakai frame yang sama dengan style utama
+        if main_frame:
+            scene_cfg["frame"] = main_frame
+
+        # Salin field format cerita dan efek jika ada
         for field in ("label", "step", "num", "who", "time", "big", "chips", "fx"):
             if sc.get(field):
                 scene_cfg[field] = sc[field]

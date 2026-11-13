@@ -61,19 +61,21 @@ def main():
     print(f"Brand: {brand_name}")
 
     try:
-        # 2. Tentukan preferensi gaya berdasarkan brand
+        # Tentukan preferensi gaya berdasarkan brand
         if "Urban" in brand_name:
-            # Urban Stories (Horor/Misteri)
-            style = video_style.pick_style(topic_type="cerita")
-            if style.get("pack") not in ("sinema", "album"):
-                style = {"pack": "sinema", "format": "bebas"}
+            # Urban Stories (Horor/Misteri) -> Gunakan tema 'sinema' (gelap) secara konsisten
+            style = {"pack": "sinema", "format": "bebas"}
         else:
-            # Bapak Gaptek (Tech)
-            style = video_style.pick_style(topic_type="tips")
-            if style.get("pack") not in ("layar_hp", "sinema", "komik"):
+            # Bapak Gaptek (Tech) -> Gunakan tema yang cocok untuk topik
+            # Tentukan tema berdasarkan topik (misal: tips -> layar_hp, fakta -> komik)
+            if "cara" in topik.lower() or "tips" in topik.lower():
                 style = {"pack": "layar_hp", "format": "langkah"}
+            elif "misteri" in topik.lower() or "sejarah" in topik.lower():
+                style = {"pack": "album", "format": "bebas"}
+            else:
+                style = {"pack": "sinema", "format": "bebas"}  # Default untuk edukasi
 
-        print(f"Gaya terpilih: {style}")
+        print(f"Gaya terpilih (Kunci Tema): {style}")
 
         # 3. Generate script dengan persona yang benar
         script = video_script_generator.generate_script(
