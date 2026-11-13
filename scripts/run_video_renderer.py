@@ -32,10 +32,30 @@ def main():
         if idea:
             fakta = db.as_list(idea.get("fakta_inti"))
 
+    # Fallback: Jika fakta_inti kosong, coba gunakan teks dari slide/caption yang sudah ada
     if not fakta:
-        print(f"[GAGAL] Plan {plan_id} tidak memiliki fakta_inti yang valid.")
-        db.update_video_status(plan_id, "failed")
-        return
+        print(
+            "[INFO] idea_id kosong atau fakta_inti tidak ditemukan. Menggunakan teks dari content_plans."
+        )
+        # Ambil dari slide_texts atau caption
+        slide_texts = db.as_list(plan.get("slide_texts"))
+        caption = plan.get("caption", "")
+
+        # Gabungkan semua teks sebagai 'fakta' darurat
+        fakta_str = " ".join(slide_texts) + " " + caption
+        if len(fakta_str.strip()) > 20:
+            # Pecah per kalimat sebagai fakta
+            import re
+
+            fakta = [
+                s.strip() for s in re.split(r"(?<=[.!?])\s+", fakta_str) if s.strip()
+            ]
+        else:
+            print(
+                f"[GAGAL] Plan {plan_id} tidak memiliki teks yang cukup untuk dijadikan video."
+            )
+            db.update_video_status(plan_id, "failed")
+            return
 
     db.update_video_status(plan_id, "rendering")
 
