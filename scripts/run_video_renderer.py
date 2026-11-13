@@ -63,17 +63,37 @@ def main():
     try:
         # Tentukan preferensi gaya berdasarkan brand
         if "Urban" in brand_name:
-            # Urban Stories (Horor/Misteri) -> Gunakan tema 'sinema' (gelap) secara konsisten
             style = {"pack": "sinema", "format": "bebas"}
         else:
-            # Bapak Gaptek (Tech) -> Gunakan tema yang cocok untuk topik
-            # Tentukan tema berdasarkan topik (misal: tips -> layar_hp, fakta -> komik)
-            if "cara" in topik.lower() or "tips" in topik.lower():
+            # Bapak Gaptek (Tech) -> Analisis topik untuk memilih tema
+            topik_lower = topik.lower()
+            kata_kunci_hp = [
+                "hp",
+                "ponsel",
+                "aplikasi",
+                "whatsapp",
+                "android",
+                "iphone",
+                "layar",
+                "baterai",
+                "memori",
+                "internet",
+                "sinyal",
+            ]
+
+            if any(k in topik_lower for k in kata_kunci_hp):
+                # Topik seputar HP
                 style = {"pack": "layar_hp", "format": "langkah"}
-            elif "misteri" in topik.lower() or "sejarah" in topik.lower():
-                style = {"pack": "album", "format": "bebas"}
+            elif (
+                "fakta" in topik_lower
+                or "unik" in topik_lower
+                or "trivia" in topik_lower
+            ):
+                # Topik fakta unik / ringan
+                style = {"pack": "komik", "format": "countdown"}
             else:
-                style = {"pack": "sinema", "format": "bebas"}  # Default untuk edukasi
+                # Topik edukasi umum / infrastruktur / cara kerja benda
+                style = {"pack": "sinema", "format": "bebas"}
 
         print(f"Gaya terpilih (Kunci Tema): {style}")
 
