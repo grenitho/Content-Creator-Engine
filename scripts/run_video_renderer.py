@@ -3,8 +3,9 @@ import sys
 import os
 import json
 import subprocess
+import re
+from datetime import date
 
-# Tambahkan root repo ke sys.path agar bisa import src
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src import db, video_script_generator, video_style, video_images, video_tts
@@ -25,6 +26,7 @@ def main():
     brand_id = plan["brand_id"]
     topik = plan["topik"]
 
+    # Ambil fakta dari content_ideas terkait
     idea_id = plan.get("idea_id")
     fakta = []
     if idea_id:
@@ -32,28 +34,21 @@ def main():
         if idea:
             fakta = db.as_list(idea.get("fakta_inti"))
 
-    # Fallback: Jika fakta_inti kosong, coba gunakan teks dari slide/caption yang sudah ada
+    # Fallback: Jika fakta_inti kosong, gunakan slide_texts dari content_plans
     if not fakta:
         print(
             "[INFO] idea_id kosong atau fakta_inti tidak ditemukan. Menggunakan teks dari content_plans."
         )
-        # Ambil dari slide_texts atau caption
         slide_texts = db.as_list(plan.get("slide_texts"))
         caption = plan.get("caption", "")
-
-        # Gabungkan semua teks sebagai 'fakta' darurat
         fakta_str = " ".join(slide_texts) + " " + caption
-        if len(fakta_str.strip()) > 20:
-            # Pecah per kalimat sebagai fakta
-            import re
 
+        if len(fakta_str.strip()) > 20:
             fakta = [
                 s.strip() for s in re.split(r"(?<=[.!?])\s+", fakta_str) if s.strip()
             ]
         else:
-            print(
-                f"[GAGAL] Plan {plan_id} tidak memiliki teks yang cukup untuk dijadikan video."
-            )
+            print(f"[GAGAL] Plan {plan_id} tidak memiliki teks yang cukup.")
             db.update_video_status(plan_id, "failed")
             return
 
@@ -63,19 +58,24 @@ def main():
     brand_name = brand["brand_name"]
 
     print(f"Memproses Plan: {topik}")
+    print(f"Brand: {brand_name}")
 
     try:
-        # Gunakan os.path.join untuk kompatibilitas Windows/Linux
-        slug_dir = os.path.join(
-            "video_engine", f"proyek_{video_script_generator.slugify(topik)}"
-        )
-        # (Kita butuh fungsi slugify, kita akan buat di generator nanti, sementara pakai script.slug)
+        # Tentukan topik_type berdasarkan brand atau topik
+        # (Sementara kita hardcode untuk pemetaan, nanti bisa dari DB)
+        topic_type = "tips"
+        if "Urban" in brand_name or "Misteri" in topik or "Chupacabra" in topik:
+            topic_type = "cerita"  # Urban pakai cerita
 
-        style = video_style.pick_style(topic_type="tips")
+        style = video_style.pick_style(topic_type=topic_type)
+        print(f"Gaya terpilih: {style}")
+
         script = video_script_generator.generate_script(
             brand_name=brand_name, topik=topik, fakta_inti=fakta, style_data=style
         )
+        print(f"Naskah sukses: {script.judul} ({len(script.scenes)} adegan)")
 
+        # Siapkan Folder
         slug_dir = os.path.join("video_engine", f"proyek_{script.slug}")
         inputs_dir = os.path.join(slug_dir, "inputs")
         os.makedirs(inputs_dir, exist_ok=True)
@@ -85,20 +85,30 @@ def main():
         with open(os.path.join(slug_dir, "style.json"), "w", encoding="utf-8") as f:
             json.dump(style, f)
 
+        # Generate Voice & Images
         for i, sc in enumerate(script.scenes, 1):
+            print(f"  Generate v{i}.mp3...", end=" ", flush=True)
             video_tts.tts(sc.text, os.path.join(inputs_dir, f"v{i}.mp3"))
+            print("OK")
 
         video_images._VIDEO_STATE = None
         for i, sc in enumerate(script.scenes, 1):
+            print(f"  Generate img{i}.jpg...", end=" ", flush=True)
             video_images.generate_video_image(
                 sc.prompt_gambar, os.path.join(inputs_dir, f"img{i}.jpg")
             )
+            print("OK")
 
+        # Rakit Config
+        print("Merakit config.json...")
         cmd_make = [sys.executable, "video_engine/make_video.py", slug_dir]
-        subprocess.run(
+        res = subprocess.run(
             cmd_make, check=True, capture_output=True, text=True, encoding="utf-8"
         )
+        print(res.stdout.strip())
 
+        # Render
+        print("Merender video...")
         original_dir = os.getcwd()
         os.chdir("video_engine")
         config_path = os.path.abspath(os.path.join("..", slug_dir, "config.json"))
@@ -106,13 +116,15 @@ def main():
         os.chdir(original_dir)
 
         final_mp4 = os.path.join(slug_dir, "out", f"{script.slug}.mp4")
-        # db.update_video_success(plan_id, final_mp4) # Akan diimplementasikan setelah storage siap
-
         print(f"[SUKSES] Video selesai: {final_mp4}")
+
+        # Catatan: Update URL ke Supabase belum diimplementasikan karena butuh Storage.
 
     except Exception as e:
         print(f"[GAGAL] Error saat memproses plan {plan_id}: {e}")
         db.update_video_status(plan_id, "failed")
+        if "original_dir" in locals():
+            os.chdir(original_dir)
 
 
 if __name__ == "__main__":
