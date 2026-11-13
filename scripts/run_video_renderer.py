@@ -57,11 +57,21 @@ def main():
     brand_name = brand["brand_name"]
     persona_prompt = brand.get("persona_prompt", "Pemandu teknologi yang ramah.")
 
+    # 2. CEK KEAMANAN TELEGRAM: Pastikan token & chat ID milik brand ini ada
+    tg_token = brand.get("tg_bot_token")
+    tg_chat = brand.get("tg_chat_id")
+    if not tg_token or not tg_chat:
+        print(
+            f"[GAGAL KEAMANAN] Brand {brand_name} tidak memiliki konfigurasi Telegram (token/chat_id)."
+        )
+        db.update_video_status(plan_id, "failed")
+        return
+
     print(f"Memproses Plan: {topik}")
     print(f"Brand: {brand_name}")
 
     try:
-        # Tentukan preferensi gaya berdasarkan brand
+        # 3. Tentukan preferensi gaya berdasarkan brand
         if "Urban" in brand_name:
             style = {"pack": "sinema", "format": "bebas"}
         else:
@@ -82,22 +92,19 @@ def main():
             ]
 
             if any(k in topik_lower for k in kata_kunci_hp):
-                # Topik seputar HP
                 style = {"pack": "layar_hp", "format": "langkah"}
             elif (
                 "fakta" in topik_lower
                 or "unik" in topik_lower
                 or "trivia" in topik_lower
             ):
-                # Topik fakta unik / ringan
                 style = {"pack": "komik", "format": "countdown"}
             else:
-                # Topik edukasi umum / infrastruktur / cara kerja benda
                 style = {"pack": "sinema", "format": "bebas"}
 
         print(f"Gaya terpilih (Kunci Tema): {style}")
 
-        # 3. Generate script dengan persona yang benar
+        # 4. Generate script dengan persona yang benar
         script = video_script_generator.generate_script(
             brand_name=brand_name,
             persona_prompt=persona_prompt,
@@ -107,7 +114,7 @@ def main():
         )
         print(f"Naskah sukses: {script.judul} ({len(script.scenes)} adegan)")
 
-        # 4. Siapkan Folder
+        # 5. Siapkan Folder
         slug_dir = os.path.join("video_engine", f"proyek_{script.slug}")
         inputs_dir = os.path.join(slug_dir, "inputs")
         os.makedirs(inputs_dir, exist_ok=True)
@@ -117,7 +124,7 @@ def main():
         with open(os.path.join(slug_dir, "style.json"), "w", encoding="utf-8") as f:
             json.dump(style, f)
 
-        # 5. Generate Voice & Images
+        # 6. Generate Voice & Images
         for i, sc in enumerate(script.scenes, 1):
             print(f"  Generate v{i}.mp3...", end=" ", flush=True)
             video_tts.tts(sc.text, os.path.join(inputs_dir, f"v{i}.mp3"))
@@ -131,7 +138,7 @@ def main():
             )
             print("OK")
 
-        # 6. Rakit Config & Render
+        # 7. Rakit Config & Render
         print("Merakit config.json...")
         cmd_make = [sys.executable, "video_engine/make_video.py", slug_dir]
         res = subprocess.run(cmd_make, capture_output=True, text=True, encoding="utf-8")
@@ -140,7 +147,7 @@ def main():
             print("[GAGAL MERAKIT CONFIG]")
             print(res.stdout.strip())
             print(res.stderr.strip())
-            raise RuntimeError("make_video.py gagal (kemungkinan durasi > 60 detik)")
+            raise RuntimeError("make_video.py gagal (durasi melebihi batas?).")
 
         print(res.stdout.strip())
 
@@ -154,16 +161,11 @@ def main():
         final_mp4 = os.path.join(slug_dir, "out", f"{script.slug}.mp4")
         print(f"[SUKSES] Video selesai: {final_mp4}")
 
-        from src import tg_bot
-
-        tg_token = brand.get("tg_bot_token")
-        tg_chat = brand.get("tg_chat_id")
-
-        if tg_token and tg_chat and os.path.exists(final_mp4):
+        # 8. Kirim ke Telegram
+        if os.path.exists(final_mp4):
             caption = f"🎬 <b>Video Baru: {script.judul}</b>\n\nTopik: {topik}"
             print("Mengirim video ke Telegram...")
             try:
-                # Kita gunakan fungsi requests untuk kirim video
                 import requests
 
                 url = f"https://api.telegram.org/bot{tg_token}/sendVideo"
@@ -174,13 +176,16 @@ def main():
                         "caption": caption,
                         "parse_mode": "HTML",
                     }
-                    resp = requests.post(url, files=files, data=data, timeout=60)
+                    resp = requests.post(url, files=files, data=data, timeout=120)
                     if resp.status_code == 200:
-                        print("✅ Video berhasil dikirim ke Telegram.")
+                        print("[OK] Video berhasil dikirim ke Telegram.")
+                        db.update_video_status(
+                            plan_id, "done"
+                        )  # Update status jadi done
                     else:
-                        print(f"⚠️ Gagal kirim Telegram: {resp.text}")
+                        print(f"[GAGAL] Kirim Telegram: {resp.text}")
             except Exception as e:
-                print(f"⚠️ Error saat kirim Telegram: {e}")
+                print(f"[GAGAL] Error saat kirim Telegram: {e}")
 
     except Exception as e:
         print(f"[GAGAL] Error saat memproses plan {plan_id}: {e}")
