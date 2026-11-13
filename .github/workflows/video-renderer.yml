@@ -1,0 +1,56 @@
+name: D. Video Renderer
+
+on:
+  workflow_dispatch: # Bisa dijalankan manual dari tab Actions
+  # schedule:
+  #   - cron: '0 2 * * *' # Nanti bisa diaktifkan untuk jalan otomatis tiap hari jam 9 pagi WIB
+
+concurrency:
+  group: video-renderer
+  cancel-in-progress: false
+
+jobs:
+  render-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # Butuh waktu lebih lama karena render video
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies (Base + Video)
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-video.txt
+
+      - name: Run Video Renderer
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID_1: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_1 }}
+          CLOUDFLARE_ACCOUNT_ID_2: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_2 }}
+          CLOUDFLARE_ACCOUNT_ID_3: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_3 }}
+          CLOUDFLARE_API_TOKEN_1: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
+          CLOUDFLARE_API_TOKEN_2: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
+          CLOUDFLARE_API_TOKEN_3: ${{ secrets.CLOUDFLARE_API_TOKEN_3 }}
+          CLOUDFLARE_IMAGE_MODEL: ${{ secrets.CLOUDFLARE_IMAGE_MODEL }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+        run: python scripts/run_video_renderer.py
+
+      - name: Upload Video Artifact
+        uses: actions/upload-artifact@v4
+        if: always() # Tetap upload meskipun job gagal, untuk keperluan debugging
+        with:
+          name: rendered-video
+          path: video_engine/proyek_*/out/*.mp4
+          retention-days: 3
