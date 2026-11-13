@@ -154,6 +154,34 @@ def main():
         final_mp4 = os.path.join(slug_dir, "out", f"{script.slug}.mp4")
         print(f"[SUKSES] Video selesai: {final_mp4}")
 
+        from src import tg_bot
+
+        tg_token = brand.get("tg_bot_token")
+        tg_chat = brand.get("tg_chat_id")
+
+        if tg_token and tg_chat and os.path.exists(final_mp4):
+            caption = f"🎬 <b>Video Baru: {script.judul}</b>\n\nTopik: {topik}"
+            print("Mengirim video ke Telegram...")
+            try:
+                # Kita gunakan fungsi requests untuk kirim video
+                import requests
+
+                url = f"https://api.telegram.org/bot{tg_token}/sendVideo"
+                with open(final_mp4, "rb") as video_file:
+                    files = {"video": video_file}
+                    data = {
+                        "chat_id": tg_chat,
+                        "caption": caption,
+                        "parse_mode": "HTML",
+                    }
+                    resp = requests.post(url, files=files, data=data, timeout=60)
+                    if resp.status_code == 200:
+                        print("✅ Video berhasil dikirim ke Telegram.")
+                    else:
+                        print(f"⚠️ Gagal kirim Telegram: {resp.text}")
+            except Exception as e:
+                print(f"⚠️ Error saat kirim Telegram: {e}")
+
     except Exception as e:
         print(f"[GAGAL] Error saat memproses plan {plan_id}: {e}")
         db.update_video_status(plan_id, "failed")

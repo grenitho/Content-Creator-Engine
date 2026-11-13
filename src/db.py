@@ -413,12 +413,18 @@ def mark_idea_as_written(idea_id: str) -> None:
 
 
 def get_plan_for_video() -> dict:
-    """Mengambil 1 content_plan yang siap dirender video."""
+    """Mengambil 1 content_plan yang siap dirender video untuk HARI INI."""
+    from datetime import date
+
+    today = date.today().isoformat()
+
     res = (
         supabase.table("content_plans")
         .select("*")
         .eq("status", "done")
         .eq("video_status", "pending")
+        .eq("tanggal_rencana", today)  # <-- FILTER HANYA HARI INI
+        .order("tanggal_rencana", desc=False)
         .limit(1)
         .execute()
     )
