@@ -15,6 +15,7 @@ Alur per brand:
   4. Simpan ke content_ideas (status pending).
 Jika topik < 7: putaran 'longgar' -> bank cadangan -> notifikasi Telegram.
 """
+
 import sys
 import os
 import random
@@ -29,6 +30,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src import db, tg_bot
 from tavily import TavilyClient
+from linkup import LinkupClient
 from google import genai
 from google.genai import types
 
@@ -46,7 +48,9 @@ DUP_THRESHOLD = 0.6  # ambang kemiripan token (Jaccard)
 DRY_RUN = "--dry-run" in sys.argv
 RESERVE = 2  # topik cadangan jika pendalaman fakta suatu topik gagal
 RELAX_FACTOR = 0.6  # pelonggaran ambang skor pada putaran 'longgar'
-USE_EMERGENCY_BANK = os.environ.get("USE_EMERGENCY_BANK", "1") == "1"  # jaring pengaman terakhir
+USE_EMERGENCY_BANK = (
+    os.environ.get("USE_EMERGENCY_BANK", "1") == "1"
+)  # jaring pengaman terakhir
 
 api_key = os.environ.get("GEMINI_API_KEY")
 api_key_2 = os.environ.get("GEMINI_API_KEY_2")
@@ -54,6 +58,10 @@ _api_keys = [k for k in (api_key, api_key_2) if k]
 
 _current_key_idx = 0
 _last_call_ts = 0.0
+
+# Inisialisasi Linkup (Prioritas 1)
+_linkup_key = os.environ.get("LINKUP_API_KEY")
+linkup_client = LinkupClient(api_key=_linkup_key) if _linkup_key else None
 
 
 def _get_client():
@@ -94,24 +102,19 @@ URBAN_DOMAINS = [
 
 # Query dibuat spesifik per kategori agar tidak menarik listicle/artikel bisnis.
 TECH_QUERIES = [
-    "cara kerja mesin diesel dan mesin bensin",
-    "cara kerja kendaraan listrik dan baterai",
-    "cara kerja jaringan internet dan satelit",
-    "cara kerja pembangkit listrik dan transformator",
-    "cara kerja pesawat terbang dan roket",
-    "cara kerja sensor kamera dan layar",
-    "cara kerja alat medis dan pemindai",
-    "prinsip kerja perangkat elektronik rumah tangga",
-    "cara kerja sistem navigasi GPS dan radar",
+    "fakta unik sejarah penemuan teknologi",
+    "cara kerja mesin dan teknologi",
+    "alat canggih di sekitar kita",
+    "apa itu teknologi dark web dan web3",
+    "perbandingan teknologi mobil listrik vs bensin",
+    "proses pembuatan chip semikonduktor terkecil",
+    "penjelasan sederhana teknologi AI dan robot",
 ]
 
 URBAN_QUERIES = [
-    "kasus orang hilang misterius belum terpecahkan",
-    "kasus pembunuhan misterius belum terungkap",
-    "legenda urban Indonesia asal usul kisah nyata",
-    "penampakan makhluk misterius kesaksian saksi mata",
-    "tempat angker sejarah kejadian nyata",
-    "misteri kasus kriminal terkenal tanpa pelaku",
+    "kasus hilang misterius belum terpecahkan",
+    "legenda urban asal usul nyata",
+    "tempat angker sejarah kejadian",
 ]
 
 # Domain tambahan, hanya dipakai di putaran 'longgar' (verifikasi hasilnya di dry-run).
@@ -211,12 +214,38 @@ _LISTICLE_MID = re.compile(
 )
 
 _BAD_START = (
-    "apa itu", "apa saja", "apa yang", "mengapa", "kenapa", "r/", "mengenal",
-    "panduan", "tips", "daftar", "kumpulan", "berita", "tren", "peran",
-    "pengaruh", "faktor", "psikologi", "pengertian", "definisi",
+    "apa itu",
+    "apa saja",
+    "apa yang",
+    "mengapa",
+    "kenapa",
+    "r/",
+    "mengenal",
+    "panduan",
+    "tips",
+    "daftar",
+    "kumpulan",
+    "berita",
+    "tren",
+    "peran",
+    "pengaruh",
+    "faktor",
+    "psikologi",
+    "pengertian",
+    "definisi",
     # namespace Wikipedia non-artikel
-    "kategori:", "templat:", "berkas:", "pengguna:", "wikipedia:", "portal:",
-    "bantuan:", "category:", "template:", "file:", "user:", "help:",
+    "kategori:",
+    "templat:",
+    "berkas:",
+    "pengguna:",
+    "wikipedia:",
+    "portal:",
+    "bantuan:",
+    "category:",
+    "template:",
+    "file:",
+    "user:",
+    "help:",
 )
 
 _BAD_WORDS = re.compile(
@@ -292,8 +321,16 @@ def _reject_reason(raw_title: str, title: str):
 # FILTER ISI (TRANSKRIP KULIAH, DLL)
 # ==========================================
 _JUNK_MARKERS = (
-    "fakultas", "mata kuliah", "dosen pengampu", "assalamualaikum",
-    "halo teman", "subscribe", "[musik]", "[music]", "sks ", "pertemuan ke",
+    "fakultas",
+    "mata kuliah",
+    "dosen pengampu",
+    "assalamualaikum",
+    "halo teman",
+    "subscribe",
+    "[musik]",
+    "[music]",
+    "sks ",
+    "pertemuan ke",
 )
 _JUNK_STRONG = ("mata kuliah", "dosen pengampu", "assalamualaikum")
 _NIM = re.compile(r"\bnim\b", re.IGNORECASE)
@@ -313,10 +350,36 @@ def _is_junk_content(text: str) -> bool:
 # DEDUPLIKASI
 # ==========================================
 _GENERIC = {
-    "cara", "kerja", "kerjanya", "bagaimana", "apa", "itu", "yang", "dan", "di",
-    "ke", "dari", "untuk", "dengan", "pada", "sistem", "prinsip", "penjelasan",
-    "lengkap", "sederhana", "mudah", "fungsi", "video", "animasi",
-    "kasus", "misteri", "kisah", "cerita", "nyata", "belum", "terpecahkan",
+    "cara",
+    "kerja",
+    "kerjanya",
+    "bagaimana",
+    "apa",
+    "itu",
+    "yang",
+    "dan",
+    "di",
+    "ke",
+    "dari",
+    "untuk",
+    "dengan",
+    "pada",
+    "sistem",
+    "prinsip",
+    "penjelasan",
+    "lengkap",
+    "sederhana",
+    "mudah",
+    "fungsi",
+    "video",
+    "animasi",
+    "kasus",
+    "misteri",
+    "kisah",
+    "cerita",
+    "nyata",
+    "belum",
+    "terpecahkan",
     "terungkap",
 }
 
@@ -328,7 +391,6 @@ def _tokens(title: str) -> set:
 
 
 def _is_duplicate(title: str, existing: list, thr: float = DUP_THRESHOLD) -> bool:
-    """Duplikat jika token (tanpa kata generik) sangat mirip: Jaccard / containment."""
     a = _tokens(title)
     if not a:
         return False
@@ -339,6 +401,13 @@ def _is_duplicate(title: str, existing: list, thr: float = DUP_THRESHOLD) -> boo
         inter = len(a & b)
         if not inter:
             continue
+
+        # 1. Jika ada 3 kata kunci yang persis sama, langsung anggap duplikat.
+        # (Misal: "listrik" + "sampai" + "rumah")
+        if inter >= 3:
+            return True
+
+        # 2. Jaccard / Containment biasa
         jaccard = inter / len(a | b)
         containment = inter / min(len(a), len(b))
         if jaccard >= thr or (min(len(a), len(b)) >= 2 and containment >= 0.8):
@@ -360,6 +429,38 @@ def _norm_url(url: str) -> str:
 def _get_tavily():
     key = os.environ.get("TAVILY_API_KEY")
     return TavilyClient(api_key=key) if key else None
+
+
+def _search_linkup(
+    query: str, domains: list, max_results: int, depth: str = "standard"
+):
+    """Membungkus Linkup agar format responsnya sama dengan Tavily."""
+    if not linkup_client:
+        raise ValueError("LINKUP_API_KEY tidak diset.")
+
+    # Petakan parameter depth Tavily ('basic'/'advanced') ke Linkup ('standard'/'deep')
+    linkup_depth = "deep" if depth in ("advanced", "deep") else "standard"
+
+    kwargs = {
+        "query": query,
+        "depth": linkup_depth,
+        "output_type": "searchResults",
+    }
+
+    response = linkup_client.search(**kwargs)
+
+    # Konversi format Linkup ke format Tavily
+    results = []
+    for r in response.results:
+        results.append(
+            {
+                "title": r.name,
+                "url": r.url,
+                "content": r.content,
+                "score": 1.0,
+            }
+        )
+    return {"results": results[:max_results]}
 
 
 def _tavily_search(client, **kwargs):
@@ -399,14 +500,32 @@ def _collect_pool(
             break
         print(f"   📡 Query: '{q}' ({depth})")
         try:
-            res = _tavily_search(
-                tavily_client,
-                query=q,
-                include_domains=domains,
-                max_results=max_results,
-                search_depth=depth,
-                topic="general",
-            )
+            # PRIORITAS 1: LINKUP
+            if linkup_client:
+                try:
+                    res = _search_linkup(q, domains, max_results, depth=depth)
+                except Exception as e_linkup:
+                    print(
+                        f"      ⚠️ Linkup gagal, beralih ke Tavily: {str(e_linkup)[:80]}"
+                    )
+                    res = _tavily_search(
+                        tavily_client,
+                        query=q,
+                        include_domains=domains,
+                        max_results=max_results,
+                        search_depth=depth,
+                        topic="general",
+                    )
+            else:
+                # FALLBACK: TAVILY (jika Linkup tidak diset)
+                res = _tavily_search(
+                    tavily_client,
+                    query=q,
+                    include_domains=domains,
+                    max_results=max_results,
+                    search_depth=depth,
+                    topic="general",
+                )
         except Exception as e:
             print(f"      ⚠️ Gagal query '{q}': {e}")
             continue
@@ -490,11 +609,14 @@ def _select_topics(
         )
         gaya_judul = "judul cerita misteri yang menarik, menyebut kasus/tempat-nya"
     else:
+        # UBAH BAGIAN INI
         kriteria = (
-            "CARA KERJA mekanisme/alat/mesin/teknologi SPESIFIK yang bisa dijelaskan "
-            "secara visual dan evergreen (bukan berita, bukan bisnis)."
+            "TOPIK TEKNOLOGI YANG MENARIK. Boleh berupa 'Cara Kerja [X]', "
+            "PERBANDINGAN (misal: Teknologi A vs B), SEJARAH/PENEMUAN (misal: Asal-usul Chip), "
+            "DEFINISI MENARIK (misal: Apa itu Dark Web), atau KEUNIKAN TEKNOLOGI. "
+            "Yang penting bukan berita bisnis, bukan promosi, dan edukatif."
         )
-        gaya_judul = "judul edukasi 'Cara Kerja <objek spesifik>' atau setara, natural"
+        gaya_judul = "judul edukasi yang menarik (boleh 'Cara Kerja', 'Mengenal', 'Perbedaan', dll); maks 80 karakter; natural"
 
     lines = []
     for i, c in enumerate(pool):
@@ -562,7 +684,9 @@ Kembalikan HANYA JSON array. Contoh:
             entitas = entitas or judul
             _try_add(cand, judul, entitas)
     else:
-        print("   ⚠️ Gemini gagal menyeleksi; memakai seleksi berbasis skor (tetap terfilter).")
+        print(
+            "   ⚠️ Gemini gagal menyeleksi; memakai seleksi berbasis skor (tetap terfilter)."
+        )
         for cand in sorted(pool, key=lambda c: c["score"], reverse=True):
             if len(chosen) >= max_items:
                 break
@@ -580,27 +704,51 @@ def _gather_facts(tavily_client, topik: str, cand: dict, domains: list):
     urls = [cand["sumber_awal"]] if cand.get("sumber_awal") else []
     seen = {_norm_url(cand["sumber_awal"])} if cand.get("sumber_awal") else set()
 
+    deep = {"results": []}  # Inisialisasi default
+
     try:
-        deep = _tavily_search(
-            tavily_client,
-            query=topik,
-            include_domains=domains,
-            max_results=4,
-            search_depth="advanced",
-            chunks_per_source=3,
-            topic="general",
-        )
-        for r in deep.get("results", []):
-            content, url = r.get("content", "") or "", r.get("url", "")
-            if (r.get("score") or 0) < MIN_SCORE or _is_junk_content(content):
-                continue
-            if _norm_url(url) in seen:
-                continue
-            seen.add(_norm_url(url))
-            texts.append(content)
-            urls.append(url)
+        if linkup_client:
+            try:
+                deep = _search_linkup(topik, domains, max_results=4, depth="deep")
+            except Exception as e_linkup:
+                print(
+                    f"      ⚠️ Linkup deep gagal, beralih ke Tavily: {str(e_linkup)[:80]}"
+                )
+                deep = _tavily_search(
+                    tavily_client,
+                    query=topik,
+                    include_domains=domains,
+                    max_results=4,
+                    search_depth="advanced",
+                    chunks_per_source=3,
+                    topic="general",
+                )
+        else:
+            deep = _tavily_search(
+                tavily_client,
+                query=topik,
+                include_domains=domains,
+                max_results=4,
+                search_depth="advanced",
+                chunks_per_source=3,
+                topic="general",
+            )
     except Exception as e:
         print(f"      ⚠️ Pencarian mendalam gagal, pakai cuplikan awal: {e}")
+
+    # PERBAIKAN FATAL: Masukkan hasil deep search ke dalam list texts dan urls
+    for r in deep.get("results", []):
+        content = r.get("content", "")
+        url = r.get("url", "")
+        if (
+            content
+            and (r.get("score") or 0) >= MIN_SCORE
+            and not _is_junk_content(content)
+        ):
+            if _norm_url(url) not in seen:
+                seen.add(_norm_url(url))
+                texts.append(content)
+                urls.append(url)
 
     return texts, urls
 
@@ -658,8 +806,8 @@ def _discover_topics(tavily_client, engine_name, brand_name, persona, past_topic
             domains=domains,
             min_score=MIN_SCORE,
             depth="basic",
-            max_results=SEARCH_MAX_RESULTS,
-            pool_target=POOL_TARGET,
+            max_results=5,
+            pool_target=15,
         ),
         dict(
             name="longgar",
@@ -676,7 +824,9 @@ def _discover_topics(tavily_client, engine_name, brand_name, persona, past_topic
     for rnd in rounds:
         if len(chosen) >= NUM_DAYS:
             break
-        print(f"   🔁 Putaran '{rnd['name']}' (butuh {NUM_DAYS - len(chosen)} topik lagi)")
+        print(
+            f"   🔁 Putaran '{rnd['name']}' (butuh {NUM_DAYS - len(chosen)} topik lagi)"
+        )
         blocked_titles = past_topics + [c["judul"] for c in chosen]
         pool = _collect_pool(
             tavily_client,
@@ -744,13 +894,18 @@ def main():
         print("❌ TAVILY_API_KEY tidak ditemukan.")
         return
 
+    target_brand = os.environ.get("TARGET_BRAND", "").strip()
+    if target_brand:
+        brands = [b for b in brands if b["brand_name"].lower() == target_brand.lower()]
     for brand in brands:
         brand_name = brand["brand_name"]
         brand_id = brand["id"]
         tg_token = brand["tg_bot_token"]
         tg_chat = brand["tg_chat_id"]
         engine_name = brand.get("engine", "tech_bapak")
-        kategori = "true_mystery" if engine_name == "urban_stories" else "info_teknologi"
+        kategori = (
+            "true_mystery" if engine_name == "urban_stories" else "info_teknologi"
+        )
 
         print(f"\n--- Meriset untuk Brand: {brand_name} ({engine_name}) ---")
 
@@ -786,13 +941,17 @@ def main():
             if len(ideas) >= NUM_DAYS:
                 break
             topik = item["judul"]
-            print(f"   🔍 Mendalami: '{topik[:50]}'{' [BANK]' if item.get('bank') else ''}")
+            print(
+                f"   🔍 Mendalami: '{topik[:50]}'{' [BANK]' if item.get('bank') else ''}"
+            )
             try:
                 raw_texts, sumber_urls = _gather_facts(
                     tavily_client, topik, item["cand"], all_domains
                 )
                 if not raw_texts:
-                    print("      ⏭️ Tidak ada fakta layak, topik dilewati (diganti cadangan).")
+                    print(
+                        "      ⏭️ Tidak ada fakta layak, topik dilewati (diganti cadangan)."
+                    )
                     continue
 
                 print("      🧠 Merangkum...")
@@ -842,9 +1001,9 @@ def main():
 
         try:
             dates = [idea["tanggal_rencana"] for idea in ideas]
-            db.supabase.table("content_ideas").delete().eq(
-                "brand_id", brand_id
-            ).in_("tanggal_rencana", dates).execute()
+            db.supabase.table("content_ideas").delete().eq("brand_id", brand_id).in_(
+                "tanggal_rencana", dates
+            ).execute()
             db.supabase.table("content_ideas").insert(ideas).execute()
             print(f"   ✅ {len(ideas)} ide disimpan.")
 
