@@ -378,11 +378,17 @@ Kategori: {kategori}
     # ==========================================
     # TAHAP 2: SCENES (Dengan Retry)
     # ==========================================
-    scene_prompt = f"""Buat adegan gambar untuk {len(day.slide_texts)} slide berikut:
-{chr(10).join(f"{i+1}. {s}" for i, s in enumerate(day.slide_texts))}
+    # Buat daftar slide lengkap: judul_cover + slide isi
+    slides_for_scene = [day.judul_cover] + day.slide_texts
+
+    scene_prompt = f"""Buat adegan gambar untuk {len(slides_for_scene)} slide berikut:
+{chr(10).join(f"{i+1}. {s}" for i, s in enumerate(slides_for_scene))}
+
+Slide 1 adalah JUDUL COVER, buat adegan yang paling ikonik, dramatis, dan mewakili keseluruhan topik.
+Slide 2 dst adalah isi, buat adegan yang sinkron dengan teks masing-masing.
 
 Kembalikan JSON SceneResult (slides array). 
-Setiap adegan 12-30 kata bahasa Inggris, subjek utama harus sinkron dengan teks slide.
+Setiap adegan 12-30 kata bahasa Inggris.
 """
     scenes = []
     for attempt in range(3):
@@ -407,8 +413,8 @@ Setiap adegan 12-30 kata bahasa Inggris, subjek utama harus sinkron dengan teks 
             )
             time.sleep(5)
 
-    # Fallback Scenes (Jika 3 kali gagal)
-    if not scenes:
+    # Fallback Scenes (Jika 3 kali gagal ATAU jumlahnya tidak sinkron)
+    if not scenes or len(scenes) != len(slides_for_scene):
         print("      ⚠️ Fallback Scenes: Membuat prompt gambar standar.")
         scenes = [
             SceneItem(
@@ -416,7 +422,7 @@ Setiap adegan 12-30 kata bahasa Inggris, subjek utama harus sinkron dengan teks 
                 adegan=f"A cinematic documentary shot illustrating {topik}",
                 photo_query=topik,
             )
-            for s in day.slide_texts
+            for s in slides_for_scene
         ]
 
     image_prompts = []
