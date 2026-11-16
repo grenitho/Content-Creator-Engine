@@ -80,7 +80,9 @@ class CarouselDay(BaseModel):
         description="2-4 frasa SEO, frasa pertama di awal caption."
     )
     fakta_inti: List[str] = Field(description="4-7 fakta konkret sebagai dasar konten.")
-    bagian_slide: List[str] = Field(description="1-4 item; jumlah slide = 4 + item.")
+    bagian_slide: List[str] = Field(
+        description="1 sampai 4 item saja. JANGAN LEBIH DARI 4."
+    )
     slide_texts: List[str] = Field(
         description="Urutan: hook, awal, penjelasan, bagian, penutup."
     )
@@ -311,7 +313,9 @@ DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "ju
 INSTRUKSI OUTPUT:
 Kembalikan JSON objek sesuai skema CarouselDay.
 - {profile['arcs'][0]['hook']} untuk slide 1.
-- Slide_texts harus 5-10 slide (4 + jumlah bagian_slide).
+- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8. 
+  Jika fakta terlalu banyak, RANGKUM atau pilih yang paling penting. 
+  Jangan memecah satu gagasan menjadi beberapa slide.
 - Caption maks 650 karakter, memuat SEO.
 {_seo_block}
 """
