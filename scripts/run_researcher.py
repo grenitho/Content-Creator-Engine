@@ -54,7 +54,10 @@ USE_EMERGENCY_BANK = (
 
 api_key = os.environ.get("GEMINI_API_KEY")
 api_key_2 = os.environ.get("GEMINI_API_KEY_2")
-_api_keys = [k for k in (api_key, api_key_2) if k]
+api_key_3 = os.environ.get("GEMINI_API_KEY_3")
+api_key_4 = os.environ.get("GEMINI_API_KEY_4")
+
+_api_keys = [k for k in (api_key, api_key_2, api_key_3, api_key_4) if k]
 
 _current_key_idx = 0
 _last_call_ts = 0.0
@@ -176,12 +179,17 @@ def _strip_fences(text: str) -> str:
 
 
 def _call_gemini_json(prompt: str):
-    """Panggil Gemini (mode JSON) dengan retry + rotasi key saat 429. None jika gagal."""
+    """Panggil Gemini dengan rotasi key Round-Robin (merata)."""
     global _current_key_idx
-    for attempt in range(3):
-        client = _get_client()
-        if not client:
-            return None
+
+    # Coba setiap key satu per satu (maksimal sesuai jumlah key yang ada)
+    for attempt in range(len(_api_keys)):
+        # Ambil key saat ini, lalu langsung siapkan key berikutnya untuk panggilan selanjutnya
+        current_idx = _current_key_idx
+        _current_key_idx = (_current_key_idx + 1) % len(_api_keys)
+
+        client = genai.Client(api_key=_api_keys[current_idx])
+
         try:
             _throttle()
             response = client.models.generate_content(
@@ -193,10 +201,10 @@ def _call_gemini_json(prompt: str):
             )
             return json.loads(_strip_fences(response.text))
         except Exception as e:
-            print(f"      ⚠️ Gemini gagal (percobaan {attempt + 1}/3): {str(e)[:120]}")
-            if "429" in str(e) and len(_api_keys) > 1:
-                _current_key_idx = (_current_key_idx + 1) % len(_api_keys)
-            time.sleep(5 * (attempt + 1))
+            print(f"      ⚠️ Gemini (Key {current_idx+1}) gagal: {str(e)[:100]}")
+            # Jika bukan 429, mungkin error jaringan/server. Tetap coba key berikutnya.
+            time.sleep(2)
+
     return None
 
 
@@ -347,7 +355,7 @@ def _is_junk_content(text: str) -> bool:
 
 
 # ==========================================
-# DEDUPLIKASI
+# DEDUPLIKASI & TERJEMAHAN
 # ==========================================
 _GENERIC = {
     "cara",
@@ -384,30 +392,64 @@ _GENERIC = {
 }
 
 
+def _is_indonesian(text: str) -> bool:
+    """Deteksi kasar apakah teks berbahasa Indonesia."""
+    id_words = {"dan", "yang", "untuk", "dengan", "dari", "ini", "itu", "cara"}
+    t = text.lower()
+    return any(f" {w} " in f" {t} " for w in id_words)
+
+
+def _translate_to_id(text: str) -> str:
+    """Terjemahkan judul ke Indonesia via Gemini."""
+    client = _get_client()
+    if not client:
+        return text
+    try:
+        _throttle()
+        res = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=f"Terjemahkan judul ini ke bahasa Indonesia yang natural, tanpa tanda kutip: {text}",
+        )
+        return res.text.strip().replace('"', "")
+    except Exception:
+        return text
+
+
 def _tokens(title: str) -> set:
     t = unicodedata.normalize("NFKD", title or "").lower()
     t = re.sub(r"[^a-z0-9\s]", " ", t)
     return {w for w in t.split() if w not in _GENERIC and (len(w) > 1 or w.isdigit())}
 
 
-def _is_duplicate(title: str, existing: list, thr: float = DUP_THRESHOLD) -> bool:
+def _is_duplicate(
+    title: str, url: str, existing: list, thr: float = DUP_THRESHOLD
+) -> bool:
+    """Cek duplikat berdasarkan URL dan kemiripan judul."""
+    # 1. Cek URL
+    if url:
+        norm_url = _norm_url(url)
+        for old in existing:
+            if (
+                isinstance(old, dict)
+                and old.get("url")
+                and _norm_url(old["url"]) == norm_url
+            ):
+                return True
+
+    # 2. Cek kemiripan judul
     a = _tokens(title)
     if not a:
         return False
     for old in existing:
-        b = _tokens(old)
+        old_title = old["topik"] if isinstance(old, dict) else old
+        b = _tokens(old_title)
         if not b:
             continue
         inter = len(a & b)
         if not inter:
             continue
-
-        # 1. Jika ada 3 kata kunci yang persis sama, langsung anggap duplikat.
-        # (Misal: "listrik" + "sampai" + "rumah")
         if inter >= 3:
             return True
-
-        # 2. Jaccard / Containment biasa
         jaccard = inter / len(a | b)
         containment = inter / min(len(a), len(b))
         if jaccard >= thr or (min(len(a), len(b)) >= 2 and containment >= 0.8):
@@ -452,9 +494,12 @@ def _search_linkup(
     # Konversi format Linkup ke format Tavily
     results = []
     for r in response.results:
+        # Terjemahkan judul ke Indonesia (kasar saja, biar Gemini yang rapikan nanti)
+        title_id = _translate_to_id(r.name) if not _is_indonesian(r.name) else r.name
+
         results.append(
             {
-                "title": r.name,
+                "title": title_id,
                 "url": r.url,
                 "content": r.content,
                 "score": 1.0,
@@ -549,9 +594,9 @@ def _collect_pool(
                 reason = f"skor rendah ({score:.2f})"
             if not reason and _is_junk_content(content):
                 reason = "isi sampah/transkrip"
-            if not reason and _is_duplicate(title, blocked_titles):
+            if not reason and _is_duplicate(title, url, blocked_titles):
                 reason = "mirip riwayat/terpilih"
-            if not reason and _is_duplicate(title, [c["topik"] for c in pool]):
+            if not reason and _is_duplicate(title, url, pool):
                 reason = "mirip kandidat lain"
 
             if reason:
@@ -655,8 +700,8 @@ Kembalikan HANYA JSON array. Contoh:
 
     def _try_add(cand, judul, entitas, tag=""):
         if _is_duplicate(
-            entitas, chosen_entities + blocked_entities + blocked_titles
-        ) or _is_duplicate(judul, chosen_titles + blocked_titles):
+            entitas, "", chosen_entities + blocked_entities + blocked_titles
+        ) or _is_duplicate(judul, "", chosen_titles + blocked_titles):
             print(f"      ♻️ Duplikat dilewati{tag}: {judul[:50]}")
             return False
         chosen.append({"cand": cand, "judul": judul, "entitas": entitas})
@@ -865,7 +910,7 @@ def _discover_topics(tavily_client, engine_name, brand_name, persona, past_topic
         for judul in bank:
             if len(chosen) >= NUM_DAYS:
                 break
-            if _is_duplicate(judul, past_topics + [c["judul"] for c in chosen]):
+            if _is_duplicate(judul, "", past_topics + [c["judul"] for c in chosen]):
                 continue
             chosen.append(
                 {

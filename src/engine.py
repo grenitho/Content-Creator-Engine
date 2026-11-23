@@ -25,10 +25,13 @@ load_dotenv()
 # ==========================================
 api_key = os.environ.get("GEMINI_API_KEY")
 api_key_2 = os.environ.get("GEMINI_API_KEY_2")
-if not api_key:
-    raise ValueError("❌ Error: GEMINI_API_KEY wajib diset!")
+api_key_3 = os.environ.get("GEMINI_API_KEY_3")
+api_key_4 = os.environ.get("GEMINI_API_KEY_4")
 
-_api_keys = [k for k in (api_key, api_key_2) if k]
+_api_keys = [k for k in (api_key, api_key_2, api_key_3, api_key_4) if k]
+if not _api_keys:
+    raise ValueError("❌ Error: Tidak ada GEMINI_API_KEY yang diset!")
+
 _current_key_idx = 0
 
 
@@ -269,6 +272,41 @@ def _validate_numbers(day: CarouselDay, fakta_inti: List[str]) -> List[str]:
 # ==========================================
 # FUNGSI UTAMA (Dipanggil oleh Writer)
 # ==========================================
+def _call_gemini_with_rotation(
+    prompt: str, schema, temperature: float, system_instruction: str = None
+):
+    """Panggil Gemini dengan rotasi key Round-Robin (merata)."""
+    global _current_key_idx
+    for attempt in range(len(_api_keys)):
+        current_idx = _current_key_idx
+        _current_key_idx = (_current_key_idx + 1) % len(_api_keys)
+
+        client = genai.Client(api_key=_api_keys[current_idx])
+
+        try:
+            config_args = {
+                "response_mime_type": "application/json",
+                "response_schema": schema,
+                "temperature": temperature,
+                "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+                    disable=True
+                ),
+            }
+            if system_instruction:
+                config_args["system_instruction"] = system_instruction
+
+            response = client.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt,
+                config=types.GenerateContentConfig(**config_args),
+            )
+            return response.text
+        except Exception as e:
+            print(f"      ⚠️ Gemini (Key {current_idx+1}) gagal: {str(e)[:100]}")
+            time.sleep(2)
+    return None
+
+
 def generate_script_from_facts(
     brand_name: str,
     persona_prompt: str,
@@ -333,20 +371,15 @@ Kategori: {kategori}
     day = None
     for attempt in range(3):
         try:
-            response = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    response_mime_type="application/json",
-                    response_schema=CarouselDay,
-                    temperature=0.8,
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                        disable=True
-                    ),
-                ),
+            response_text = _call_gemini_with_rotation(
+                prompt=user_prompt,
+                schema=CarouselDay,
+                temperature=0.8,
+                system_instruction=system_prompt,
             )
-            day = CarouselDay.model_validate_json(response.text)
+            if not response_text:
+                raise Exception("Gagal mendapatkan respons dari semua API Key")
+            day = CarouselDay.model_validate_json(response_text)
 
             num_errors = _validate_numbers(day, fakta_inti)
             if num_errors:
@@ -393,19 +426,12 @@ Setiap adegan 12-30 kata bahasa Inggris.
     scenes = []
     for attempt in range(3):
         try:
-            res = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=scene_prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=SceneResult,
-                    temperature=0.9,
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                        disable=True
-                    ),
-                ),
+            res_text = _call_gemini_with_rotation(
+                prompt=scene_prompt, schema=SceneResult, temperature=0.9
             )
-            scenes = SceneResult.model_validate_json(res.text).slides
+            if not res_text:
+                raise Exception("Gagal mendapatkan scenes")
+            scenes = SceneResult.model_validate_json(res_text).slides
             break
         except Exception as e:
             print(
@@ -446,19 +472,12 @@ Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
     tweets = []
     for attempt in range(3):
         try:
-            res = client.models.generate_content(
-                model=MODEL_NAME,
-                contents=thread_prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=ThreadResult,
-                    temperature=0.85,
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                        disable=True
-                    ),
-                ),
+            res_text = _call_gemini_with_rotation(
+                prompt=thread_prompt, schema=ThreadResult, temperature=0.85
             )
-            tweets = ThreadResult.model_validate_json(res.text).tweets
+            if not res_text:
+                raise Exception("Gagal mendapatkan thread")
+            tweets = ThreadResult.model_validate_json(res_text).tweets
             break
         except Exception as e:
             print(
