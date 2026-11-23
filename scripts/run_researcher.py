@@ -105,13 +105,12 @@ URBAN_DOMAINS = [
 
 # Query dibuat spesifik per kategori agar tidak menarik listicle/artikel bisnis.
 TECH_QUERIES = [
-    "fakta unik sejarah penemuan teknologi",
-    "cara kerja mesin dan teknologi",
-    "alat canggih di sekitar kita",
-    "apa itu teknologi dark web dan web3",
-    "perbandingan teknologi mobil listrik vs bensin",
-    "proses pembuatan chip semikonduktor terkecil",
-    "penjelasan sederhana teknologi AI dan robot",
+    "cara kerja mesin industri dan teknologi",
+    "sejarah penemuan alat transportasi",
+    "proses pembuatan chip semikonduktor",
+    "prinsip kerja jaringan internet dan satelit",
+    "penjelasan teknologi AI dan robotika",
+    "cara kerja pembangkit listrik modern",
 ]
 
 URBAN_QUERIES = [
@@ -241,7 +240,6 @@ _BAD_START = (
     "psikologi",
     "pengertian",
     "definisi",
-    # namespace Wikipedia non-artikel
     "kategori:",
     "templat:",
     "berkas:",
@@ -254,6 +252,15 @@ _BAD_START = (
     "file:",
     "user:",
     "help:",
+    # Tambahan baru untuk menolak listicle sampah
+    "ini 5",
+    "ini 7",
+    "ini 10",
+    "berawal dari",
+    "kisah nyata di balik",
+    "fakta unik tentang",
+    "ilmuwan dan penemuannya",
+    "teknologi zaman dulu",
 )
 
 _BAD_WORDS = re.compile(
@@ -261,9 +268,9 @@ _BAD_WORDS = re.compile(
     # webinar / akademis / kelas
     r"webinar|seminar|workshop|pelatihan|orientasi|pertemuan|angkatan|pameran|expo|"
     r"kuliah|mahasiswa|fakultas|silabus|skripsi|jurnal|modul|nim|"
-    # promosi / produk
-    r"promo|diskon|harga|beli|rilis|meluncurkan|spesifikasi|review|"
-    r"rekomendasi|terbaik|trailer|sinopsis|"
+    # promosi / produk / toko
+    r"promo|diskon|harga|beli|jual|rilis|meluncurkan|spesifikasi|review|"
+    r"rekomendasi|terbaik|trailer|sinopsis|toko|klinik|apotek|wonosobo|"
     # bisnis / politik / personal
     r"saham|pendanaan|investasi|valuasi|ipo|startup|laba|anggaran|apbn|"
     r"presiden|menteri|gubernur|ceo|pemilu|pilkada|partai"
@@ -638,7 +645,14 @@ def _clean_generated_title(title: str) -> str:
 
 
 def _select_topics(
-    brand_name, persona, engine_name, pool, blocked_titles, blocked_entities, max_items
+    brand_name,
+    persona,
+    engine_name,
+    pool,
+    blocked_titles,
+    blocked_entities,
+    max_items,
+    past_topics,
 ) -> list:
     """
     Pilih topik terbaik dari pool. Return list dict:
@@ -673,8 +687,13 @@ def _select_topics(
     daftar = "\n".join(lines)
 
     max_pick = max_items + 3  # cadangan untuk dedup entitas
+    past_topics_text = "\n".join(f"- {t}" for t in past_topics[-30:])
+
     prompt = f"""Kamu editor konten akun "{brand_name}".
 Persona: {persona}
+
+Daftar topik yang SUDAH PERNAH DIBUAT (JANGAN PILIH TOPIK YANG MIRIP DENGAN DAFTAR INI):
+{past_topics_text}
 
 Kandidat (format: nomor. [domain] judul :: cuplikan isi):
 {daftar}
@@ -682,6 +701,7 @@ Kandidat (format: nomor. [domain] judul :: cuplikan isi):
 TUGAS: pilih sampai {max_pick} kandidat TERBAIK (urut dari terbaik) yang membahas {kriteria}
 
 TOLAK:
+- Topik yang mirip dengan daftar yang sudah pernah dibuat di atas.
 - Listicle/kumpulan, definisi umum ("apa itu"), panduan, tips.
 - Bisnis/keuangan/politik/tokoh/CEO/selebriti/karier.
 - Opini atau bahasan akademis, materi kuliah/webinar/transkrip, review/promosi produk.
@@ -905,6 +925,7 @@ def _discover_topics(
             blocked_titles,
             [c["entitas"] for c in chosen],
             NUM_DAYS + RESERVE - len(chosen),
+            past_topics,
         )
         chosen.extend(new)
 
