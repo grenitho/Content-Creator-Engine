@@ -2,6 +2,15 @@ name: A1. Weekly Researcher (Riset Fakta)
 
 on:
   workflow_dispatch: # Bisa dijalankan manual
+    inputs:
+      mode:
+        description: 'Rentang yang mau di-generate'
+        required: true
+        type: choice
+        default: 'next_week'
+        options:
+          - next_week      # Default: 7 hari MINGGU DEPAN
+          - this_week      # Dari HARI INI sampai Minggu ini saja
   # schedule:
   #   - cron: '0 3 * * 6' # Uncomment ini jika sudah stabil (Sabtu jam 10:00 WIB = 03:00 UTC)
 
