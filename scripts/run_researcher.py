@@ -778,8 +778,14 @@ OUTPUT: JSON array string. ["Poin 1", "Poin 2", "Poin 3", "Ringkasan naratif 2 p
 # ==========================================
 # UTIL
 # ==========================================
-def get_next_monday() -> date:
+def get_start_date() -> date:
+    """Menentukan tanggal mulai berdasarkan PLAN_MODE."""
     today = date.today()
+    mode = os.environ.get("PLAN_MODE", "next_week").strip()
+    if mode == "this_week":
+        # Mulai dari hari ini
+        return today
+    # Default: Senin depan
     return today + timedelta(days=(7 - today.weekday()))
 
 
@@ -882,7 +888,7 @@ def _discover_topics(tavily_client, engine_name, brand_name, persona, past_topic
 def main():
     mode = " [DRY-RUN]" if DRY_RUN else ""
     print(f"🕵️ [RESEARCHER] Memulai riset (putaran berlapis){mode}...")
-    start_date = get_next_monday()
+    start_date = get_start_date()
     print(f"📅 Target: {NUM_DAYS} hari mulai {start_date.isoformat()}.")
 
     brands = db.get_active_brands()
