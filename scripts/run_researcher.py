@@ -47,6 +47,14 @@ MIN_SCORE = float(os.environ.get("RESEARCH_MIN_SCORE", "0.35"))  # skor Tavily m
 DUP_THRESHOLD = 0.6  # ambang kemiripan token (Jaccard)
 DRY_RUN = "--dry-run" in sys.argv
 RESERVE = 2  # topik cadangan jika pendalaman fakta suatu topik gagal
+
+# --- Memori & ideasi (baru) ---
+MEMORY_DAYS = int(os.environ.get("MEMORY_DAYS", "365"))  # lama ingatan topik
+FAMILY_COOLDOWN_DAYS = int(os.environ.get("FAMILY_COOLDOWN_DAYS", "21"))  # jeda "keluarga" topik
+IDEATE_N = 24  # jumlah subjek yang diusulkan Gemini per percobaan
+IDEATE_ATTEMPTS = 2  # percobaan ideasi sebelum jatuh ke pencarian web
+MEMORY_PROMPT_MAX = 700  # maks. item riwayat yang dikirim ke Gemini
+MIN_FACT_CHARS = 600  # total teks fakta minimum agar topik layak
 RELAX_FACTOR = 0.6  # pelonggaran ambang skor pada putaran 'longgar'
 USE_EMERGENCY_BANK = (
     os.environ.get("USE_EMERGENCY_BANK", "1") == "1"
@@ -74,8 +82,10 @@ def _get_client():
 
 
 def _throttle():
+    """Jeda antar panggilan Gemini; dibagi jumlah key karena rotasi round-robin."""
     global _last_call_ts
-    wait = GEMINI_MIN_INTERVAL_SEC - (time.time() - _last_call_ts)
+    interval = max(2.0, GEMINI_MIN_INTERVAL_SEC / max(1, len(_api_keys)))
+    wait = interval - (time.time() - _last_call_ts)
     if wait > 0:
         time.sleep(wait)
     _last_call_ts = time.time()
@@ -178,15 +188,17 @@ def _strip_fences(text: str) -> str:
 
 
 def _call_gemini_json(prompt: str):
-    """Panggil Gemini dengan rotasi key Round-Robin (merata)."""
+    """Panggil Gemini (JSON) dengan rotasi key round-robin dan backoff untuk 429/503."""
     global _current_key_idx
 
-    # Coba setiap key satu per satu (maksimal sesuai jumlah key yang ada)
-    for attempt in range(len(_api_keys)):
-        # Ambil key saat ini, lalu langsung siapkan key berikutnya untuk panggilan selanjutnya
+    if not _api_keys:
+        print("      ⚠️ Tidak ada GEMINI_API_KEY yang diset.")
+        return None
+
+    # Dua putaran penuh atas semua key sebelum menyerah.
+    for _ in range(len(_api_keys) * 2):
         current_idx = _current_key_idx
         _current_key_idx = (_current_key_idx + 1) % len(_api_keys)
-
         client = genai.Client(api_key=_api_keys[current_idx])
 
         try:
@@ -200,9 +212,10 @@ def _call_gemini_json(prompt: str):
             )
             return json.loads(_strip_fences(response.text))
         except Exception as e:
-            print(f"      ⚠️ Gemini (Key {current_idx+1}) gagal: {str(e)[:100]}")
-            # Jika bukan 429, mungkin error jaringan/server. Tetap coba key berikutnya.
-            time.sleep(2)
+            msg = str(e)
+            print(f"      ⚠️ Gemini (Key {current_idx + 1}) gagal: {msg[:100]}")
+            limited = any(s in msg for s in ("429", "RESOURCE_EXHAUSTED", "503"))
+            time.sleep(6 if limited else 2)
 
     return None
 
@@ -261,6 +274,13 @@ _BAD_START = (
     "fakta unik tentang",
     "ilmuwan dan penemuannya",
     "teknologi zaman dulu",
+    # judul generik/clickbait yang lolos pada riset sebelumnya
+    "deretan",
+    "merinding",
+    "ternyata",
+    "urban legend:",
+    "misteri horor",
+    "beberapa",
 )
 
 _BAD_WORDS = re.compile(
@@ -333,6 +353,79 @@ def _reject_reason(raw_title: str, title: str):
 
 
 # ==========================================
+# GERBANG KUALITAS & DOMAIN TERLARANG
+# ==========================================
+# Aksara non-Latin (Jepang, Mandarin, Korea, Arab, Kiril) -> bukan sumber untuk akun ini.
+_NON_LATIN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0600-\u06ff\u0400-\u04ff]")
+_DOC_WORDS = re.compile(
+    r"\b(?:ppt|pptx|pdf|docx?|download|unduh|slideshare|slideserve)\b", re.IGNORECASE
+)
+
+# Domain yang hampir selalu menghasilkan sampah (slide, medsos, toko, wiki fiksi, dll).
+BLOCKED_DOMAINS = (
+    "slideserve.com",
+    "slideshare.net",
+    "scribd.com",
+    "pdfcoffee.com",
+    "academia.edu",
+    "adobe.com",
+    "fileinfo.com",
+    "youtube.com",
+    "youtu.be",
+    "tiktok.com",
+    "facebook.com",
+    "instagram.com",
+    "pinterest.",
+    "quora.com",
+    "reddit.com",
+    "twitter.com",
+    "play.google.com",
+    "apps.apple.com",
+    "tokopedia.com",
+    "shopee.",
+    "lazada.",
+    "olx.co.id",
+    "fandom.com",
+    "grokipedia.com",
+)
+
+
+def _bad_domain(url: str) -> bool:
+    try:
+        host = urlparse(url or "").netloc.lower()
+    except Exception:
+        return False
+    return any(d in host for d in BLOCKED_DOMAINS)
+
+
+def _quality_gate(title: str):
+    """Gerbang akhir untuk judul yang akan DIPAKAI. Return alasan penolakan atau None."""
+    t = (title or "").strip()
+    if _NON_LATIN.search(t):
+        return "bukan aksara Latin"
+    if len(t.split()) < 3:
+        return "terlalu pendek (<3 kata)"
+    if len(t) > 120:
+        return "terlalu panjang"
+    if _DOC_WORDS.search(t):
+        return "judul dokumen/file"
+    return _reject_reason(t, t)
+
+
+def _pool_extra_reject(raw_title: str, title: str, url: str):
+    """Penolakan tambahan untuk kandidat hasil pencarian web (putaran cadangan)."""
+    if _bad_domain(url):
+        return "domain terlarang"
+    if _NON_LATIN.search(raw_title):
+        return "bukan aksara Latin"
+    if _DOC_WORDS.search(raw_title):
+        return "judul dokumen/file"
+    if re.fullmatch(r"[A-Z]{2,5}", title.strip()):
+        return "singkatan tunggal"
+    return None
+
+
+# ==========================================
 # FILTER ISI (TRANSKRIP KULIAH, DLL)
 # ==========================================
 _JUNK_MARKERS = (
@@ -396,6 +489,18 @@ _GENERIC = {
     "belum",
     "terpecahkan",
     "terungkap",
+    # kata templat judul (bukan penanda subjek)
+    "asal",
+    "usul",
+    "legenda",
+    "jejak",
+    "rahasia",
+    "fakta",
+    "balik",
+    "proses",
+    "mekanisme",
+    "tentang",
+    "aura",
 }
 
 
@@ -455,10 +560,12 @@ def _is_duplicate(
         inter = len(a & b)
         if not inter:
             continue
-        if inter >= 3:
-            return True
         jaccard = inter / len(a | b)
         containment = inter / min(len(a), len(b))
+        # >=3 kata sama hanya dihitung duplikat bila meliputi separuh+ judul terpendek
+        # (tanpa syarat ini, judul panjang yang berbagi 3 kata umum salah ditolak)
+        if inter >= 3 and containment >= 0.5:
+            return True
         if jaccard >= thr or (min(len(a), len(b)) >= 2 and containment >= 0.8):
             return True
     return False
@@ -481,13 +588,17 @@ def _get_tavily():
 
 
 def _search_linkup(
-    query: str, domains: list, max_results: int, depth: str = "standard"
+    query: str, domains, max_results: int, depth: str = "standard"
 ):
-    """Membungkus Linkup agar format responsnya sama dengan Tavily."""
+    """Membungkus Linkup agar format responsnya sama dengan Tavily.
+
+    domains=None -> tanpa pembatasan domain (hanya blocklist yang berlaku).
+    Judul TIDAK lagi diterjemahkan per hasil (memboroskan kuota Gemini); Gemini
+    sudah menulis ulang judul final pada tahap seleksi.
+    """
     if not linkup_client:
         raise ValueError("LINKUP_API_KEY tidak diset.")
 
-    # Petakan parameter depth Tavily ('basic'/'advanced') ke Linkup ('standard'/'deep')
     linkup_depth = "deep" if depth in ("advanced", "deep") else "standard"
 
     kwargs = {
@@ -495,21 +606,29 @@ def _search_linkup(
         "depth": linkup_depth,
         "output_type": "searchResults",
     }
+    if domains:
+        kwargs["include_domains"] = list(domains)
 
-    response = linkup_client.search(**kwargs)
+    try:
+        response = linkup_client.search(**kwargs)
+    except TypeError:
+        # SDK lama tanpa include_domains: ulangi tanpa itu (hasil disaring manual di bawah).
+        kwargs.pop("include_domains", None)
+        response = linkup_client.search(**kwargs)
 
-    # Konversi format Linkup ke format Tavily
     results = []
     for r in response.results:
-        # Terjemahkan judul ke Indonesia (kasar saja, biar Gemini yang rapikan nanti)
-        title_id = _translate_to_id(r.name) if not _is_indonesian(r.name) else r.name
-
+        url = r.url or ""
+        if _bad_domain(url):
+            continue
+        if domains and not any(d in urlparse(url).netloc.lower() for d in domains):
+            continue  # pastikan whitelist berlaku walau SDK mengabaikannya
         results.append(
             {
-                "title": title_id,
-                "url": r.url,
+                "title": r.name,
+                "url": url,
                 "content": r.content,
-                "score": 1.0,
+                "score": 1.0,  # Linkup tidak memberi skor
             }
         )
     return {"results": results[:max_results]}
@@ -597,7 +716,9 @@ def _collect_pool(
 
             title = _normalize_question(_clean_title(raw_title))
 
-            reason = _reject_reason(raw_title, title)
+            reason = _pool_extra_reject(raw_title, title, url) or _reject_reason(
+                raw_title, title
+            )
             if not reason and score < min_score:
                 reason = f"skor rendah ({score:.2f})"
             if not reason and _is_junk_content(content):
@@ -645,23 +766,15 @@ def _clean_generated_title(title: str) -> str:
 
 
 def _select_topics(
-    brand_name,
-    persona,
-    engine_name,
-    pool,
-    blocked_titles,
-    blocked_entities,
-    max_items,
-    past_topics,
+    brand_name, persona, engine_name, pool, memory_labels, max_pick
 ) -> list:
     """
-    Pilih topik terbaik dari pool. Return list dict:
-      {"cand": kandidat, "judul": judul final, "entitas": kunci kanonik}
-    blocked_* = riwayat DB + topik yang sudah terpilih di putaran sebelumnya.
-    TIDAK ada fallback 'pakai semua'. Bila Gemini gagal total, dipakai seleksi
-    berbasis skor (tetap melewati filter Python & dedup).
+    Putaran cadangan (pencarian web): Gemini memilih & menormalkan judul dari pool.
+    Mengembalikan USULAN (belum diterima); penerimaan dilakukan _screen_and_accept.
+    Tidak ada fallback 'ambil judul mentah': bila Gemini gagal, putaran ini kosong
+    dan sistem lanjut ke bank cadangan / notifikasi, bukan menyimpan sampah.
     """
-    if max_items <= 0 or not pool:
+    if max_pick <= 0 or not pool:
         return []
 
     if engine_name == "urban_stories":
@@ -671,29 +784,25 @@ def _select_topics(
         )
         gaya_judul = "judul cerita misteri yang menarik, menyebut kasus/tempat-nya"
     else:
-        # UBAH BAGIAN INI
         kriteria = (
-            "TOPIK TEKNOLOGI YANG MENARIK. Boleh berupa 'Cara Kerja [X]', "
-            "PERBANDINGAN (misal: Teknologi A vs B), SEJARAH/PENEMUAN (misal: Asal-usul Chip), "
-            "DEFINISI MENARIK (misal: Apa itu Dark Web), atau KEUNIKAN TEKNOLOGI. "
-            "Yang penting bukan berita bisnis, bukan promosi, dan edukatif."
+            "TOPIK TEKNOLOGI YANG SPESIFIK dan edukatif: satu benda/mekanisme/penemuan "
+            "tertentu ('Cara Kerja [X]', sejarah penemuan, keunikan teknologi). "
+            "Bukan berita bisnis, bukan promosi, bukan materi umum/slide."
         )
-        gaya_judul = "judul edukasi yang menarik (boleh 'Cara Kerja', 'Mengenal', 'Perbedaan', dll); maks 80 karakter; natural"
+        gaya_judul = "judul edukasi yang menarik; maks 80 karakter; natural"
 
     lines = []
     for i, c in enumerate(pool):
         snip = re.sub(r"\s+", " ", c["fakta_awal"])[:160]
         lines.append(f"{i + 1}. [{c['domain']}] {c['topik']} :: {snip}")
     daftar = "\n".join(lines)
-
-    max_pick = max_items + 3  # cadangan untuk dedup entitas
-    past_topics_text = "\n".join(f"- {t}" for t in past_topics[-30:])
+    riwayat = "\n".join(f"- {t}" for t in memory_labels[:MEMORY_PROMPT_MAX])
 
     prompt = f"""Kamu editor konten akun "{brand_name}".
 Persona: {persona}
 
-Daftar topik yang SUDAH PERNAH DIBUAT (JANGAN PILIH TOPIK YANG MIRIP DENGAN DAFTAR INI):
-{past_topics_text}
+RIWAYAT SUBJEK YANG SUDAH PERNAH DIBAHAS (jangan pilih yang sama ATAU sekeluarga dengannya):
+{riwayat}
 
 Kandidat (format: nomor. [domain] judul :: cuplikan isi):
 {daftar}
@@ -701,66 +810,48 @@ Kandidat (format: nomor. [domain] judul :: cuplikan isi):
 TUGAS: pilih sampai {max_pick} kandidat TERBAIK (urut dari terbaik) yang membahas {kriteria}
 
 TOLAK:
-- Topik yang mirip dengan daftar yang sudah pernah dibuat di atas.
-- Listicle/kumpulan, definisi umum ("apa itu"), panduan, tips.
-- Bisnis/keuangan/politik/tokoh/CEO/selebriti/karier.
-- Opini atau bahasan akademis, materi kuliah/webinar/transkrip, review/promosi produk.
-- Daftar film/serial, topik yang cuplikannya tidak jelas isinya.
-- Dua kandidat yang membahas objek/kasus yang SAMA: pilih satu saja.
+- Subjek yang sama/sekeluarga dengan riwayat di atas.
+- Listicle/kumpulan, definisi umum, panduan, tips, materi kuliah/slide/transkrip.
+- Bisnis/keuangan/politik/tokoh/CEO/selebriti/karier, review/promosi produk.
+- Dua kandidat yang sekeluarga: pilih satu saja.
 
 Untuk tiap kandidat terpilih, isi:
 - "no": nomor kandidat
-- "entitas": nama objek/kasus inti, 1-4 kata huruf kecil, tanpa kata "cara kerja"/"kasus" (contoh: "mesin 4 tak", "mh370")
-- "judul": {gaya_judul}; Bahasa Indonesia; maks 80 karakter; tanpa tanda kutip, tanpa angka di awal, tanpa kata tanya; HANYA berdasarkan cuplikan, jangan menambah fakta.
+- "entitas": objek/kasus inti, 1-4 kata huruf kecil, tanpa kata "cara kerja"/"kasus" (contoh: "mesin 4 tak", "mh370")
+- "keluarga": kelompok besar subjek, 1-3 kata huruf kecil (contoh: "pembangkit listrik", "kapal hilang")
+- "judul": {gaya_judul}; Bahasa Indonesia; tanpa tanda kutip, tanpa angka di awal, tanpa kata tanya; HANYA berdasarkan cuplikan.
 
 Kembalikan HANYA JSON array. Contoh:
-[{{"no": 3, "entitas": "mesin 4 tak", "judul": "Cara Kerja Mesin 4 Tak"}}]"""
+[{{"no": 3, "entitas": "mesin 4 tak", "keluarga": "mesin pembakaran", "judul": "Cara Kerja Mesin 4 Tak"}}]"""
 
     parsed = _call_gemini_json(prompt)
+    if not isinstance(parsed, list):
+        print("   ⚠️ Gemini gagal menyeleksi pool; putaran web dilewati (tanpa fallback mentah).")
+        return []
 
-    chosen, used_idx = [], set()
-    chosen_entities, chosen_titles = [], []
-
-    def _try_add(cand, judul, entitas, tag=""):
-        if _is_duplicate(
-            entitas, "", chosen_entities + blocked_entities + blocked_titles
-        ) or _is_duplicate(judul, "", chosen_titles + blocked_titles):
-            print(f"      ♻️ Duplikat dilewati{tag}: {judul[:50]}")
-            return False
-        chosen.append({"cand": cand, "judul": judul, "entitas": entitas})
-        chosen_entities.append(entitas)
-        chosen_titles.append(judul)
-        return True
-
-    if isinstance(parsed, list):
-        for item in parsed:
-            if len(chosen) >= max_items:
-                break
-            if isinstance(item, int):
-                no, entitas, judul = item, "", ""
-            elif isinstance(item, dict):
-                no = item.get("no")
-                entitas = str(item.get("entitas") or "").strip()
-                judul = str(item.get("judul") or "").strip()
-            else:
-                continue
-            if not isinstance(no, int) or not (1 <= no <= len(pool)) or no in used_idx:
-                continue
-            used_idx.add(no)
-            cand = pool[no - 1]
-            judul = _clean_generated_title(judul) or cand["topik"]
-            entitas = entitas or judul
-            _try_add(cand, judul, entitas)
-    else:
-        print(
-            "   ⚠️ Gemini gagal menyeleksi; memakai seleksi berbasis skor (tetap terfilter)."
+    proposals, used = [], set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        no = item.get("no")
+        if not isinstance(no, int) or not (1 <= no <= len(pool)) or no in used:
+            continue
+        used.add(no)
+        judul = _clean_generated_title(str(item.get("judul") or ""))
+        entitas = str(item.get("entitas") or "").strip().lower()
+        if not judul or not entitas:
+            continue
+        proposals.append(
+            {
+                "cand": pool[no - 1],
+                "judul": judul,
+                "entitas": entitas,
+                "keluarga": str(item.get("keluarga") or "").strip().lower(),
+                "query": judul,
+                "restrict": True,
+            }
         )
-        for cand in sorted(pool, key=lambda c: c["score"], reverse=True):
-            if len(chosen) >= max_items:
-                break
-            _try_add(cand, cand["topik"], cand["topik"], tag=" (fallback)")
-
-    return chosen
+    return proposals
 
 
 # ==========================================
@@ -812,6 +903,7 @@ def _gather_facts(tavily_client, topik: str, cand: dict, domains: list):
             content
             and (r.get("score") or 0) >= MIN_SCORE
             and not _is_junk_content(content)
+            and not _bad_domain(url)
         ):
             if _norm_url(url) not in seen:
                 seen.add(_norm_url(url))
@@ -847,119 +939,534 @@ OUTPUT: JSON array string. ["Poin 1", "Poin 2", "Poin 3", "Ringkasan naratif 2 p
 # UTIL
 # ==========================================
 def get_start_date() -> date:
-    """Menentukan tanggal mulai berdasarkan PLAN_MODE."""
-    today = date.today()
+    """Tanggal mulai rencana.
+
+    Prioritas: PLAN_START_DATE=YYYY-MM-DD  >  PLAN_MODE=this_week (hari ini)  >  Senin depan.
+    Memakai zona waktu lokal (db.today_local), bukan UTC GitHub Actions.
+    """
+    explicit = os.environ.get("PLAN_START_DATE", "").strip()
+    if explicit:
+        return date.fromisoformat(explicit)
+    today = db.today_local()
     mode = os.environ.get("PLAN_MODE", "next_week").strip()
     if mode == "this_week":
-        # Mulai dari hari ini
         return today
-    # Default: Senin depan
     return today + timedelta(days=(7 - today.weekday()))
+
+
+# ==========================================
+# AREA IDEASI (rotasi acak tiap run -> variasi sumber topik)
+# ==========================================
+TECH_AREAS = [
+    "mobil, motor, dan kereta (mesin & sistem)",
+    "pesawat dan penerbangan",
+    "kapal dan teknologi maritim",
+    "peralatan dapur dan rumah tangga",
+    "pendingin dan pemanas ruangan",
+    "baterai dan penyimpanan energi",
+    "energi terbarukan",
+    "komunikasi nirkabel dan jaringan",
+    "satelit dan antariksa",
+    "penyimpanan data dan komponen komputer",
+    "layar dan display",
+    "kamera dan optik",
+    "audio, mikrofon, dan speaker",
+    "sensor dan alat ukur",
+    "perangkat medis dan diagnostik",
+    "alat pertanian dan alat berat",
+    "konstruksi dan infrastruktur",
+    "pengolahan air dan limbah",
+    "pemurnian material dan pertambangan",
+    "manufaktur dan pencetakan",
+    "robot dan otomasi pabrik",
+    "identifikasi dan keamanan (sidik jari, barcode, RFID)",
+    "mesin pembayaran dan perangkat kasir",
+    "ponsel dan perangkat wearable",
+    "sejarah penemuan alat sehari-hari",
+    "material unik (kaca, baja, karet, plastik)",
+    "peringatan cuaca dan kebencanaan",
+    "lift, eskalator, dan sistem gedung",
+    "transportasi publik dan sinyal kereta",
+    "alat musik elektronik dan perekam suara",
+]
+
+URBAN_AREAS = [
+    "hantu dan legenda Jawa",
+    "legenda Sumatera dan Kalimantan",
+    "legenda Sulawesi, Bali, Papua, dan Nusa Tenggara",
+    "tempat angker bersejarah di Indonesia (bangunan kolonial, rumah sakit tua)",
+    "kasus orang hilang di dunia",
+    "kapal dan pesawat yang hilang",
+    "pembunuhan belum terpecahkan abad 19-20",
+    "kota atau desa yang ditinggalkan misterius",
+    "fenomena suara atau cahaya misterius",
+    "makhluk legenda (cryptid) dunia",
+    "legenda urban Jepang dan Asia",
+    "legenda urban Eropa",
+    "legenda urban Amerika",
+    "kematian janggal tokoh sejarah atau ilmuwan",
+    "artefak dan kode yang belum terpecahkan",
+    "pendaki atau ekspedisi yang hilang",
+    "kejadian supranatural yang terdokumentasi",
+    "wabah atau fenomena massal yang aneh",
+    "rumah atau hotel berhantu terkenal",
+    "bencana dengan kejanggalan yang tak terjelaskan",
+]
+
+TECH_KIND = "cara kerja suatu benda/mekanisme, sejarah penemuan, atau keunikan teknologi sehari-hari"
+URBAN_KIND = "kasus atau legenda NYATA yang terdokumentasi dan punya nama tempat/tahun/saksi"
+
+
+def _area_query(area: str) -> str:
+    return re.sub(r"\s*\(.*?\)", "", area).strip()
+
+
+# ==========================================
+# MEMORI TOPIK
+# ==========================================
+_COLS_OK = True  # kolom entitas/keluarga di content_ideas sudah dimigrasi?
+
+# Kata terlalu umum untuk dianggap penanda "keluarga" topik.
+_FAM_STOP = {
+    "mesin", "sistem", "teknologi", "alat", "kasus", "misteri", "legenda", "urban",
+    "kisah", "dunia", "indonesia", "modern", "dalam", "dengan", "tempat", "kota",
+    "hantu", "sejarah", "penemuan", "perangkat", "komponen", "bagian",
+}
+
+
+def _fam_tokens(text: str) -> set:
+    return {w for w in _tokens(text) if len(w) >= 4 and w not in _FAM_STOP}
+
+
+def _entity_clash(entity: str, existing) -> bool:
+    """True bila `entity` merujuk objek yang sudah ada di `existing`.
+
+    Selain kemiripan token biasa, kata-kata entitas yang lebih pendek yang seluruhnya
+    terkandung di entitas/judul lain dianggap sama ('dyatlov pass' vs judul panjang
+    'Misteri hilangnya 5 pendaki di Dyatlov Pass ...').
+    """
+    a = _tokens(entity)
+    if not a:
+        return False
+    existing = [e for e in existing if e]
+    for old in existing:
+        b = _tokens(old)
+        if not b:
+            continue
+        if a == b:
+            return True
+        small, big = (a, b) if len(a) <= len(b) else (b, a)
+        if small <= big and (len(small) >= 2 or any(len(w) >= 4 for w in small)):
+            return True
+    return _is_duplicate(entity, "", existing)
+
+
+def _fetch_all(build, page: int = 1000, max_rows: int = 20000) -> list:
+    """Ambil SEMUA baris (Supabase membatasi 1000 per request) lewat paginasi."""
+    rows, lo = [], 0
+    while lo < max_rows:
+        data = build().range(lo, lo + page - 1).execute().data or []
+        rows.extend(data)
+        if len(data) < page:
+            break
+        lo += page
+    return rows
+
+
+def _load_memory(brand_id: str, replace_from: str) -> dict:
+    """
+    Susun ingatan topik brand dari SEMUA sumber riwayat:
+      - content_ideas  : semua status (pending/written) -> judul riset + entitas + keluarga
+      - content_plans  : judul akhir, hanya yang tidak tertaut ke ide di atas
+      - content_history: daftar seed manual
+    Ide 'pending' pada jendela yang akan digantikan run ini dikecualikan (akan dihapus).
+    Gagal membaca = exception (lebih baik berhenti daripada meriset tanpa ingatan).
+    """
+    global _COLS_OK
+    sb = db.supabase
+    since = (db.today_local() - timedelta(days=MEMORY_DAYS)).isoformat()
+    fam_since = (db.today_local() - timedelta(days=FAMILY_COOLDOWN_DAYS)).isoformat()
+
+    def ideas_q(cols):
+        return lambda: (
+            sb.table("content_ideas")
+            .select(cols)
+            .eq("brand_id", brand_id)
+            .gte("tanggal_rencana", since)
+            .order("id")
+        )
+
+    try:
+        ideas = _fetch_all(
+            ideas_q("id, topik_kasar, entitas, keluarga, tanggal_rencana, status")
+        )
+        _COLS_OK = True
+    except Exception as e:
+        print(
+            f"   ⚠️ Kolom entitas/keluarga belum ada ({str(e)[:70]}). "
+            "Jalankan migrasi SQL; sementara memakai topik_kasar."
+        )
+        _COLS_OK = False
+        ideas = _fetch_all(ideas_q("id, topik_kasar, tanggal_rencana, status"))
+
+    plans = _fetch_all(
+        lambda: sb.table("content_plans")
+        .select("id, topik, tanggal_rencana, idea_id")
+        .eq("brand_id", brand_id)
+        .gte("tanggal_rencana", since)
+        .order("id")
+    )
+    hist = _fetch_all(
+        lambda: sb.table("content_history")
+        .select("id, topik")
+        .eq("brand_id", brand_id)
+        .order("id")
+    )
+
+    entries, seen = [], set()
+
+    def add(label, tgl, fam=""):
+        label = (label or "").strip()
+        if not label:
+            return
+        key = re.sub(r"\s+", " ", label.lower())
+        if key in seen:
+            return
+        seen.add(key)
+        entries.append({"label": label, "tgl": tgl or "", "fam": (fam or "").strip()})
+
+    idea_ids = {r["id"] for r in ideas}
+    for r in ideas:
+        tgl = str(r.get("tanggal_rencana") or "")
+        if r.get("status") == "pending" and tgl >= replace_from:
+            continue  # akan digantikan run ini
+        add(r.get("entitas") or r.get("topik_kasar"), tgl, r.get("keluarga"))
+    for r in plans:
+        if r.get("idea_id") in idea_ids:
+            continue  # sudah terwakili oleh ide-nya
+        add(r.get("topik"), str(r.get("tanggal_rencana") or ""))
+    for r in hist:
+        add(r.get("topik"), "")
+
+    entries.sort(key=lambda e: e["tgl"], reverse=True)  # terbaru dulu, seed di akhir
+    recent_fams = sorted(
+        {e["fam"].lower() for e in entries if e["fam"] and e["tgl"] >= fam_since}
+    )
+    return {
+        "entries": entries,
+        "labels": [e["label"] for e in entries],
+        "recent_families": recent_fams,
+    }
+
+
+class _Accepter:
+    """Satu-satunya pintu penerimaan topik (semua putaran lewat sini)."""
+
+    def __init__(self, memory: dict):
+        self.mem = list(memory["labels"])
+        self.recent_fam_names = list(memory["recent_families"])
+        self.recent_fams = [_fam_tokens(f) for f in self.recent_fam_names]
+        self.chosen = []
+
+    def check(self, p: dict):
+        judul, ent, fam = p["judul"], p["entitas"], p.get("keluarga", "")
+        gate = _quality_gate(judul)
+        if gate:
+            return gate
+        titles = [c["judul"] for c in self.chosen]
+        ents = [c["entitas"] for c in self.chosen]
+        if _entity_clash(ent, self.mem + ents):
+            return "subjek sudah pernah dibahas / sudah terpilih"
+        if _is_duplicate(judul, "", self.mem + titles):
+            return "judul mirip riwayat/terpilih"
+        ft = _fam_tokens(fam)
+        if ft:
+            if any(ft & r for r in self.recent_fams):
+                return f"keluarga '{fam}' baru saja dibahas"
+            if any(ft & _fam_tokens(c.get("keluarga", "")) for c in self.chosen):
+                return f"keluarga '{fam}' sudah ada pekan ini"
+        return None
+
+    def accept(self, p: dict):
+        reason = self.check(p)
+        if reason:
+            return reason
+        self.chosen.append(p)
+        return None
+
+
+def _semantic_filter(items: list, memory_labels: list) -> list:
+    """Satu panggilan Gemini: gugurkan kandidat yang objeknya sama dengan riwayat
+    meski kata-katanya berbeda (hal yang tidak bisa ditangkap pencocokan kata)."""
+    if not items or not memory_labels:
+        return items
+    cand = "\n".join(f"{i + 1}. {it['entitas']} :: {it['judul']}" for i, it in enumerate(items))
+    mem = "\n".join(f"- {m}" for m in memory_labels[:MEMORY_PROMPT_MAX])
+    prompt = f"""Kamu pemeriksa duplikasi topik konten.
+
+RIWAYAT (sudah pernah dibahas):
+{mem}
+
+KANDIDAT BARU:
+{cand}
+
+TUGAS: sebutkan nomor kandidat yang membahas OBJEK/KASUS/MEKANISME YANG SAMA dengan salah satu item riwayat,
+walau kata-katanya berbeda atau hanya sudut pandangnya yang lain
+(contoh: "AC" dengan "pendingin ruangan"; "chip 2 nm" dengan "pembuatan chip semikonduktor";
+"hilangnya pendaki Dyatlov" dengan "Insiden Dyatlov Pass").
+Objek spesifik yang berbeda walau sekelompok (misal PLTU vs PLTD) JANGAN digugurkan di sini.
+
+Kembalikan HANYA JSON array berisi nomor yang harus digugurkan, contoh: [2, 5]. Jika tidak ada: []"""
+    res = _call_gemini_json(prompt)
+    if not isinstance(res, list):
+        print("   ⚠️ Pemeriksa duplikasi semantik gagal; hanya pagar Python yang dipakai.")
+        return items
+    drop = set()
+    for x in res:
+        try:
+            drop.add(int(x))
+        except (TypeError, ValueError):
+            continue
+    kept = []
+    for i, it in enumerate(items, 1):
+        if i in drop:
+            print(f"      ♻️ Digugurkan (sama dgn riwayat): {it['judul'][:55]}")
+        else:
+            kept.append(it)
+    return kept
+
+
+def _screen_and_accept(acc: _Accepter, proposals: list, limit: int) -> list:
+    """Pagar Python -> pemeriksa semantik -> penerimaan berurutan (aturan keluarga)."""
+    ok = []
+    for p in proposals:
+        reason = acc.check(p)
+        if reason:
+            print(f"      🚫 {p['judul'][:50]!r} -> {reason}")
+            continue
+        ok.append(p)
+    ok = _semantic_filter(ok, acc.mem)
+    added = []
+    for p in ok:
+        if len(added) >= limit:
+            break
+        reason = acc.accept(p)
+        if reason:
+            print(f"      🚫 {p['judul'][:50]!r} -> {reason}")
+            continue
+        added.append(p)
+        print(f"      ✅ Diterima: {p['judul'][:60]}  [{p['keluarga'] or '-'}]")
+    return added
+
+
+# ==========================================
+# IDEASI (Gemini mengusulkan, riwayat jadi pagar, web hanya untuk fakta)
+# ==========================================
+def _ideate(brand_name, persona, engine_name, acc: _Accepter, areas: list, n: int) -> list:
+    is_urban = engine_name == "urban_stories"
+    jenis = URBAN_KIND if is_urban else TECH_KIND
+    sudah = [c["entitas"] for c in acc.chosen]  # terpilih di putaran ini: jangan diusulkan lagi
+    riwayat = (
+        "\n".join(f"- {m}" for m in (sudah + acc.mem)[:MEMORY_PROMPT_MAX]) or "- (belum ada)"
+    )
+    istirahat = ", ".join(sorted({f for f in (c.get("keluarga") for c in acc.chosen) if f}))
+    fam_rest = ", ".join(acc.recent_fam_names)
+    daftar_area = "\n".join(f"- {a}" for a in areas)
+
+    prompt = f"""Kamu editor konten akun "{brand_name}".
+Persona: {persona}
+
+TUGAS: usulkan {n} SUBJEK konten berbeda-beda, berupa {jenis}.
+
+Area inspirasi pekan ini (ambil yang beragam, boleh di luar daftar):
+{daftar_area}
+
+RIWAYAT SUBJEK YANG SUDAH PERNAH DIBAHAS (jangan ulangi, jangan usulkan yang sama
+ATAU sekeluarga/sangat mirip dengannya, walau sudut pandangnya berbeda):
+{riwayat}
+
+KELUARGA YANG SEDANG ISTIRAHAT (jangan usulkan dalam beberapa pekan ini): {fam_rest or '-'}
+Sudah terpilih di putaran ini: {istirahat or '-'}
+
+ATURAN:
+- Satu subjek = SATU benda/mekanisme/kasus/legenda yang spesifik (bukan topik luas).
+- Setiap subjek harus dari "keluarga" yang BERBEDA satu sama lain.
+- Hanya subjek yang kamu yakin benar-benar ada dan banyak sumbernya. Jangan mengarang.
+- Bukan berita, bisnis, tokoh/selebriti, produk/merek, listicle, atau definisi umum.
+
+Kembalikan HANYA JSON array, tiap elemen:
+{{"entitas": "1-4 kata huruf kecil", "keluarga": "1-3 kata huruf kecil",
+  "judul": "judul menarik Bahasa Indonesia, maks 80 karakter, tanpa tanda tanya/kutip",
+  "cari": "kata kunci pencarian fakta, 3-8 kata (boleh Inggris)"}}"""
+
+    parsed = _call_gemini_json(prompt)
+    if not isinstance(parsed, list):
+        print("      ⚠️ Gemini gagal mengusulkan subjek.")
+        return []
+
+    props = []
+    for it in parsed:
+        if not isinstance(it, dict):
+            continue
+        ent = str(it.get("entitas") or "").strip().lower()
+        judul = _clean_generated_title(str(it.get("judul") or ""))
+        fam = str(it.get("keluarga") or "").strip().lower()
+        cari = str(it.get("cari") or "").strip() or judul
+        if not ent or not judul:
+            continue
+        props.append(
+            {
+                "cand": {
+                    "topik": judul,
+                    "fakta_awal": "",
+                    "sumber_awal": "",
+                    "score": 1.0,
+                    "domain": "",
+                },
+                "judul": judul,
+                "entitas": ent,
+                "keluarga": fam,
+                "query": cari,
+                "restrict": False,
+            }
+        )
+    random.shuffle(props)
+    return props
+
+
+def _web_queries(is_urban: bool, areas_pool: list, brand_cfg: dict) -> list:
+    """Query cadangan yang BERUBAH tiap run (area acak + seed brand), bukan daftar tetap."""
+    areas = random.sample(areas_pool, k=min(3, len(areas_pool)))
+    if is_urban:
+        qs = [f"{_area_query(a)} kisah nyata" for a in areas]
+    else:
+        qs = [f"cara kerja {_area_query(a)}" for a in areas]
+    seeds = list(brand_cfg.get("topic_seed_queries") or [])
+    random.shuffle(seeds)
+    return qs + seeds[:2]
+
+
+def _bank_entity(judul: str) -> str:
+    t = re.sub(
+        r"^(cara kerja|misteri hilangnya|misteri pembunuhan|misteri|insiden|kisah)\s+",
+        "",
+        judul.strip(),
+        flags=re.IGNORECASE,
+    )
+    return t.lower()
 
 
 # ==========================================
 # FUNGSI UTAMA
 # ==========================================
 def _discover_topics(
-    tavily_client, engine_name, brand_name, persona, past_topics, past_entities
+    tavily_client, engine_name, brand_name, persona, memory, brand_cfg
 ):
     """
-    Cari topik secara berlapis sampai NUM_DAYS (+ RESERVE) terpenuhi:
-      Putaran 1 'ketat'  : skor normal, discovery basic, domain inti.
-      Putaran 2 'longgar': skor dilonggarkan, advanced, domain tambahan.
-      Putaran 3 (opsional): bank cadangan kecil (USE_EMERGENCY_BANK), ditandai bank=True.
+    Cari topik berlapis sampai NUM_DAYS (+ RESERVE) terpenuhi:
+      1. IDEASI : Gemini mengusulkan subjek spesifik dari area acak, dipagari riwayat 1 tahun.
+      2. WEB    : (hanya bila kurang) pencarian web dengan query berputar + seleksi Gemini.
+      3. BANK   : (hanya bila masih kurang) bank cadangan, tetap lewat pagar yang sama.
     Return (chosen, all_domains).
     """
     is_urban = engine_name == "urban_stories"
     domains = URBAN_DOMAINS if is_urban else TECH_DOMAINS
     extra = URBAN_EXTRA_DOMAINS if is_urban else TECH_EXTRA_DOMAINS
-    queries = URBAN_QUERIES if is_urban else TECH_QUERIES
     all_domains = list(dict.fromkeys(domains + extra))
+    areas_pool = URBAN_AREAS if is_urban else TECH_AREAS
 
-    rounds = [
-        dict(
-            name="ketat",
-            domains=domains,
-            min_score=MIN_SCORE,
-            depth="basic",
-            max_results=5,
-            pool_target=15,
-        ),
-        dict(
-            name="longgar",
-            domains=all_domains,
-            min_score=MIN_SCORE * RELAX_FACTOR,
-            depth="advanced",
-            max_results=15,
-            pool_target=POOL_TARGET + 15,
-        ),
-    ]
+    acc = _Accepter(memory)
+    need = NUM_DAYS + RESERVE
 
-    chosen, seen_urls = [], set()
-
-    for rnd in rounds:
-        if len(chosen) >= NUM_DAYS:
+    # ---- Putaran 1: ideasi
+    for attempt in range(1, IDEATE_ATTEMPTS + 1):
+        if len(acc.chosen) >= need:
             break
-        print(
-            f"   🔁 Putaran '{rnd['name']}' (butuh {NUM_DAYS - len(chosen)} topik lagi)"
-        )
-        blocked_titles = past_topics + [c["judul"] for c in chosen]
-        pool = _collect_pool(
-            tavily_client,
-            queries,
-            rnd["domains"],
-            blocked_titles,
-            past_entities,
-            seen_urls,
-            rnd["min_score"],
-            rnd["depth"],
-            rnd["max_results"],
-            rnd["pool_target"],
-        )
-        print(f"   📦 Pool putaran '{rnd['name']}': {len(pool)} kandidat.")
-        new = _select_topics(
-            brand_name,
-            persona,
-            engine_name,
-            pool,
-            blocked_titles,
-            [c["entitas"] for c in chosen],
-            NUM_DAYS + RESERVE - len(chosen),
-            past_topics,
-        )
-        chosen.extend(new)
+        areas = random.sample(areas_pool, k=min(8, len(areas_pool)))
+        print(f"   💡 Ideasi #{attempt} (butuh {need - len(acc.chosen)} subjek lagi)")
+        props = _ideate(brand_name, persona, engine_name, acc, areas, IDEATE_N)
+        print(f"      Gemini mengusulkan {len(props)} subjek.")
+        _screen_and_accept(acc, props, need - len(acc.chosen))
 
-    # Putaran 3: bank cadangan (jaring pengaman terakhir)
-    if len(chosen) < NUM_DAYS and USE_EMERGENCY_BANK:
+    # ---- Putaran 2: pencarian web (cadangan)
+    if len(acc.chosen) < NUM_DAYS:
+        rounds = [
+            dict(name="ketat", domains=domains, min_score=MIN_SCORE, depth="basic",
+                 max_results=5, pool_target=15),
+            dict(name="longgar", domains=all_domains, min_score=MIN_SCORE * RELAX_FACTOR,
+                 depth="advanced", max_results=15, pool_target=POOL_TARGET + 15),
+        ]
+        seen_urls = set()
+        for rnd in rounds:
+            if len(acc.chosen) >= NUM_DAYS:
+                break
+            print(f"   🔁 Web '{rnd['name']}' (butuh {NUM_DAYS - len(acc.chosen)} topik lagi)")
+            queries = _web_queries(is_urban, areas_pool, brand_cfg)
+            blocked = acc.mem + [c["judul"] for c in acc.chosen]
+            pool = _collect_pool(
+                tavily_client, queries, rnd["domains"], blocked, acc.mem, seen_urls,
+                rnd["min_score"], rnd["depth"], rnd["max_results"], rnd["pool_target"],
+            )
+            print(f"   📦 Pool '{rnd['name']}': {len(pool)} kandidat.")
+            props = _select_topics(
+                brand_name, persona, engine_name, pool, acc.mem, need - len(acc.chosen) + 3
+            )
+            _screen_and_accept(acc, props, need - len(acc.chosen))
+
+    # ---- Putaran 3: bank cadangan
+    if len(acc.chosen) < NUM_DAYS and USE_EMERGENCY_BANK:
         bank = list(URBAN_EMERGENCY_BANK if is_urban else TECH_EMERGENCY_BANK)
         random.shuffle(bank)
-        print(f"   🛟 Masih kurang {NUM_DAYS - len(chosen)}; memakai bank cadangan.")
+        print(f"   🛟 Masih kurang {NUM_DAYS - len(acc.chosen)}; memakai bank cadangan.")
         for judul in bank:
-            if len(chosen) >= NUM_DAYS:
+            if len(acc.chosen) >= NUM_DAYS:
                 break
-            if _is_duplicate(judul, "", past_topics + [c["judul"] for c in chosen]):
-                continue
-            chosen.append(
-                {
-                    "cand": {
-                        "topik": judul,
-                        "fakta_awal": "",
-                        "sumber_awal": "",
-                        "score": 0.0,
-                        "domain": "",
-                    },
-                    "judul": judul,
-                    "entitas": judul,
-                    "bank": True,
-                }
-            )
+            p = {
+                "cand": {"topik": judul, "fakta_awal": "", "sumber_awal": "",
+                         "score": 0.0, "domain": ""},
+                "judul": judul,
+                "entitas": _bank_entity(judul),
+                "keluarga": "",
+                "query": judul,
+                "restrict": False,
+                "bank": True,
+            }
+            if acc.accept(p) is None:
+                print(f"      🛟 Bank: {judul}")
 
-    return chosen, all_domains
+    return acc.chosen, all_domains
+
+
+def _alert(tg_token, tg_chat, text):
+    if DRY_RUN:
+        return
+    try:
+        tg_bot.send_text_message(tg_token, tg_chat, text)
+    except Exception:
+        pass
+
+
+def _plan_dates(brand_id: str, start_date: date) -> tuple:
+    """Daftar tanggal bebas dalam jendela NUM_DAYS (tanggal yang sudah punya ide
+    non-pending, mis. 'written', tidak ditimpa)."""
+    window = [(start_date + timedelta(days=i)).isoformat() for i in range(NUM_DAYS)]
+    rows = (
+        db.supabase.table("content_ideas")
+        .select("tanggal_rencana, status")
+        .eq("brand_id", brand_id)
+        .in_("tanggal_rencana", window)
+        .neq("status", "pending")
+        .execute()
+        .data
+        or []
+    )
+    taken = {str(r["tanggal_rencana"]) for r in rows}
+    return window, [d for d in window if d not in taken]
 
 
 def main():
     mode = " [DRY-RUN]" if DRY_RUN else ""
-    print(f"🕵️ [RESEARCHER] Memulai riset (putaran berlapis){mode}...")
+    print(f"🕵️ [RESEARCHER] Memulai riset (ideasi + memori){mode}...")
     start_date = get_start_date()
     print(f"📅 Target: {NUM_DAYS} hari mulai {start_date.isoformat()}.")
 
@@ -975,77 +1482,79 @@ def main():
     target_brand = os.environ.get("TARGET_BRAND", "").strip()
     if target_brand:
         brands = [b for b in brands if b["brand_name"].lower() == target_brand.lower()]
+
     for brand in brands:
         brand_name = brand["brand_name"]
         brand_id = brand["id"]
         tg_token = brand["tg_bot_token"]
         tg_chat = brand["tg_chat_id"]
         engine_name = brand.get("engine", "tech_bapak")
-        kategori = (
-            "true_mystery" if engine_name == "urban_stories" else "info_teknologi"
-        )
+        kategori = "true_mystery" if engine_name == "urban_stories" else "info_teknologi"
 
         print(f"\n--- Meriset untuk Brand: {brand_name} ({engine_name}) ---")
 
-        history = db.get_recent_content_history(brand_id) or {}
-        past_topics = list(history.get("topics", []))
+        # 0. Memori: gagal baca = berhenti (jangan meriset tanpa ingatan)
+        try:
+            memory = _load_memory(brand_id, start_date.isoformat())
+        except Exception as e:
+            print(f"   ❌ Gagal memuat memori topik: {e}")
+            _alert(
+                tg_token, tg_chat,
+                f"🚨 <b>Riset DIBATALKAN ({brand_name})</b>\n"
+                f"Gagal membaca riwayat topik: {str(e)[:150]}",
+            )
+            continue
+        print(
+            f"   🧠 Memori: {len(memory['labels'])} subjek "
+            f"({len(memory['recent_families'])} keluarga sedang istirahat)."
+        )
 
-        # 1-2. Discovery berlapis + seleksi
+        # 1-2. Ideasi + seleksi
         chosen, all_domains = _discover_topics(
-            tavily_client,
-            engine_name,
-            brand_name,
-            brand.get("persona_prompt", ""),
-            past_topics,
-            past_topics,
+            tavily_client, engine_name, brand_name,
+            brand.get("persona_prompt", ""), memory, db.get_brand_config(brand),
         )
         if not chosen:
             print("   ❌ Tidak ada topik, brand dilewati.")
-            if not DRY_RUN:
-                try:
-                    tg_bot.send_text_message(
-                        tg_token,
-                        tg_chat,
-                        f"🚨 <b>Riset GAGAL ({brand_name})</b>\n"
-                        "Tidak ada topik yang lolos. Konten 7 hari ke depan perlu diisi manual.",
-                    )
-                except Exception:
-                    pass
+            _alert(
+                tg_token, tg_chat,
+                f"🚨 <b>Riset GAGAL ({brand_name})</b>\n"
+                "Tidak ada topik yang lolos. Konten 7 hari ke depan perlu diisi manual.",
+            )
             continue
 
-        # 3. Fakta mendalam + ringkasan. Topik cadangan (reserve) dipakai
-        #    otomatis jika pendalaman fakta suatu topik gagal.
+        # 3. Fakta mendalam + ringkasan; cadangan menggantikan topik yang gagal
         ideas, bank_used = [], []
         for item in chosen:
             if len(ideas) >= NUM_DAYS:
                 break
             topik = item["judul"]
-            print(
-                f"   🔍 Mendalami: '{topik[:50]}'{' [BANK]' if item.get('bank') else ''}"
-            )
+            print(f"   🔍 Mendalami: '{topik[:50]}'{' [BANK]' if item.get('bank') else ''}")
             try:
                 raw_texts, sumber_urls = _gather_facts(
-                    tavily_client, topik, item["cand"], all_domains
+                    tavily_client,
+                    item.get("query") or topik,
+                    item["cand"],
+                    all_domains if item.get("restrict") else None,
                 )
-                if not raw_texts:
-                    print(
-                        "      ⏭️ Tidak ada fakta layak, topik dilewati (diganti cadangan)."
-                    )
+                if not raw_texts or sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
+                    print("      ⏭️ Fakta tidak cukup, topik dilewati (diganti cadangan).")
                     continue
 
                 print("      🧠 Merangkum...")
                 fakta_inti = _summarize_with_gemini(topik, raw_texts)
-                ideas.append(
-                    {
-                        "brand_id": brand_id,
-                        "tanggal_rencana": None,  # diisi setelah semua sukses
-                        "kategori": kategori,
-                        "topik_kasar": topik,
-                        "fakta_inti": fakta_inti,
-                        "sumber_urls": list(dict.fromkeys(u for u in sumber_urls if u)),
-                        "status": "pending",
-                    }
-                )
+                idea = {
+                    "brand_id": brand_id,
+                    "tanggal_rencana": None,
+                    "kategori": kategori,
+                    "topik_kasar": topik,
+                    "fakta_inti": fakta_inti,
+                    "sumber_urls": list(dict.fromkeys(u for u in sumber_urls if u)),
+                    "status": "pending",
+                    "entitas": item["entitas"],
+                    "keluarga": item.get("keluarga", ""),
+                }
+                ideas.append(idea)
                 if item.get("bank"):
                     bank_used.append(topik)
                 print("      ✅ Berhasil.")
@@ -1054,43 +1563,65 @@ def main():
 
         if not ideas:
             print("   ❌ Semua pendalaman gagal, brand dilewati.")
+            _alert(
+                tg_token, tg_chat,
+                f"🚨 <b>Riset GAGAL ({brand_name})</b>\nSemua pendalaman fakta gagal.",
+            )
             continue
 
-        # Tanggal diberikan SETELAH sukses: hari kosong (jika ada) selalu di ujung minggu,
-        # bukan bolong di tengah.
+        # Tanggal: hanya hari yang belum punya ide non-pending; hari kosong di ujung.
+        window, free_dates = _plan_dates(brand_id, start_date)
         random.shuffle(ideas)
-        for i, idea in enumerate(ideas):
-            idea["tanggal_rencana"] = (start_date + timedelta(days=i)).isoformat()
-
-        missing = [
-            (start_date + timedelta(days=i)).isoformat()
-            for i in range(len(ideas), NUM_DAYS)
-        ]
+        ideas = ideas[: len(free_dates)]
+        for idea, d in zip(ideas, free_dates):
+            idea["tanggal_rencana"] = d
+        missing = free_dates[len(ideas):]
         if missing:
             print(f"   ⚠️ Hari belum terisi: {', '.join(missing)}")
 
         # 4. Simpan
         if DRY_RUN:
             print("   🧪 DRY-RUN: tidak menulis ke DB/Telegram. Hasil:")
-            for idea in ideas:
-                print(f"      {idea['tanggal_rencana']}  {idea['topik_kasar']}")
+            for idea in sorted(ideas, key=lambda i: i["tanggal_rencana"]):
+                print(
+                    f"      {idea['tanggal_rencana']}  {idea['topik_kasar']}"
+                    f"   <{idea['entitas']} | {idea['keluarga'] or '-'}>"
+                )
             if bank_used:
                 print(f"      (dari bank cadangan: {bank_used})")
             continue
 
         try:
-            dates = [idea["tanggal_rencana"] for idea in ideas]
-            db.supabase.table("content_ideas").delete().eq("brand_id", brand_id).in_(
-                "tanggal_rencana", dates
-            ).execute()
-            db.supabase.table("content_ideas").insert(ideas).execute()
-            print(f"   ✅ {len(ideas)} ide disimpan.")
+            dates = [i["tanggal_rencana"] for i in ideas]
+            # HANYA hapus ide 'pending'; ide 'written' adalah riwayat dan tidak boleh hilang.
+            db.supabase.table("content_ideas").delete().eq("brand_id", brand_id).eq(
+                "status", "pending"
+            ).in_("tanggal_rencana", window).execute()
+
+            rows = ideas
+            if not _COLS_OK:
+                rows = [
+                    {k: v for k, v in i.items() if k not in ("entitas", "keluarga")}
+                    for i in ideas
+                ]
+            try:
+                db.supabase.table("content_ideas").insert(rows).execute()
+            except Exception as e_ins:
+                if _COLS_OK and ("entitas" in str(e_ins) or "keluarga" in str(e_ins)):
+                    rows = [
+                        {k: v for k, v in i.items() if k not in ("entitas", "keluarga")}
+                        for i in ideas
+                    ]
+                    db.supabase.table("content_ideas").insert(rows).execute()
+                else:
+                    raise
+            print(f"   ✅ {len(ideas)} ide disimpan untuk {', '.join(sorted(dates))}.")
 
             msg = f"🕵️ <b>Riset Selesai ({brand_name})</b>\n{len(ideas)} topik siap."
+            if not _COLS_OK:
+                msg += "\n⚠️ Kolom entitas/keluarga belum dimigrasi (memori kurang akurat)."
             if bank_used:
-                msg += f"\n🛟 {len(bank_used)} topik dari bank cadangan: " + "; ".join(
-                    bank_used
-                )
+                msg += f"\n🛟 {len(bank_used)} topik dari bank cadangan: " + "; ".join(bank_used)
             if missing:
                 msg += (
                     f"\n⚠️ <b>{len(missing)} hari BELUM terisi</b>: "
