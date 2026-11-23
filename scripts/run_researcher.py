@@ -840,7 +840,9 @@ def get_start_date() -> date:
 # ==========================================
 # FUNGSI UTAMA
 # ==========================================
-def _discover_topics(tavily_client, engine_name, brand_name, persona, past_topics):
+def _discover_topics(
+    tavily_client, engine_name, brand_name, persona, past_topics, past_entities
+):
     """
     Cari topik secara berlapis sampai NUM_DAYS (+ RESERVE) terpenuhi:
       Putaran 1 'ketat'  : skor normal, discovery basic, domain inti.
