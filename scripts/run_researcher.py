@@ -522,6 +522,7 @@ def _collect_pool(
     queries: list,
     domains: list,
     blocked_titles: list,
+    past_entities: list,
     seen_urls: set,
     min_score: float,
     depth: str,
@@ -598,6 +599,8 @@ def _collect_pool(
                 reason = "mirip riwayat/terpilih"
             if not reason and _is_duplicate(title, url, pool):
                 reason = "mirip kandidat lain"
+            if not reason and _is_duplicate(title, url, past_entities):
+                reason = "mirip entitas riwayat"
 
             if reason:
                 rejected[reason] = rejected.get(reason, 0) + 1
@@ -884,6 +887,7 @@ def _discover_topics(tavily_client, engine_name, brand_name, persona, past_topic
             queries,
             rnd["domains"],
             blocked_titles,
+            past_entities,
             seen_urls,
             rnd["min_score"],
             rnd["depth"],
@@ -969,6 +973,7 @@ def main():
             engine_name,
             brand_name,
             brand.get("persona_prompt", ""),
+            past_topics,
             past_topics,
         )
         if not chosen:
