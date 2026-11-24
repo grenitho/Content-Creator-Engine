@@ -420,7 +420,7 @@ BLOCKED_DOMAINS = (
 TECH_FORMATS = {
     "cara_kerja": ("cara kerja satu benda/mekanisme", "Cara Kerja Turbocharger"),
     "asal_usul": ("kisah penemuan atau asal-usul suatu teknologi", "Kisah Penemuan Microwave dari Cokelat yang Meleleh"),
-    "insiden": ("kegagalan/insiden rekayasa yang terdokumentasi", "Insiden Mars Climate Orbiter yang Hilang karena Salah Satuan"),
+    "insiden": ("kegagalan teknologi yang terdokumentasi (bug perangkat lunak, kesalahan perangkat/elektronik); BUKAN bencana industri atau tragedi dengan korban", "Insiden Mars Climate Orbiter yang Hilang karena Salah Satuan"),
     "proses_produksi": ("bagaimana sesuatu dibuat/diproduksi", "Bagaimana Kaca Layar Ponsel Dibuat Sangat Kuat"),
     "alasan_desain": ("alasan di balik desain yang tampak aneh", "Alasan Jendela Pesawat Dibuat Berbentuk Lonjong"),
     "mitos_fakta": ("meluruskan mitos populer tentang suatu teknologi", "Mitos dan Fakta Mengisi Daya Ponsel Semalaman"),
@@ -867,6 +867,8 @@ def _select_topics(
             "tertentu. VARIASIKAN sudutnya (cara kerja, kisah penemuan, insiden rekayasa, "
             "proses produksi, alasan desain, mitos & fakta, beda dua teknologi, teknologi "
             "yang ditinggalkan, fakta ekstrem); jangan semuanya 'cara kerja'. "
+            "HANYA teknologi sehari-hari (gadget, elektronik, komputer/internet, kendaraan sisi teknis, "
+            "peralatan rumah); BUKAN bangunan/material, bencana industri, kimia, pertanian, bisnis. "
             "Bukan berita bisnis, bukan promosi, bukan materi umum/slide."
         )
         gaya_judul = "judul pernyataan yang menarik (bukan pertanyaan, tanpa kata 'vs'); maks 80 karakter"
@@ -1058,20 +1060,20 @@ TECH_AREAS = [
     "audio, mikrofon, dan speaker",
     "sensor dan alat ukur",
     "perangkat medis dan diagnostik",
-    "alat pertanian dan alat berat",
-    "konstruksi dan infrastruktur",
-    "pengolahan air dan limbah",
-    "pemurnian material dan pertambangan",
-    "manufaktur dan pencetakan",
-    "robot dan otomasi pabrik",
+    "game, konsol, dan perangkat VR",
+    "jaringan internet, router, dan wifi",
+    "listrik rumah, stopkontak, dan peralatan listrik",
+    "memori, prosesor, dan cara komputer memproses data",
+    "printer, scanner, dan mesin fotokopi",
+    "mesin otomatis sehari-hari (robot vakum, ATM, mesin tiket)",
     "identifikasi dan keamanan (sidik jari, barcode, RFID)",
     "mesin pembayaran dan perangkat kasir",
     "ponsel dan perangkat wearable",
     "sejarah penemuan alat sehari-hari",
-    "material unik (kaca, baja, karet, plastik)",
-    "peringatan cuaca dan kebencanaan",
-    "lift, eskalator, dan sistem gedung",
-    "transportasi publik dan sinyal kereta",
+    "kabel, charger, dan colokan",
+    "navigasi, peta digital, dan pelacak lokasi",
+    "perangkat rumah pintar (CCTV, bel pintu, smart lock)",
+    "pembayaran nirkontak dan kartu elektronik (NFC, e-money)",
     "alat musik elektronik dan perekam suara",
 ]
 
@@ -1097,6 +1099,21 @@ URBAN_AREAS = [
     "rumah atau hotel berhantu terkenal",
     "bencana dengan kejanggalan yang tak terjelaskan",
 ]
+
+TECH_SCOPE = (
+    "LINGKUP AKUN: teknologi yang dipakai atau ditemui orang awam sehari-hari: gadget dan elektronik, "
+    "komputer, internet dan jaringan, perangkat lunak, kendaraan (sisi mesin/elektronik), peralatan "
+    "rumah tangga, listrik rumah, komunikasi, navigasi, perangkat medis populer.\n"
+    "DI LUAR LINGKUP (jangan usulkan): bangunan/material/interior/arsitektur, bencana industri atau "
+    "tragedi dengan korban, kimia/pertanian/pertambangan, bisnis/ekonomi/politik, olahraga, "
+    "kesehatan non-perangkat, budaya atau sejarah umum."
+)
+# Kata yang hampir pasti menandakan topik bencana/tragedi (bukan nada akun teknologi).
+_TECH_OFFTOPIC = re.compile(
+    r"\b(?:bencana|tragedi|korban|kebocoran|ledakan|kebakaran|banjir|gempa|tsunami|"
+    r"bhopal|chernobyl|fukushima|titanic|pembunuhan|perang)\b",
+    re.IGNORECASE,
+)
 
 URBAN_KIND = "kasus atau legenda NYATA yang terdokumentasi dan punya nama tempat/tahun/saksi"
 
@@ -1266,6 +1283,8 @@ class _Accepter:
         if _is_duplicate(judul, "", self.mem + titles):
             return "judul mirip riwayat/terpilih"
         fmt = p.get("format", "")
+        if fmt and _TECH_OFFTOPIC.search(judul):
+            return "di luar lingkup teknologi (bencana/tragedi)"
         if fmt:
             cap = MAX_CARA_KERJA if fmt == "cara_kerja" else MAX_PER_FORMAT
             if sum(1 for c in self.chosen if c.get("format") == fmt) >= cap:
@@ -1335,6 +1354,51 @@ Kembalikan HANYA JSON array berisi nomor yang harus digugurkan, contoh: [2, 5]. 
     return kept
 
 
+def _scope_filter(items: list, notes: list = None) -> list:
+    """Satu panggilan Gemini: gugurkan kandidat yang di luar lingkup teknologi akun."""
+    if not items:
+        return items
+    cand = "\n".join(f"{i + 1}. {it['entitas']} :: {it['judul']}" for i, it in enumerate(items))
+    prompt = f"""Kamu penjaga lingkup akun konten teknologi.
+
+{TECH_SCOPE}
+
+KANDIDAT:
+{cand}
+
+TUGAS: sebutkan nomor kandidat yang DI LUAR LINGKUP. Kandidat yang pada dasarnya membahas
+bangunan, material, bencana/tragedi, kimia, pertanian, bisnis, atau budaya harus digugurkan.
+Kandidat yang benar-benar tentang cara kerja/sejarah/masalah sebuah perangkat atau sistem teknologi
+sehari-hari dibiarkan.
+
+Kembalikan HANYA JSON array berisi nomor yang digugurkan, contoh: [2, 5]. Jika semua sesuai: []"""
+    res = _as_list(_call_gemini_json(prompt))
+    if res is None:
+        if notes is not None:
+            notes.append("penjaga lingkup gagal (dilewati)")
+        return items
+    drop = set()
+    for x in res:
+        try:
+            drop.add(int(x))
+        except (TypeError, ValueError):
+            continue
+    if len(items) >= 6 and len(drop) >= 0.9 * len(items):
+        print(f"   ⚠️ Penjaga lingkup menggugurkan {len(drop)}/{len(items)}; diabaikan.")
+        if notes is not None:
+            notes.append(f"penjaga lingkup menggugurkan {len(drop)}/{len(items)} (diabaikan)")
+        return items
+    kept = []
+    for i, it in enumerate(items, 1):
+        if i in drop:
+            print(f"      🧭 Di luar lingkup: {it['judul'][:55]}")
+            if notes is not None:
+                notes.append(f"di luar lingkup: {it['judul'][:40]}")
+        else:
+            kept.append(it)
+    return kept
+
+
 def _screen_and_accept(acc: _Accepter, proposals: list, limit: int) -> list:
     """Pagar Python -> pemeriksa semantik -> penerimaan berurutan (aturan keluarga)."""
     ok = []
@@ -1347,6 +1411,8 @@ def _screen_and_accept(acc: _Accepter, proposals: list, limit: int) -> list:
             continue
         ok.append(p)
     ok = _semantic_filter(ok, acc.mem, acc.notes)
+    if any(p.get("format") for p in ok):  # hanya akun teknologi
+        ok = _scope_filter(ok, acc.notes)
     added = []
     for p in ok:
         if len(added) >= limit:
@@ -1385,7 +1451,7 @@ def _ideate(brand_name, persona, engine_name, acc: _Accepter, areas: list, n: in
             '  "cari": "kata kunci pencarian fakta, 3-8 kata (boleh Inggris)"}'
         )
     else:
-        jenis = "benda/mekanisme/penemuan teknologi yang spesifik"
+        jenis = "benda/mekanisme/penemuan teknologi sehari-hari yang spesifik\n\n" + TECH_SCOPE
         blok_format = "FORMAT KONTEN (WAJIB divariasikan):\n" + "\n".join(
             f'- {k}: {desk} (contoh judul: "{contoh}")'
             for k, (desk, contoh) in TECH_FORMATS.items()
@@ -1707,12 +1773,16 @@ def main():
             topik = item["judul"]
             print(f"   🔍 Mendalami: '{topik[:50]}'{' [BANK]' if item.get('bank') else ''}")
             try:
+                qy = item.get("query") or topik
+                # Sumber berkualitas dulu (whitelist); hanya bila kurang baru tanpa batas domain.
                 raw_texts, sumber_urls = _gather_facts(
-                    tavily_client,
-                    item.get("query") or topik,
-                    item["cand"],
-                    all_domains if item.get("restrict") else None,
+                    tavily_client, qy, item["cand"], all_domains
                 )
+                if not item.get("restrict") and sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
+                    print("      ↪️ Sumber whitelist kurang; mencoba tanpa batas domain.")
+                    raw_texts, sumber_urls = _gather_facts(
+                        tavily_client, qy, item["cand"], None
+                    )
                 if not raw_texts or sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
                     print("      ⏭️ Fakta tidak cukup, topik dilewati (diganti cadangan).")
                     continue
