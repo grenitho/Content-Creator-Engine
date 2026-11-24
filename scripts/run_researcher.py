@@ -45,7 +45,7 @@ POOL_TARGET = 25  # ukuran pool kandidat sebelum seleksi Gemini
 SEARCH_MAX_RESULTS = 10  # hasil per query discovery
 MIN_SCORE = float(os.environ.get("RESEARCH_MIN_SCORE", "0.35"))  # skor Tavily minimum
 DUP_THRESHOLD = 0.6  # ambang kemiripan token (Jaccard)
-DRY_RUN = "--dry-run" in sys.argv
+DRY_RUN = "--dry-run" in sys.argv or os.environ.get("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
 RESERVE = 2  # topik cadangan jika pendalaman fakta suatu topik gagal
 
 # --- Memori & ideasi (baru) ---
@@ -1613,8 +1613,19 @@ def _plan_dates(brand_id: str, start_date: date) -> tuple:
 
 
 def main():
+    global NUM_DAYS
     mode = " [DRY-RUN]" if DRY_RUN else ""
     print(f"🕵️ [RESEARCHER] Memulai riset (ideasi + memori){mode}...")
+
+    # 'this_week' = dari HARI INI sampai MINGGU pekan ini (sesuai label di workflow).
+    # Dilewati bila NUM_DAYS atau PLAN_START_DATE diatur eksplisit.
+    if (
+        os.environ.get("PLAN_MODE", "").strip() == "this_week"
+        and not os.environ.get("NUM_DAYS")
+        and not os.environ.get("PLAN_START_DATE")
+    ):
+        NUM_DAYS = 7 - db.today_local().weekday()  # Senin=7 ... Minggu=1
+
     start_date = get_start_date()
     print(f"📅 Target: {NUM_DAYS} hari mulai {start_date.isoformat()}.")
 

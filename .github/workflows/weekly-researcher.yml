@@ -10,7 +10,17 @@ on:
         default: 'next_week'
         options:
           - next_week      # Default: 7 hari MINGGU DEPAN
-          - this_week      # Dari HARI INI sampai Minggu ini saja
+          - this_week      # Dari HARI INI sampai MINGGU pekan ini
+      dry_run:
+        description: 'Dry run: tampilkan hasil di log saja, TIDAK menulis ke database/Telegram'
+        required: false
+        type: boolean
+        default: false
+      brand:
+        description: 'Opsional: hanya satu brand (isi persis brand_name, mis. bapakgaptek). Kosong = semua brand'
+        required: false
+        type: string
+        default: ''
   # schedule:
   #   - cron: '0 3 * * 6' # Uncomment ini jika sudah stabil (Sabtu jam 10:00 WIB = 03:00 UTC)
 
@@ -48,4 +58,6 @@ jobs:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           LINKUP_API_KEY: ${{ secrets.LINKUP_API_KEY }}
           PLAN_MODE: ${{ github.event.inputs.mode }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TARGET_BRAND: ${{ github.event.inputs.brand }}
         run: python scripts/run_researcher.py
