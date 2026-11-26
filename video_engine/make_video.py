@@ -49,6 +49,13 @@ def main():
         with open(style_path, "r", encoding="utf-8") as f:
             style_data = json.load(f)
 
+    # Identitas brand (label atas, end card, warna). Tanpa file ini mesin memakai bawaan Bapak Gaptek.
+    brand_path = os.path.join(proyek_dir, "brand.json")
+    brand_data = {}
+    if os.path.exists(brand_path):
+        with open(brand_path, "r", encoding="utf-8") as f:
+            brand_data = json.load(f)
+
     scenes = script.get("scenes", [])
     num_scenes = len(scenes)
 
@@ -91,6 +98,8 @@ def main():
         "hook": script.get("hook", {}),
         "scenes": [],
     }
+    if brand_data:
+        config["brand"] = brand_data
 
     os.makedirs(config["work_dir"], exist_ok=True)
     os.makedirs(config["out_dir"], exist_ok=True)

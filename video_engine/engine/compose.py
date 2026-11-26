@@ -7,7 +7,17 @@ from . import overlays as O
 CATALOG = json.load(open(os.path.join(HERE, 'styles.json'), encoding='utf-8'))
 GAP, LAST_TAIL = 0.15, 0.75
 DEFAULT_BRAND = dict(tag='BAPAK GAPTEK', title='BAPAK GAPTEK', tagline='TEKNOLOGI ITU MUDAH', handle='@Bapak_Gaptek',
-                     follow='SIMPAN   \u00b7   BAGIKAN   \u00b7   FOLLOW')
+                     follow='SIMPAN   \u00b7   BAGIKAN   \u00b7   FOLLOW', color=None)
+
+def _parse_color(c):
+    """Warna brand opsional: '#RRGGBB' atau [r,g,b]. None/tidak valid -> None (pakai emas bawaan)."""
+    try:
+        if not c: return None
+        if isinstance(c, str):
+            c = c.strip().lstrip('#'); return tuple(int(c[k:k + 2], 16) for k in (0, 2, 4))
+        r, g, b = (int(x) for x in c); return tuple(max(0, min(255, v)) for v in (r, g, b))
+    except Exception:
+        return None
 
 # ====================================================================== style
 def resolve_style(sty):
@@ -56,6 +66,7 @@ def load_config(path):
     ST.input_dirs = cfg.get('input_dirs', ST.input_dirs)
     os.makedirs(ST.work, exist_ok=True); os.makedirs(ST.out, exist_ok=True)
     ST.brand = {**DEFAULT_BRAND, **cfg.get('brand', {})}; ST.hook = cfg.get('hook')
+    ST.brand['color'] = _parse_color(ST.brand.get('color'))
     ST.S = []
     for sc in cfg['scenes']:
         d = dict(sc); d['chips'] = [tuple(c) for c in sc.get('chips', [])]; ST.S.append(d)

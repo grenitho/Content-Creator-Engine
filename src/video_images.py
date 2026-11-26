@@ -1,6 +1,7 @@
 # src/video_images.py
 import os
 import time
+from typing import Optional
 from PIL import Image
 from . import image_gen
 
@@ -8,7 +9,9 @@ from . import image_gen
 _VIDEO_STATE = None
 
 
-def generate_video_image(prompt: str, out_path: str) -> str:
+def generate_video_image(
+    prompt: str, out_path: str, fallback_prompt: Optional[str] = None
+) -> str:
     """
     Generate gambar 9:16 (1080x1920) untuk video, menggunakan mesin Cloudflare
     multi-akun dari image_gen.py.
@@ -36,7 +39,7 @@ def generate_video_image(prompt: str, out_path: str) -> str:
         file_path=out_path,
         seed=seed,
         primary_state=_VIDEO_STATE,  # <-- Ini kuncinya!
-        fallback_prompt=None,
+        fallback_prompt=fallback_prompt,  # dipakai bila prompt utama ditolak moderasi
     )
 
     if not provider:

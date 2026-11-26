@@ -2,6 +2,8 @@
 import os
 import re
 import time
+import difflib
+from typing import Optional
 from google import genai
 from google.genai import types
 from . import video_schema
@@ -89,6 +91,287 @@ def _validate_numbers(script: video_schema.VideoScript, fakta_inti: list) -> lis
     return errors
 
 
+
+# ==========================================
+# ART DIRECTOR: PROMPT GAMBAR YANG SESUAI NASKAH (tahap 2)
+# ==========================================
+# Naskah (tahap 1) hanya menulis prompt_gambar sambil lalu, tanpa gaya akun dan tanpa kontinuitas.
+# Tahap ini memakai naskah FINAL + fakta untuk menulis ulang semua prompt gambar secara terstruktur,
+# memvalidasinya dengan kode, lalu menyusun prompt akhir (subjek di depan, gaya di belakang).
+VISUAL_MIN_WORDS = int(os.environ.get("VIDEO_SCENE_MIN_WORDS") or "22")
+VISUAL_MAX_WORDS = int(os.environ.get("VIDEO_SCENE_MAX_WORDS") or "70")
+VISUAL_SIMILARITY_LIMIT = 0.7
+VISUAL_CORE_RATIO = 0.5  # minimal separuh adegan menampilkan subjek inti
+
+VISUAL_PROFILES = {
+    "story": {
+        "label": "misteri / urban legend",
+        "style": (
+            "analog 35mm film photograph, found footage horror aesthetic, heavy film grain, "
+            "desaturated muted color palette, low-key lighting, deep shadows, thick fog, "
+            "slight vignette, shot from a distance"
+        ),
+    },
+    "tech": {
+        "label": "teknologi edukasi",
+        "style": (
+            "realistic editorial photograph, natural lighting, true-to-life colors and textures, "
+            "shallow depth of field, documentary feel"
+        ),
+    },
+}
+VIDEO_TAIL = (
+    ", vertical 9:16, subject in the upper two thirds, empty dark lower third for subtitles, "
+    "no people, no text, no numbers, no signs, no logos, no watermarks"
+)
+
+_STORY_HINT = re.compile(r"misteri|horor|urban|legenda|storyteller|dokumenter|angker|kutukan", re.IGNORECASE)
+_PEOPLE_WORDS = re.compile(
+    r"\b(?:person|people|man|men|woman|women|child|children|boy|girl|face|faces|hands?|silhouettes?|"
+    r"figures?|crowd|villagers?|hikers?|tourists?|scientists?|researchers?|workers?|elderly|humans?|bapak)\b",
+    re.IGNORECASE,
+)
+_TEXT_WORDS = re.compile(
+    r"\b(?:text|words?|letters?|labels?|captions?|typography|written|inscriptions?|subtitles?|signs?|"
+    r"logos?|watermarks?|numbers?|digits?|markings?)\b",
+    re.IGNORECASE,
+)
+_INTI_STOP = {"with", "from", "that", "this", "over", "into", "above", "below", "near", "light"}
+
+
+def resolve_visual_profile(engine_profile: Optional[str], persona_prompt: str = "") -> str:
+    """Pakai engine_profile brand bila diberikan; bila tidak, tebak dari persona (cadangan)."""
+    if engine_profile in VISUAL_PROFILES:
+        return engine_profile
+    return "story" if _STORY_HINT.search(persona_prompt or "") else "tech"
+
+
+def _norm_words(s: str) -> list:
+    return re.sub(r"[^\w\s]", " ", (s or "").lower()).split()
+
+
+def _vcore(s) -> str:
+    return " ".join(p.strip() for p in (s.subjek, s.aksi, s.latar, s.kamera, s.cahaya) if p and p.strip())
+
+
+def _stem(w: str) -> str:
+    return w[:-1] if len(w) >= 4 and w.endswith("s") and not w.endswith("ss") else w  # orbs -> orb (jamak/tunggal setara)
+
+
+def _inti_tokens(subjek_inti: str) -> list:
+    words = re.findall(r"[a-z]+", (subjek_inti or "").lower())
+    keep = [w for w in words if len(w) >= 4 and w not in _INTI_STOP] or words
+    return [_stem(w) for w in keep]
+
+
+def _validate_visuals(plan: "video_schema.VisualPlan", script: "video_schema.VideoScript") -> list:
+    errors = []
+    n = len(script.scenes)
+    if len(plan.adegan) != n:
+        return [f"Jumlah adegan {len(plan.adegan)}; harus TEPAT {n} (satu per adegan VO, urut)."]
+
+    for name, val, mx in (("lokasi", plan.lokasi, 14), ("era_musim", plan.era_musim, 8), ("palet", plan.palet, 10)):
+        if not (val or "").strip():
+            errors.append(f"{name} wajib diisi.")
+        elif len(val.split()) > mx:
+            errors.append(f"{name} terlalu panjang ({len(val.split())} kata); maksimal {mx}.")
+    if not (plan.subjek_inti or "").strip():
+        errors.append("subjek_inti wajib diisi.")
+
+    tokens = _inti_tokens(plan.subjek_inti)
+    cores, inti_count = [], 0
+    allscenes = [(f"Adegan {i}", s, script.scenes[i - 1].text) for i, s in enumerate(plan.adegan, 1)]
+    allscenes.append(("Cover", plan.cover, None))
+    for label, s, vo in allscenes:
+        core = _vcore(s)
+        w = len(core.split())
+        if w < VISUAL_MIN_WORDS:
+            errors.append(f"{label} terlalu singkat ({w} kata); lengkapi subjek/aksi/latar/kamera/cahaya (min {VISUAL_MIN_WORDS}).")
+        elif w > VISUAL_MAX_WORDS:
+            errors.append(f"{label} terlalu panjang ({w} kata); maksimal {VISUAL_MAX_WORDS}.")
+        if _PEOPLE_WORDS.search(core):
+            errors.append(f"{label} memuat manusia/tangan/siluet. Aturan akun: tanpa sosok apa pun; tampilkan objek/lingkungan.")
+        if _TEXT_WORDS.search(core):
+            errors.append(f"{label} meminta tulisan/angka/tanda/logo di gambar. Model gambar tidak bisa menulis; ganti visual murni.")
+        kata = [k.strip() for k in s.kata_wajib if k and k.strip()]
+        low = core.lower()
+        if len(kata) < 2:
+            errors.append(f"{label}: kata_wajib minimal 2 kata benda Inggris.")
+        else:
+            missing = [k for k in kata if k.lower().split()[0] not in low]
+            if missing:
+                errors.append(f"{label}: kata_wajib {missing} harus benar-benar tertulis di subjek/aksi/latar.")
+        if vo is not None:  # adegan VO: gambar WAJIB berpijak pada kata di narasi
+            q = _norm_words(s.kutipan)
+            vo_text = " ".join(_norm_words(vo))
+            if len(q) < 2 or " ".join(q) not in vo_text:
+                errors.append(
+                    f"{label}: `kutipan` harus 2-5 kata berurutan yang DISALIN PERSIS dari teks VO adegan itu "
+                    f"(\"{vo[:70]}...\"), dan gambar harus menggambarkan bagian narasi tersebut."
+                )
+        if s.tampilkan_inti or label == "Cover":
+            if label != "Cover":
+                inti_count += 1
+            if tokens and not any(t in low for t in tokens):
+                errors.append(f"{label}: tampilkan_inti=true tetapi subjek_inti ({plan.subjek_inti}) tidak tertulis di gambar.")
+        for j, prev in enumerate(cores, 1):
+            if difflib.SequenceMatcher(None, low, prev.lower()).ratio() > VISUAL_SIMILARITY_LIMIT:
+                errors.append(f"{label} terlalu mirip adegan {j}; ubah subjek dan sudut kamera.")
+                break
+        cores.append(core)
+
+    # Aturan struktural DIDAHULUKAN agar tidak terpotong batas 6 butir umpan balik.
+    structural = []
+    need = max(1, int(n * VISUAL_CORE_RATIO + 0.999))
+    if inti_count < need:
+        structural.append(f"subjek_inti hanya tampil di {inti_count}/{n} adegan; minimal {need} (set tampilkan_inti=true dan gambarkan).")
+    if n and not plan.adegan[0].tampilkan_inti:
+        structural.append("Adegan 1 (hook) wajib menampilkan subjek_inti.")
+    return (structural + errors)[:6]
+
+
+def _build_visual_prompt(script, topik, fakta_inti, brand_name, profile_key, feedback="") -> str:
+    prof = VISUAL_PROFILES[profile_key]
+    vo = "\n".join(
+        f"{i}. {sc.text}" + (" [HOOK]" if i == 1 else "") for i, sc in enumerate(script.scenes, 1)
+    )
+    fakta = "\n".join(f"- {f}" for f in fakta_inti[:12])
+    return f"""Kamu ART DIRECTOR video pendek vertikal 9:16 untuk akun "{brand_name}" ({prof['label']}).
+Tiap adegan VO tampil sebagai SATU gambar layar penuh selama kalimatnya dibacakan. Tulis adegan gambar
+(untuk model text-to-image) yang SESUAI HARFIAH dengan narasinya.
+
+TOPIK: {topik}
+
+FAKTA (sumber detail visual: lokasi, bentuk, warna, bahan, kejadian):
+{fakta}
+
+NARASI ({len(script.scenes)} adegan):
+{vo}
+
+GAYA RENDER AKUN (SUDAH ditambahkan otomatis oleh kode; JANGAN menulisnya ulang, dan palet harus selaras dengannya):
+{prof['style']}
+
+LANGKAH 1 - BIBLE VISUAL (satu untuk seluruh video, agar semua gambar berkesinambungan):
+- subjek_inti: fenomena/objek/tempat inti cerita yang harus sering terlihat (spesifik, Inggris).
+- lokasi: lokasi nyata + ciri lanskap/arsitektur dari FAKTA. era_musim. palet.
+
+LANGKAH 2 - tiap adegan, TEPAT {len(script.scenes)} item urut, plus cover:
+1. `kutipan` = 2-5 kata berurutan yang DISALIN PERSIS dari teks VO adegan itu; gambar HARUS menggambarkan bagian narasi itu.
+2. Narasi berisi angka/tahun/statistik/nama lembaga -> pilih VISUAL PADANAN yang nyata dan terkait subjek_inti
+   (kondisi pada era itu, alat ukur/lokasi yang disebut, jejak kejadian). DILARANG benda acak yang tidak disebut
+   narasi (kontainer, pondok, jalan kosong, dan sebagainya).
+3. subjek_inti tampil (tampilkan_inti=true, dan tertulis di gambar) di MINIMAL separuh adegan; WAJIB di adegan 1 dan cover.
+4. Lokasi, era, dan palet konsisten di semua adegan (kontinuitas).
+5. TANPA manusia, wajah, tangan, atau siluet. TANPA tulisan/angka/tanda/logo di gambar.
+6. Tiap adegan beda sudut kamera dan komposisi. Subjek di sepertiga atas/tengah; sepertiga bawah gelap dan kosong untuk subtitle.
+7. Isi subjek (objek utama + detail), aksi, latar, kamera (sudut + lensa), cahaya: total {VISUAL_MIN_WORDS}-{VISUAL_MAX_WORDS} kata Inggris per adegan.
+8. kata_wajib: 2-4 kata benda Inggris dari subjek yang harus terlihat, dan harus tertulis di subjek/aksi/latar.
+{feedback}
+Kembalikan JSON VisualPlan."""
+
+
+def _compose_visual_prompt(s, plan, profile_key) -> str:
+    """Subjek -> aksi -> latar -> kamera -> cahaya di DEPAN; bible + gaya + ekor di belakang."""
+    core = ", ".join(
+        p.strip().rstrip(".,; ")
+        for p in (s.subjek, s.aksi, s.latar, s.kamera, s.cahaya)
+        if p and p.strip()
+    )
+    ctx = ", ".join(x.strip().rstrip(".,; ") for x in (plan.lokasi, plan.era_musim, plan.palet) if x and x.strip())
+    return ", ".join(p for p in (core, ctx, VISUAL_PROFILES[profile_key]["style"]) if p) + VIDEO_TAIL
+
+
+def _safe_fallback_prompt(draft: str, topik: str, profile_key: str) -> str:
+    """Pakai prompt draf tahap-1 hanya bila bersih; jika tidak, buat prompt generik yang aman."""
+    d = (draft or "").strip().rstrip(".,; ")
+    if d and not (_PEOPLE_WORDS.search(d) or _TEXT_WORDS.search(d)):
+        base = d
+    else:
+        base = f"A cinematic establishing shot of the location and phenomenon behind {topik}, wide framing"
+    return f"{base}, {VISUAL_PROFILES[profile_key]['style']}{VIDEO_TAIL}"
+
+
+def _call_json(prompt, schema, temperature=0.5, system_instruction=None):
+    global _current_key_idx
+    for _ in range(max(2, len(_api_keys) * 2)):
+        try:
+            client = _get_client()
+            resp = client.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    response_schema=schema,
+                    temperature=temperature,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                ),
+            )
+            return resp.text
+        except Exception as e:
+            print(f"   Gemini (art director) gagal: {str(e)[:100]}")
+            time.sleep(3)
+            if len(_api_keys) > 1:
+                _current_key_idx = (_current_key_idx + 1) % len(_api_keys)
+    return None
+
+
+def _apply_visual_direction(script, brand_name, persona_prompt, topik, fakta_inti, engine_profile=None):
+    """Ganti SEMUA prompt_gambar & prompt_cover dengan hasil art director. Tidak pernah melempar error:
+    bila gagal, prompt draf dibersihkan dan diberi gaya akun (tetap tanpa manusia/teks)."""
+    profile_key = resolve_visual_profile(engine_profile, persona_prompt)
+    print(f"   Art director visual (profil: {profile_key})...")
+
+    feedback, valid, last = "", None, None
+    for attempt in range(3):
+        text = _call_json(_build_visual_prompt(script, topik, fakta_inti, brand_name, profile_key, feedback),
+                          video_schema.VisualPlan)
+        if not text:
+            continue
+        try:
+            plan = video_schema.VisualPlan.model_validate_json(text)
+        except Exception as e:
+            print(f"   Art director: JSON tidak valid ({str(e)[:80]}).")
+            continue
+        last = plan
+        errors = _validate_visuals(plan, script)
+        if errors:
+            print(f"   Art director: validasi gagal (percobaan {attempt + 1}/3): {errors[0]}")
+            feedback = "\nPERBAIKAN WAJIB (dari percobaan sebelumnya):\n" + "\n".join(f"- {e}" for e in errors) + "\n"
+            continue
+        valid = plan
+        break
+
+    plan = valid or last
+    n = len(script.scenes)
+    if plan is None or len(plan.adegan) != n:
+        print("   Art director gagal; memakai prompt draf yang dibersihkan.")
+        for sc in script.scenes:
+            sc.prompt_gambar = _safe_fallback_prompt(sc.prompt_gambar, topik, profile_key)
+        script.prompt_cover = _safe_fallback_prompt(script.prompt_cover, topik, profile_key)
+        return script
+
+    def unsafe(s):
+        c = _vcore(s)
+        return bool(_PEOPLE_WORDS.search(c) or _TEXT_WORDS.search(c))
+
+    for i, (sc, vs) in enumerate(zip(script.scenes, plan.adegan), 1):
+        if unsafe(vs):  # hanya terjadi bila 3 percobaan tetap melanggar
+            print(f"   Adegan {i} diganti prompt aman (masih melanggar aturan).")
+            sc.prompt_gambar = _safe_fallback_prompt(sc.prompt_gambar, topik, profile_key)
+        else:
+            sc.prompt_gambar = _compose_visual_prompt(vs, plan, profile_key)
+    if unsafe(plan.cover):
+        script.prompt_cover = _safe_fallback_prompt(script.prompt_cover, topik, profile_key)
+    else:
+        script.prompt_cover = _compose_visual_prompt(plan.cover, plan, profile_key)
+    mode = "OK" if valid else "DENGAN PENGGANTIAN AMAN"
+    print(f"   Art director selesai ({mode}); subjek inti: {plan.subjek_inti} | lokasi: {plan.lokasi}")
+    for i, sc in enumerate(script.scenes, 1):
+        print(f"      [{i}] {sc.prompt_gambar[:105]}...")
+    return script
+
+
 def generate_script(
     brand_name: str,
     persona_prompt: str,
@@ -96,6 +379,7 @@ def generate_script(
     fakta_inti: list,
     style_data: dict,
     max_retries: int = 3,
+    engine_profile: Optional[str] = None,
 ) -> video_schema.VideoScript:
 
     global _current_key_idx
@@ -155,7 +439,9 @@ Buat naskah video sesuai skema JSON VideoScript. Ingat: 7-10 adegan, akhiri deng
                 )
                 continue
 
-            return script
+            return _apply_visual_direction(
+                script, brand_name, persona_prompt, topik, fakta_inti, engine_profile
+            )
 
         except Exception as e:
             print(

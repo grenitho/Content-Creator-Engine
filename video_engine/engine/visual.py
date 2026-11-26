@@ -126,7 +126,7 @@ def _bg_blur(i):
 def fr_cards(i, t, vp):
     c0, c1, e, zx, dx, dy = vp; acc = ST.accent; tl = max(0.0, t - ST.INFO[i]['start'])
     bg = cached(('cbg', i, acc), lambda: _bg_blur(i)).copy()
-    base = cached(('card', acc, i), lambda: _card_base(acc, f'BAPAK GAPTEK   \u2022   {i + 1:02d}'))
+    base = cached(('card', acc, i), lambda: _card_base(acc, f"{ST.brand['tag']}   \u2022   {i + 1:02d}"))
     card = base.copy()
     view = cam_view(ST.bases[i], c0, c1, e, zx, dx * 0.5, dy * 0.5, IW, IH)
     card[CPAD + 30:CPAD + 30 + IH, CPAD + 30:CPAD + 30 + IW, :3] = view[..., ::-1]

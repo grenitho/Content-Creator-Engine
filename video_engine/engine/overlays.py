@@ -299,16 +299,24 @@ def draw_hook(fr, t, lay):
         pa = min(1, (t - ht[0]) / 0.15); pq = out_back(min(1, (t - ht[0]) / 0.3))
         overlay(fr, big_img(str(v), c.get('unit', ''), acc), W / 2, lay['big_y'], 0.9 + 0.1 * pq, pa * min(1, (inf['end'] - t) / 0.3))
 
-@lru_cache(maxsize=4)
-def tag_img(txt_):
+def brand_gold():
+    """Warna utama brand (default emas Bapak Gaptek; bisa diganti lewat brand.color)."""
+    c = ST.brand.get('color'); return tuple(c) if c else GOLD
+
+def brand_gold_l():
+    c = ST.brand.get('color')
+    return tuple(int(v + (255 - v) * 0.45) for v in c) if c else GOLD_L
+
+@lru_cache(maxsize=8)
+def tag_img(txt_, col=GOLD):
     f = F(FB, 34); im = Image.new('RGBA', (560, 60), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     x = 280 - (sum(f.getlength(c) for c in txt_) + 6 * (len(txt_) - 1)) / 2
     for c in txt_:
-        d.text((x + 2, 32), c, font=f, fill=(0, 0, 0, 160), anchor='lm'); d.text((x, 30), c, font=f, fill=GOLD + (255,), anchor='lm'); x += f.getlength(c) + 6
+        d.text((x + 2, 32), c, font=f, fill=(0, 0, 0, 160), anchor='lm'); d.text((x, 30), c, font=f, fill=tuple(col) + (255,), anchor='lm'); x += f.getlength(c) + 6
     return np.array(im)
 
 def draw_tag_progress(fr, t):
-    overlay(fr, tag_img(ST.brand['tag']), W / 2, 168, 1.0, 0.9)
+    if ST.brand.get('tag'): overlay(fr, tag_img(ST.brand['tag'], brand_gold()), W / 2, 168, 1.0, 0.9)
     fr[0:9, :int(W * min(1, t / ST.E0))] = ST.accent[::-1]
 
 # ====================================================================== end card (hitam-emas, jangkar identitas)
@@ -325,15 +333,15 @@ def track_spr(text, size, track, fill, f=FM, maxw=960):
 def line_spr(w, col=GOLD, h=4):
     im = Image.new('RGBA', (w + 20, h + 8), (0, 0, 0, 0)); ImageDraw.Draw(im).rectangle((10, 4, 10 + w, 4 + h - 1), fill=tuple(col) + (255,)); return np.array(im)
 
-@lru_cache(maxsize=4)
-def follow_btn(glow):
+@lru_cache(maxsize=8)
+def follow_btn(glow, col=GOLD, col_l=GOLD_L):
     w, h = 380, 96; im, d = canvas(w + 60, h + 60)
     for k, al in enumerate((26, 16, 8)):
         r = 10 + k * 8
-        d.rounded_rectangle(((30 - r / 2) * SS, (30 - r / 2) * SS, (w + 30 + r / 2) * SS, (h + 30 + r / 2) * SS), radius=int((h / 2 + r / 2) * SS), outline=GOLD + (int(al * glow),), width=4 * SS)
-    d.rounded_rectangle((30 * SS, 30 * SS, (w + 30) * SS, (h + 30) * SS), radius=(h // 2) * SS, fill=(10, 10, 12, 255), outline=GOLD + (255,), width=4 * SS)
+        d.rounded_rectangle(((30 - r / 2) * SS, (30 - r / 2) * SS, (w + 30 + r / 2) * SS, (h + 30 + r / 2) * SS), radius=int((h / 2 + r / 2) * SS), outline=tuple(col) + (int(al * glow),), width=4 * SS)
+    d.rounded_rectangle((30 * SS, 30 * SS, (w + 30) * SS, (h + 30) * SS), radius=(h // 2) * SS, fill=(10, 10, 12, 255), outline=tuple(col) + (255,), width=4 * SS)
     ft = F(FM, 36 * SS); tr = 7 * SS; txt_ = 'FOLLOW'; advs = [ft.getlength(c) for c in txt_]; x = (w + 60) * SS / 2 - (sum(advs) + tr * 5) / 2
-    for c, a in zip(txt_, advs): d.text((x, (h + 60) * SS / 2), c, font=ft, fill=GOLD_L + (255,), anchor='lm'); x += a + tr
+    for c, a in zip(txt_, advs): d.text((x, (h + 60) * SS / 2), c, font=ft, fill=tuple(col_l) + (255,), anchor='lm'); x += a + tr
     return done(im)
 
 _PART = None
@@ -341,26 +349,26 @@ def endcard(tl):
     global _PART
     if _PART is None:
         rs = np.random.default_rng(11); _PART = [(rs.uniform(0, W), rs.uniform(0, H), rs.uniform(14, 40), rs.uniform(4, 10), rs.uniform(0, 6.28)) for _ in range(34)]
-    fr = np.zeros((H, W, 3), np.uint8); B = ST.brand
+    fr = np.zeros((H, W, 3), np.uint8); B = ST.brand; G, GL = brand_gold(), brand_gold_l()
     for (x, y0, sp, r, ph) in _PART:
         y = (y0 - sp * tl) % H; a = (0.10 + 0.10 * math.sin(tl * 1.6 + ph)) * min(1, tl / 0.6)
-        if a > 0.02: cv2.circle(fr, (int(x + 8 * math.sin(tl * 0.7 + ph)), int(y)), int(r), tuple(int(c * a * 4) for c in GOLD[::-1]), -1, cv2.LINE_AA)
+        if a > 0.02: cv2.circle(fr, (int(x + 8 * math.sin(tl * 0.7 + ph)), int(y)), int(r), tuple(int(c * a * 4) for c in G[::-1]), -1, cv2.LINE_AA)
     CY = 905
     u = out_cubic(tl / 0.8); w = int(560 * u)
-    if w > 4: overlay(fr, line_spr(w), W / 2, CY - 150, 1.0, min(1, tl / 0.3))
+    if w > 4: overlay(fr, line_spr(w, G), W / 2, CY - 150, 1.0, min(1, tl / 0.3))
     u = (tl - 0.2) / 1.0
-    if u > 0: overlay(fr, track_spr(B['title'], 96, int(lerp(46, 22, out_cubic(u))), WHITE, FM), W / 2, CY - 30 + 22 * (1 - out_cubic(u)), 1.0, out_cubic(u * 1.5))
+    if u > 0 and B.get('title'): overlay(fr, track_spr(B['title'], 96, int(lerp(46, 22, out_cubic(u))), WHITE, FM), W / 2, CY - 30 + 22 * (1 - out_cubic(u)), 1.0, out_cubic(u * 1.5))
     u = (tl - 0.7) / 0.6
-    if u > 0: overlay(fr, track_spr(B['tagline'], 34, 9, GOLD_L, FL), W / 2, CY + 52 + 12 * (1 - out_cubic(u)), 1.0, out_cubic(u) * 0.95)
+    if u > 0 and B.get('tagline'): overlay(fr, track_spr(B['tagline'], 34, 9, GL, FL), W / 2, CY + 52 + 12 * (1 - out_cubic(u)), 1.0, out_cubic(u) * 0.95)
     u = (tl - 0.95) / 0.6
-    if u > 0: overlay(fr, track_spr(B['handle'], 46, 8, GOLD, FM), W / 2, CY + 128 + 14 * (1 - out_cubic(u)), 1.0, out_cubic(u))
+    if u > 0 and B.get('handle'): overlay(fr, track_spr(B['handle'], 46, 8, G, FM), W / 2, CY + 128 + 14 * (1 - out_cubic(u)), 1.0, out_cubic(u))
     u = (tl - 1.2) / 0.5
-    if u > 0: overlay(fr, line_spr(int(120 * out_cubic(u)), GOLD, 3), W / 2, CY + 192, 1.0, 1.0)
+    if u > 0: overlay(fr, line_spr(int(120 * out_cubic(u)), G, 3), W / 2, CY + 192, 1.0, 1.0)
     u = (tl - 1.4) / 0.6
-    if u > 0: overlay(fr, track_spr(B['follow'], 28, 5, (150, 150, 150), FM), W / 2, CY + 245, 1.0, out_cubic(u) * 0.95)
+    if u > 0 and B.get('follow'): overlay(fr, track_spr(B['follow'], 28, 5, (150, 150, 150), FM), W / 2, CY + 245, 1.0, out_cubic(u) * 0.95)
     if tl > 1.7:
         p = out_back(min(1, (tl - 1.7) / 0.5)); pulse = 1 + 0.025 * math.sin(tl * 4.2); ga = 0.6 + 0.4 * math.sin(tl * 4.2)
-        overlay(fr, follow_btn(round(ga, 1)), W / 2, CY + 365, min(p, 1.04) * pulse, min(1, (tl - 1.7) / 0.2))
+        overlay(fr, follow_btn(round(ga, 1), G, GL), W / 2, CY + 365, min(p, 1.04) * pulse, min(1, (tl - 1.7) / 0.2))
     out_a = 1 - smooth((tl - (END_DUR - 0.4)) / 0.4)
     return fr if out_a >= 0.999 else (fr.astype(np.float32) * out_a).astype(np.uint8)
 

@@ -79,3 +79,36 @@ class VideoScript(BaseModel):
     judul_cover: List[str] = Field(
         description="List 2-3 baris teks untuk cover (huruf kapital)"
     )
+
+
+# --- Rencana visual (tahap "art director"): satu bible visual + satu adegan gambar per adegan VO ---
+class VisualScene(BaseModel):
+    kutipan: str = Field(
+        default="",
+        description="2-5 kata berurutan yang DISALIN PERSIS dari teks VO adegan yang sedang digambarkan.",
+    )
+    tampilkan_inti: bool = Field(
+        default=False, description="True bila subjek_inti terlihat jelas di gambar ini."
+    )
+    subjek: str = Field(
+        description="OBJEK/LOKASI utama yang harus terlihat, spesifik: bentuk, bahan, warna (Inggris)."
+    )
+    aksi: str = Field(default="", description="Apa yang sedang terjadi / bagian yang disorot (Inggris).")
+    latar: str = Field(default="", description="Latar tempat (Inggris).")
+    kamera: str = Field(default="", description="Sudut + lensa + framing (Inggris).")
+    cahaya: str = Field(default="", description="Pencahayaan (Inggris).")
+    kata_wajib: List[str] = Field(
+        default_factory=list,
+        description="2-4 kata benda Inggris dari subjek yang HARUS terlihat dan tertulis di subjek/aksi/latar.",
+    )
+
+
+class VisualPlan(BaseModel):
+    subjek_inti: str = Field(
+        description="Fenomena/objek/tempat inti cerita yang harus sering terlihat (Inggris, spesifik)."
+    )
+    lokasi: str = Field(description="Lokasi nyata + ciri lanskap/arsitekturnya (Inggris, maks 14 kata).")
+    era_musim: str = Field(description="Era dan musim/waktu hari dominan (Inggris, maks 8 kata).")
+    palet: str = Field(description="Palet warna + mood yang selaras dengan gaya akun (Inggris, maks 10 kata).")
+    adegan: List[VisualScene] = Field(description="TEPAT satu per adegan VO, urut.")
+    cover: VisualScene = Field(description="Gambar cover: paling ikonik, menampilkan subjek_inti.")

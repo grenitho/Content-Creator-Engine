@@ -4,6 +4,7 @@ import os
 import json
 import subprocess
 import re
+import random
 from datetime import date
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -12,6 +13,74 @@ from src import db, video_script_generator, video_style, video_images, video_tts
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Identitas bawaan hanya untuk akun Bapak Gaptek (sama persis dengan DEFAULT_BRAND di compose.py).
+_BAPAK_BRAND = {}  # kosong = mesin memakai DEFAULT_BRAND-nya sendiri
+_DEFAULT_FOLLOW = "SIMPAN   \u00b7   BAGIKAN   \u00b7   FOLLOW"
+
+
+def resolve_video_brand(brand: dict) -> dict:
+    """
+    Identitas video (label atas, end card, warna) per akun.
+    Prioritas: kolom brands.video_template.brand  >  bawaan Bapak Gaptek (HANYA bila nama
+    akun memuat 'gaptek')  >  turunan minimal dari brand_name (tanpa handle/tagline).
+    Dengan begitu akun lain TIDAK PERNAH tampil sebagai "BAPAK GAPTEK" secara diam-diam.
+    """
+    name = (brand.get("brand_name") or "").strip()
+    tpl = brand.get("video_template") or {}
+    if isinstance(tpl, str):
+        try:
+            tpl = json.loads(tpl)
+        except ValueError:
+            tpl = {}
+    custom = tpl.get("brand") or {}
+    if custom:
+        base = {
+            "tag": name.upper(),
+            "title": name.upper(),
+            "tagline": "",
+            "handle": "",
+            "follow": _DEFAULT_FOLLOW,
+        }
+        base.update({k: v for k, v in custom.items() if v is not None})
+        return base
+    if "gaptek" in name.lower():
+        return dict(_BAPAK_BRAND)
+    return {
+        "tag": name.upper(),
+        "title": name.upper(),
+        "tagline": "",
+        "handle": "",
+        "follow": _DEFAULT_FOLLOW,
+    }
+
+
+def resolve_video_style(brand: dict, topik: str, engine_profile) -> dict:
+    """Gaya video. Aturan lama dipertahankan; akun cerita memakai 'sinema'. Override per akun
+    lewat brands.video_template.style (mis. {"accent": "merah"})."""
+    brand_name = brand.get("brand_name") or ""
+    if "Urban" in brand_name or engine_profile == "story":
+        style = {"pack": "sinema", "format": "bebas"}
+    else:
+        topik_lower = topik.lower()
+        kata_kunci_hp = [
+            "hp", "ponsel", "aplikasi", "whatsapp", "android", "iphone",
+            "layar", "baterai", "memori", "internet", "sinyal",
+        ]
+        if any(k in topik_lower for k in kata_kunci_hp):
+            style = {"pack": "layar_hp", "format": "langkah"}
+        elif "fakta" in topik_lower or "unik" in topik_lower or "trivia" in topik_lower:
+            style = {"pack": "komik", "format": "countdown"}
+        else:
+            style = {"pack": "sinema", "format": "bebas"}
+    tpl = brand.get("video_template") or {}
+    if isinstance(tpl, str):
+        try:
+            tpl = json.loads(tpl)
+        except ValueError:
+            tpl = {}
+    style.update({k: v for k, v in (tpl.get("style") or {}).items() if v})
+    return style
 
 
 def process_plan(plan):
@@ -61,35 +130,11 @@ def process_plan(plan):
     print(f"Brand: {brand_name}")
 
     try:
-        if "Urban" in brand_name:
-            style = {"pack": "sinema", "format": "bebas"}
-        else:
-            topik_lower = topik.lower()
-            kata_kunci_hp = [
-                "hp",
-                "ponsel",
-                "aplikasi",
-                "whatsapp",
-                "android",
-                "iphone",
-                "layar",
-                "baterai",
-                "memori",
-                "internet",
-                "sinyal",
-            ]
-            if any(k in topik_lower for k in kata_kunci_hp):
-                style = {"pack": "layar_hp", "format": "langkah"}
-            elif (
-                "fakta" in topik_lower
-                or "unik" in topik_lower
-                or "trivia" in topik_lower
-            ):
-                style = {"pack": "komik", "format": "countdown"}
-            else:
-                style = {"pack": "sinema", "format": "bebas"}
-
+        engine_profile = brand.get("engine_profile")
+        style = resolve_video_style(brand, topik, engine_profile)
+        brand_cfg = resolve_video_brand(brand)
         print(f"Gaya terpilih (Kunci Tema): {style}")
+        print(f"Identitas video: {brand_cfg.get('tag', '(bawaan Bapak Gaptek)')}")
 
         script = video_script_generator.generate_script(
             brand_name=brand_name,
@@ -97,6 +142,7 @@ def process_plan(plan):
             topik=topik,
             fakta_inti=fakta,
             style_data=style,
+            engine_profile=engine_profile,
         )
         print(f"Naskah sukses: {script.judul} ({len(script.scenes)} adegan)")
 
@@ -108,6 +154,8 @@ def process_plan(plan):
             f.write(script.model_dump_json(indent=2))
         with open(os.path.join(slug_dir, "style.json"), "w", encoding="utf-8") as f:
             json.dump(style, f)
+        with open(os.path.join(slug_dir, "brand.json"), "w", encoding="utf-8") as f:
+            json.dump(brand_cfg, f, ensure_ascii=False)
 
         for i, sc in enumerate(script.scenes, 1):
             print(f"  Generate v{i}.mp3...", end=" ", flush=True)
@@ -115,10 +163,21 @@ def process_plan(plan):
             print("OK")
 
         video_images._VIDEO_STATE = None
+        # Prompt cadangan netral bila prompt utama ditolak moderasi (akun cerita, tema gelap).
+        fb_prompts = []
+        if engine_profile == "story":
+            try:
+                from src import image_gen
+
+                fb_prompts = image_gen.ENGINE_PROFILES["urban_stories"].get("fallback_prompts") or []
+            except Exception:  # noqa: BLE001
+                fb_prompts = []
         for i, sc in enumerate(script.scenes, 1):
             print(f"  Generate img{i}.jpg...", end=" ", flush=True)
             video_images.generate_video_image(
-                sc.prompt_gambar, os.path.join(inputs_dir, f"img{i}.jpg")
+                sc.prompt_gambar,
+                os.path.join(inputs_dir, f"img{i}.jpg"),
+                fallback_prompt=random.choice(fb_prompts) if fb_prompts else None,
             )
             print("OK")
 
