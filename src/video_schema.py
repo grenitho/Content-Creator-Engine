@@ -90,10 +90,21 @@ class VisualScene(BaseModel):
     tampilkan_inti: bool = Field(
         default=False, description="True bila subjek_inti terlihat jelas di gambar ini."
     )
+    jenis_visual: str = Field(
+        default="foto", description="Salah satu: foto | cutaway | skema | proses"
+    )
     subjek: str = Field(
         description="OBJEK/LOKASI utama yang harus terlihat, spesifik: bentuk, bahan, warna (Inggris)."
     )
+    detail: str = Field(
+        default="",
+        description="Detail permukaan konkret: bahan, tekstur, warna, keausan, jumlah, ukuran relatif (Inggris).",
+    )
     aksi: str = Field(default="", description="Apa yang sedang terjadi / bagian yang disorot (Inggris).")
+    komposisi: str = Field(
+        default="",
+        description="Penataan ruang: apa di depan/tengah/belakang, kiri/kanan, ruang kosong (Inggris).",
+    )
     latar: str = Field(default="", description="Latar tempat (Inggris).")
     kamera: str = Field(default="", description="Sudut + lensa + framing (Inggris).")
     cahaya: str = Field(default="", description="Pencahayaan (Inggris).")

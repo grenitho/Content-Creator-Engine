@@ -141,8 +141,16 @@ class DirectedScene(BaseModel):
     subjek: str = Field(
         description="OBJEK UTAMA yang harus terlihat, spesifik: bentuk, bahan, warna, komponen (Inggris)."
     )
+    detail: str = Field(
+        default="",
+        description="Detail permukaan konkret: bahan, tekstur, warna, keausan, jumlah, ukuran relatif (Inggris).",
+    )
     aksi: str = Field(
         default="", description="Apa yang sedang terjadi / bagian mana yang disorot (Inggris)."
+    )
+    komposisi: str = Field(
+        default="",
+        description="Penataan ruang: apa di depan/tengah/belakang, kiri/kanan, ruang kosong (Inggris).",
     )
     latar: str = Field(default="", description="Lokasi/latar belakang (Inggris).")
     kamera: str = Field(
@@ -170,43 +178,48 @@ class DirectedSceneResult(BaseModel):
 ENGINE_PROFILES = {
     "tech": {
         "name": "Bapak Gaptek (Tech)",
+        # Arc INFORMATIF (sebelumnya berpusat pada "narator": mengernyit, tadinya dia kira, ...).
+        # Dipilih bergilir menurut tanggal agar pembuka tiap hari tidak seragam.
         "arcs": [
             {
-                "name": "penasaran_dulu",
-                "hook": "satu hal kecil yang bikin narator mengernyit",
-                "awal": "apa yang tadinya dia kira",
-                "reveal": "apa yang sebenarnya terjadi",
+                "name": "fakta_spesifik",
+                "hook": "satu fakta spesifik yang mengejutkan tentang benda ini",
+                "awal": "penjelasan singkat fakta tersebut",
+                "reveal": "mekanisme atau penyebab di baliknya",
             },
             {
-                "name": "kejadian_dulu",
-                "hook": "momen kejadian/kesalahan konyol",
-                "awal": "akibat dari 'belum tahu'",
-                "reveal": "ada fitur/cara yang mencegah",
+                "name": "salah_kaprah",
+                "hook": "satu anggapan keliru yang umum dipercaya",
+                "awal": "mengapa anggapan itu terasa masuk akal",
+                "reveal": "fakta sebenarnya dan alasannya",
             },
             {
-                "name": "fakta_mengejutkan",
-                "hook": "satu fakta spesifik",
-                "awal": "apa yang narator lakukan",
-                "reveal": "kenapa itu terjadi",
+                "name": "pertanyaan_sehari_hari",
+                "hook": "satu pertanyaan konkret dari benda yang sering dipakai",
+                "awal": "jawaban singkat yang langsung ke inti",
+                "reveal": "cara kerja atau penyebab di balik jawaban itu",
             },
             {
                 "name": "dulu_vs_sekarang",
-                "hook": "cara lama yang ribet",
-                "awal": "ribetnya cara lama",
-                "reveal": "ada cara yang lebih simpel",
+                "hook": "cara lama yang merepotkan atau terbatas",
+                "awal": "keterbatasan cara lama",
+                "reveal": "perubahan atau solusi yang dipakai sekarang",
             },
         ],
-        "rules": "Fokus pada edukasi, cara kerja, atau tips. Bahasa lisan sehari-hari. POV opsional.",
+        "rotate_arcs": True,
+        # Murni informasi: tanpa kata ganti orang pertama dan tanpa cerita pengalaman pribadi.
+        "no_first_person": True,
+        "rules": "Fokus pada edukasi, cara kerja, atau tips. Bahasa lisan sehari-hari yang rapi. Informatif murni, tanpa POV pribadi.",
         # Sosok narator (bapak-bapak) TIDAK lagi digambar. Ubah ke True untuk kembali ke perilaku lama.
         "use_narrator_image": False,
         # "interactive" = penutup caption & slide berupa ajakan interaksi; "tagline" = slogan brand statis.
         "closing": "interactive",
         # Gaya render per jenis visual (menggantikan satu style_anchor "foto" untuk semuanya).
         "visual_kinds": {
-            "foto": "photorealistic editorial photograph, natural lighting, true-to-life colors and textures, shallow depth of field",
-            "cutaway": "photorealistic 3D cutaway render, clean studio lighting, neutral dark gradient background, crisp technical detail",
-            "skema": "clean flat technical schematic illustration, simple bold shapes, dark navy background with bright accent colors, uncluttered",
-            "proses": "clear isometric 3D process illustration, soft studio lighting, uncluttered background",
+            "foto": "photorealistic editorial photograph, true-to-life colors and textures, shallow depth of field",
+            "cutaway": "photorealistic 3D cutaway render, crisp technical detail",
+            "skema": "clean flat technical schematic illustration, simple bold shapes, uncluttered",
+            "proses": "clear isometric 3D process illustration, uncluttered",
         },
         "style_tail": ", no text, no letters, no numbers, no labels, no watermarks, no logos, generous empty space in the lower third of the frame for text overlay",
         "thread_tail": ", wide landscape 16:9 composition, no text, no letters, no numbers, no watermarks, no logos",
@@ -323,6 +336,8 @@ def _validate_numbers(day: CarouselDay, fakta_inti: List[str]) -> List[str]:
 # ==========================================
 # PENUTUP INTERAKTIF (khusus profil tech)
 # ==========================================
+GEN_TEXT_ATTEMPTS = int(os.environ.get("GEN_TEXT_ATTEMPTS") or "4")  # percobaan teks (validasi gaya menambah beban)
+
 AJAKAN_TYPES = [
     {
         "key": "minta_topik",
@@ -352,6 +367,29 @@ _CLOSING_INTERACT = re.compile(
     re.IGNORECASE,
 )
 CLOSING_SLIDE_MAX_CHARS = 180
+
+# Kata ganti orang pertama + pembuka pengalaman pribadi tanpa subjek ("Baru ngeh kalau ...").
+_FIRST_PERSON = re.compile(r"\b(?:saya|aku|gue|gua|gw|kami)\b", re.IGNORECASE)
+_FIRST_PERSON_OPENER = re.compile(
+    r"(?:^|[.!?]\s+)(?:baru\s+(?:ngeh|tahu|tau|paham|sadar)|awalnya\s+(?:kira|mengira|sempat\s+mengira))\b",
+    re.IGNORECASE,
+)
+
+
+def _first_person_hits(items) -> List[str]:
+    """items: [(label, teks)]. Return daftar pelanggaran (maks 5) untuk umpan balik ke Gemini."""
+    hits: List[str] = []
+    for label, t in items:
+        m = _FIRST_PERSON.search(t or "") or _FIRST_PERSON_OPENER.search(t or "")
+        if m:
+            hits.append(f"{label} memuat orang pertama ('{m.group(0).strip()}'): \"{(t or '')[:70]}...\"")
+    return hits[:5]
+
+
+def _validate_no_first_person(day: "CarouselDay") -> List[str]:
+    items = [(f"Slide {i + 2}", t) for i, t in enumerate(day.slide_texts)]
+    items += [("caption_isi", day.caption_isi), ("ajakan_caption", day.ajakan_caption)]
+    return _first_person_hits(items)
 CLOSING_CAPTION_MAX_CHARS = 150
 CLOSING_SIMILARITY_LIMIT = 0.7
 
@@ -422,9 +460,17 @@ PENUTUP INTERAKTIF (WAJIB, akun ini tidak memakai slogan/ajakan follow):
 # ==========================================
 # ART DIRECTOR: PROMPT GAMBAR YANG SESUAI ISI SLIDE (khusus tech)
 # ==========================================
-IMAGE_SCENE_MIN_WORDS = int(os.environ.get("IMAGE_SCENE_MIN_WORDS") or "25")
-IMAGE_SCENE_MAX_WORDS = int(os.environ.get("IMAGE_SCENE_MAX_WORDS") or "80")
+IMAGE_SCENE_MIN_WORDS = int(os.environ.get("IMAGE_SCENE_MIN_WORDS") or "50")
+IMAGE_SCENE_MAX_WORDS = int(os.environ.get("IMAGE_SCENE_MAX_WORDS") or "130")
 SCENE_SIMILARITY_LIMIT = 0.7
+# Minimal kata per bidang: memaksa Gemini menulis detail konkret, bukan frasa pendek.
+SCENE_FIELD_MIN = {"subjek": 10, "detail": 8, "aksi": 6, "komposisi": 6, "latar": 6, "kamera": 4, "cahaya": 4}
+# Kata "pengisi" yang tidak menambah informasi visual bagi model gambar.
+_VAGUE_WORDS = re.compile(
+    r"\b(?:beautiful|stunning|amazing|gorgeous|awesome|masterpiece|best quality|high quality|"
+    r"ultra[- ]?detailed|highly detailed|4k|8k|hd|trending on artstation)\b",
+    re.IGNORECASE,
+)
 ALLOWED_VISUAL_KINDS = ("foto", "cutaway", "skema", "proses")
 
 _NARRATOR_WORDS = re.compile(
@@ -440,7 +486,11 @@ _TEXT_WORDS = re.compile(
 
 
 def _scene_core(s: "DirectedScene") -> str:
-    return " ".join(p.strip() for p in (s.subjek, s.aksi, s.latar, s.kamera, s.cahaya) if p and p.strip())
+    return " ".join(
+        p.strip()
+        for p in (s.subjek, s.detail, s.aksi, s.komposisi, s.latar, s.kamera, s.cahaya)
+        if p and p.strip()
+    )
 
 
 def _validate_scenes(res: "DirectedSceneResult", expected: int) -> List[str]:
@@ -456,13 +506,19 @@ def _validate_scenes(res: "DirectedSceneResult", expected: int) -> List[str]:
     for i, s in enumerate(res.slides, 1):
         core = _scene_core(s)
         n = len(core.split())
-        if n < IMAGE_SCENE_MIN_WORDS:
-            errors.append(
-                f"Adegan {i} terlalu singkat ({n} kata); lengkapi subjek, aksi, latar, kamera, cahaya "
-                f"(minimal {IMAGE_SCENE_MIN_WORDS} kata)."
-            )
+        thin = [
+            f"{f} ({len((getattr(s, f) or '').split())}/{m})"
+            for f, m in SCENE_FIELD_MIN.items()
+            if len((getattr(s, f) or "").split()) < m
+        ]
+        if thin:
+            errors.append(f"Adegan {i} kurang detail pada bidang: {', '.join(thin)} (kata/minimal). Perkaya dengan bahan, warna, posisi, jumlah.")
+        elif n < IMAGE_SCENE_MIN_WORDS:
+            errors.append(f"Adegan {i} terlalu singkat ({n} kata); minimal {IMAGE_SCENE_MIN_WORDS} kata gabungan.")
         elif n > IMAGE_SCENE_MAX_WORDS:
             errors.append(f"Adegan {i} terlalu panjang ({n} kata); maksimal {IMAGE_SCENE_MAX_WORDS}.")
+        if _VAGUE_WORDS.search(core):
+            errors.append(f"Adegan {i} memuat kata pengisi ('beautiful', 'high quality', '4k', dst). Ganti dengan deskripsi visual konkret.")
         if _NARRATOR_WORDS.search(core):
             errors.append(f"Adegan {i} memuat sosok narator/bapak-bapak. Hapus; tampilkan objek teknologinya.")
         if _TEXT_WORDS.search(core):
@@ -520,30 +576,55 @@ ATURAN:
    atau alur sederhana tanpa teks; proses = urutan langkah berbentuk ilustrasi isometrik. Variasikan.
 7. Tiap slide beda subjek, sudut kamera, dan pencahayaan dari slide lain. Slide 1 (cover): objek paling
    ikonik, besar, dramatis.
-8. Isi: subjek (objek utama + detail), aksi (apa yang terjadi/bagian yang disorot), latar, kamera (sudut +
-   lensa + framing), cahaya. Gabungan kelima field tiap adegan {IMAGE_SCENE_MIN_WORDS}-{IMAGE_SCENE_MAX_WORDS} kata Inggris.
+8. TINGKAT DETAIL. Isi TUJUH bidang, masing-masing sekurang-kurangnya sepanjang yang diminta:
+   subjek (>=10 kata: objek utama + bentuk, bahan, warna, komponen yang terlihat),
+   detail (>=8 kata: tekstur permukaan, keausan, kilap, warna spesifik, jumlah, ukuran relatif),
+   aksi (>=6 kata: apa yang sedang terjadi, bagian mana yang disorot),
+   komposisi (>=6 kata: apa di depan/tengah/belakang, kiri/kanan, di mana ruang kosongnya),
+   latar (>=6 kata), kamera (>=4 kata: sudut + lensa + framing), cahaya (>=4 kata: arah + warna + kualitas cahaya).
+   Gabungan tiap adegan {IMAGE_SCENE_MIN_WORDS}-{IMAGE_SCENE_MAX_WORDS} kata Inggris. Pakai deskripsi yang bisa DILIHAT
+   (bahan, warna, posisi, jumlah); DILARANG kata pengisi ("beautiful", "stunning", "high quality", "4k", "masterpiece").
 9. kata_wajib: 2-4 kata benda Inggris dari subjek yang harus terlihat jelas, dan harus tertulis di subjek/aksi.
 10. gaya_umum: satu frasa palet warna + mood yang konsisten untuk SEMUA slide (tanpa orang/merek).
+
+CONTOH FORMAT (topik lain, JANGAN disalin; hanya menunjukkan tingkat detail yang diharapkan):
+subjek: "a cutaway turbocharger with a polished aluminum compressor wheel on the left and a dark cast-iron turbine housing on the right, thin curved fins visible on both wheels"
+detail: "machined metal with fine concentric tooling marks, a faint blue-gold heat discoloration on the turbine side, tiny oil beads near the shaft seal"
+aksi: "a translucent stream of hot exhaust gas swirls into the turbine while cooler intake air spirals out of the compressor"
+komposisi: "the shaft assembly centered in the foreground with the compressor sharp and the turbine softly blurred behind it, empty dark space above"
+latar: "a clean dark engineering workshop bench with a blurred engine block far behind"
+kamera: "three-quarter view, 85mm lens, shallow depth of field"
+cahaya: "warm key light from the left, cool rim light from behind, soft specular highlights on the metal"
 {feedback}
 Kembalikan JSON DirectedSceneResult dengan TEPAT {len(slides)} item `slides`, urut sesuai slide."""
+
+
+def _sentence(p: str) -> str:
+    p = (p or "").strip().rstrip(".,; ")
+    return (p[0].upper() + p[1:] + ".") if p else ""
 
 
 def _compose_scene_prompt(
     scene: "DirectedScene", gaya_umum: str, profile: dict, thread: bool = False
 ) -> str:
-    """Susun prompt final: hal terpenting DI DEPAN (subjek -> aksi -> latar -> kamera -> cahaya),
-    gaya render di belakang, supaya tetap terbaca bila model gambar memotong prompt panjang."""
+    """Susun prompt final sebagai kalimat berlabel: subjek -> detail -> aksi -> komposisi -> latar ->
+    kamera -> cahaya, lalu palet + gaya render. Hal terpenting di DEPAN."""
     kinds = profile.get("visual_kinds") or {}
     kind = scene.jenis_visual if scene.jenis_visual in kinds else "foto"
-    core = ", ".join(
-        p.strip().rstrip(".,; ")
-        for p in (scene.subjek, scene.aksi, scene.latar, scene.kamera, scene.cahaya)
-        if p and p.strip()
-    )
-    parts = [core, (gaya_umum or "").strip().rstrip(".,; "), kinds.get(kind, "")]
-    body = ", ".join(p for p in parts if p)
+    parts = [
+        _sentence(scene.subjek),
+        _sentence(scene.detail),
+        _sentence(scene.aksi),
+        _sentence(scene.komposisi),
+        (_sentence("Setting: " + scene.latar) if (scene.latar or "").strip() else ""),
+        (_sentence("Camera: " + scene.kamera) if (scene.kamera or "").strip() else ""),
+        (_sentence("Lighting: " + scene.cahaya) if (scene.cahaya or "").strip() else ""),
+        (_sentence("Color palette and mood: " + gaya_umum) if (gaya_umum or "").strip() else ""),
+    ]
+    body = " ".join(p for p in parts if p)
+    style = kinds.get(kind, "")
     tail = profile["thread_tail"] if thread else profile["style_tail"]
-    return body + tail
+    return f"{body} {style[0].upper() + style[1:] if style else ''}{tail}".replace("  ", " ")
 
 
 def _generic_scene_prompt(topik: str, fokus: str, profile: dict) -> str:
@@ -687,6 +768,21 @@ def generate_script_from_facts(
             f'- "{h}"' for h in _seo_hints
         )
 
+    arcs = profile["arcs"]
+    arc = arcs[target_date.toordinal() % len(arcs)] if profile.get("rotate_arcs") else arcs[0]
+    arc_lines = f"- {arc['hook']} untuk slide 1.\n"
+    if profile.get("rotate_arcs"):
+        arc_lines += f"- Slide 2: {arc['awal']}. Slide berikutnya: {arc['reveal']}.\n"
+    style_block = ""
+    if profile.get("no_first_person"):
+        style_block = """
+GAYA PENULISAN (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara sebagai "saya"):
+- Murni berbagi informasi. DILARANG kata ganti orang pertama (saya, aku, gue, kami) dan kalimat
+  pengalaman/reaksi pribadi ("saya baru tahu", "baru ngeh", "awalnya saya kira", "kemarin saya").
+- Subjek kalimat adalah benda, mekanisme, atau fakta, bukan penulisnya. Slide 2 langsung membuka
+  penjelasan atau fakta pertama, bukan reaksi pribadi.
+- Bila perlu menyapa pembaca, pakai "Anda". Pertanyaan retoris ke pembaca boleh.
+"""
     interactive_closing = profile.get("closing") == "interactive"
     closing_block = (
         _closing_prompt_block(target_date, previous_closings) if interactive_closing else ""
@@ -695,7 +791,7 @@ def generate_script_from_facts(
     system_prompt = f"""Kamu menulis untuk akun "{brand_name}".
 KARAKTER BRAND: {persona_prompt}
 GAYA VISUAL: {profile['rules']}
-
+{style_block}
 DILARANG KERAS:
 1. Mengarang fakta baru. HANYA gunakan fakta dari blok DATA FAKTA MUTLAK.
 2. Memakai klise AI: "menariknya", "di balik layar", "tak hanya itu", "perkembangan pesat", "di era digital".
@@ -708,8 +804,7 @@ DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "ju
 
 INSTRUKSI OUTPUT:
 Kembalikan JSON objek sesuai skema CarouselDay.
-- {profile['arcs'][0]['hook']} untuk slide 1.
-- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8. 
+{arc_lines}- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8. 
   Jika fakta terlalu banyak, RANGKUM atau pilih yang paling penting. 
   Jangan memecah satu gagasan menjadi beberapa slide.
 - Caption maks 650 karakter, memuat SEO.
@@ -727,7 +822,7 @@ Kategori: {kategori}
 """
 
     day = None
-    for attempt in range(3):
+    for attempt in range(GEN_TEXT_ATTEMPTS):
         try:
             response_text = _call_gemini_with_rotation(
                 prompt=user_prompt,
@@ -746,6 +841,17 @@ Kategori: {kategori}
                 day = None
                 continue
 
+            if profile.get("no_first_person"):
+                fp_errors = _validate_no_first_person(day)
+                if fp_errors:
+                    print(f"      ⚠️ Validasi gaya gagal (orang pertama): {fp_errors[0][:90]}")
+                    user_prompt += (
+                        "\n\nPERBAIKAN WAJIB (tanpa kata ganti orang pertama; tulis murni informasi):\n"
+                        + "\n".join(f"- {e}" for e in fp_errors)
+                    )
+                    day = None
+                    continue
+
             if interactive_closing:
                 closing_errors = _validate_closing(day, previous_closings)
                 if closing_errors:
@@ -763,7 +869,7 @@ Kategori: {kategori}
 
     if not day:
         raise GenerationError(
-            "Gagal generate carousel setelah 3 percobaan. Cek log validasi."
+            f"Gagal generate carousel setelah {GEN_TEXT_ATTEMPTS} percobaan. Cek log validasi."
         )
 
     day.tanggal = target_date.isoformat()
@@ -844,7 +950,7 @@ Setiap adegan 12-30 kata bahasa Inggris.
     thread_prompt = f"""Buat thread Twitter 6-8 tweet untuk topik: {day.judul_cover}
 Fakta: {chr(10).join(fakta_inti)}
 Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
-Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
+{"Murni informatif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 """
     tweets = []
     for attempt in range(3):
@@ -855,6 +961,20 @@ Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
             if not res_text:
                 raise Exception("Gagal mendapatkan thread")
             tweets = ThreadResult.model_validate_json(res_text).tweets
+            if profile.get("no_first_person"):
+                fp = _first_person_hits([(f"Tweet {i}", t) for i, t in enumerate(tweets, 1)])
+                if fp:
+                    if attempt < 2:
+                        print(f"      ⚠️ Thread memuat orang pertama (percobaan {attempt + 1}/3); diulang.")
+                        thread_prompt += (
+                            "\nPERBAIKAN WAJIB (tanpa kata ganti orang pertama):\n"
+                            + "\n".join(f"- {e}" for e in fp)
+                            + "\n"
+                        )
+                        tweets = []
+                        continue
+                    # percobaan terakhir: buang tweet yang masih melanggar, simpan yang bersih
+                    tweets = [t for t in tweets if not _first_person_hits([("t", t)])]
             break
         except Exception as e:
             print(

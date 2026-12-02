@@ -98,10 +98,17 @@ def _validate_numbers(script: video_schema.VideoScript, fakta_inti: list) -> lis
 # Naskah (tahap 1) hanya menulis prompt_gambar sambil lalu, tanpa gaya akun dan tanpa kontinuitas.
 # Tahap ini memakai naskah FINAL + fakta untuk menulis ulang semua prompt gambar secara terstruktur,
 # memvalidasinya dengan kode, lalu menyusun prompt akhir (subjek di depan, gaya di belakang).
-VISUAL_MIN_WORDS = int(os.environ.get("VIDEO_SCENE_MIN_WORDS") or "22")
-VISUAL_MAX_WORDS = int(os.environ.get("VIDEO_SCENE_MAX_WORDS") or "70")
+VISUAL_MIN_WORDS = int(os.environ.get("VIDEO_SCENE_MIN_WORDS") or "45")
+VISUAL_MAX_WORDS = int(os.environ.get("VIDEO_SCENE_MAX_WORDS") or "120")
 VISUAL_SIMILARITY_LIMIT = 0.7
 VISUAL_CORE_RATIO = 0.5  # minimal separuh adegan menampilkan subjek inti
+# Minimal kata per bidang: memaksa detail konkret (bukan frasa pendek).
+VISUAL_FIELD_MIN = {"subjek": 9, "detail": 7, "aksi": 6, "komposisi": 6, "latar": 5, "kamera": 4, "cahaya": 4}
+_VAGUE_WORDS = re.compile(
+    r"\b(?:beautiful|stunning|amazing|gorgeous|awesome|masterpiece|best quality|high quality|"
+    r"ultra[- ]?detailed|highly detailed|4k|8k|hd|trending on artstation)\b",
+    re.IGNORECASE,
+)
 
 VISUAL_PROFILES = {
     "story": {
@@ -115,10 +122,17 @@ VISUAL_PROFILES = {
     "tech": {
         "label": "teknologi edukasi",
         "style": (
-            "realistic editorial photograph, natural lighting, true-to-life colors and textures, "
+            "realistic editorial photograph, true-to-life colors and textures, "
             "shallow depth of field, documentary feel"
         ),
     },
+}
+# Gaya render per jenis visual (akun tech). Pencahayaan diatur bidang `cahaya` tiap adegan.
+VISUAL_KINDS_TECH = {
+    "foto": "realistic editorial photograph, true-to-life colors and textures, shallow depth of field, documentary feel",
+    "cutaway": "photorealistic 3D cutaway render, crisp technical detail",
+    "skema": "clean flat technical schematic illustration, simple bold shapes, uncluttered",
+    "proses": "clear isometric 3D process illustration, uncluttered",
 }
 VIDEO_TAIL = (
     ", vertical 9:16, subject in the upper two thirds, empty dark lower third for subtitles, "
@@ -133,7 +147,7 @@ _PEOPLE_WORDS = re.compile(
 )
 _TEXT_WORDS = re.compile(
     r"\b(?:text|words?|letters?|labels?|captions?|typography|written|inscriptions?|subtitles?|signs?|"
-    r"logos?|watermarks?|numbers?|digits?|markings?)\b",
+    r"logos?|watermarks?|numbers?|digits?|markings)\b",
     re.IGNORECASE,
 )
 _INTI_STOP = {"with", "from", "that", "this", "over", "into", "above", "below", "near", "light"}
@@ -151,7 +165,11 @@ def _norm_words(s: str) -> list:
 
 
 def _vcore(s) -> str:
-    return " ".join(p.strip() for p in (s.subjek, s.aksi, s.latar, s.kamera, s.cahaya) if p and p.strip())
+    return " ".join(
+        p.strip()
+        for p in (s.subjek, s.detail, s.aksi, s.komposisi, s.latar, s.kamera, s.cahaya)
+        if p and p.strip()
+    )
 
 
 def _stem(w: str) -> str:
@@ -185,10 +203,19 @@ def _validate_visuals(plan: "video_schema.VisualPlan", script: "video_schema.Vid
     for label, s, vo in allscenes:
         core = _vcore(s)
         w = len(core.split())
-        if w < VISUAL_MIN_WORDS:
-            errors.append(f"{label} terlalu singkat ({w} kata); lengkapi subjek/aksi/latar/kamera/cahaya (min {VISUAL_MIN_WORDS}).")
+        thin = [
+            f"{f} ({len((getattr(s, f) or '').split())}/{m})"
+            for f, m in VISUAL_FIELD_MIN.items()
+            if len((getattr(s, f) or "").split()) < m
+        ]
+        if thin:
+            errors.append(f"{label} kurang detail pada bidang: {', '.join(thin)} (kata/minimal). Perkaya dengan bahan, warna, posisi, jumlah.")
+        elif w < VISUAL_MIN_WORDS:
+            errors.append(f"{label} terlalu singkat ({w} kata); minimal {VISUAL_MIN_WORDS} kata gabungan.")
         elif w > VISUAL_MAX_WORDS:
             errors.append(f"{label} terlalu panjang ({w} kata); maksimal {VISUAL_MAX_WORDS}.")
+        if _VAGUE_WORDS.search(core):
+            errors.append(f"{label} memuat kata pengisi ('beautiful', 'high quality', '4k', dst). Ganti dengan deskripsi visual konkret.")
         if _PEOPLE_WORDS.search(core):
             errors.append(f"{label} memuat manusia/tangan/siluet. Aturan akun: tanpa sosok apa pun; tampilkan objek/lingkungan.")
         if _TEXT_WORDS.search(core):
@@ -236,6 +263,13 @@ def _build_visual_prompt(script, topik, fakta_inti, brand_name, profile_key, fee
         f"{i}. {sc.text}" + (" [HOOK]" if i == 1 else "") for i, sc in enumerate(script.scenes, 1)
     )
     fakta = "\n".join(f"- {f}" for f in fakta_inti[:12])
+    kind_rule = (
+        "9. jenis_visual pilih per adegan: foto = benda/situasi nyata; cutaway = potongan bagian dalam; skema = prinsip "
+        "atau alur sederhana tanpa teks; proses = urutan langkah berbentuk ilustrasi isometrik. Konsep abstrak "
+        "(sudut, aliran, perbandingan) paling jelas lewat skema/cutaway. Variasikan; jangan semuanya foto."
+        if profile_key == "tech"
+        else "9. jenis_visual selalu \"foto\" untuk akun ini."
+    )
     return f"""Kamu ART DIRECTOR video pendek vertikal 9:16 untuk akun "{brand_name}" ({prof['label']}).
 Tiap adegan VO tampil sebagai SATU gambar layar penuh selama kalimatnya dibacakan. Tulis adegan gambar
 (untuk model text-to-image) yang SESUAI HARFIAH dengan narasinya.
@@ -264,21 +298,49 @@ LANGKAH 2 - tiap adegan, TEPAT {len(script.scenes)} item urut, plus cover:
 4. Lokasi, era, dan palet konsisten di semua adegan (kontinuitas).
 5. TANPA manusia, wajah, tangan, atau siluet. TANPA tulisan/angka/tanda/logo di gambar.
 6. Tiap adegan beda sudut kamera dan komposisi. Subjek di sepertiga atas/tengah; sepertiga bawah gelap dan kosong untuk subtitle.
-7. Isi subjek (objek utama + detail), aksi, latar, kamera (sudut + lensa), cahaya: total {VISUAL_MIN_WORDS}-{VISUAL_MAX_WORDS} kata Inggris per adegan.
+7. TINGKAT DETAIL. Isi TUJUH bidang, masing-masing sekurang-kurangnya sepanjang yang diminta:
+   subjek (>=9 kata: objek utama + bentuk, bahan, warna), detail (>=7 kata: tekstur, keausan, kilap, warna spesifik, jumlah),
+   aksi (>=6 kata), komposisi (>=6 kata: depan/tengah/belakang, kiri/kanan, ruang kosong), latar (>=5 kata),
+   kamera (>=4 kata: sudut + lensa), cahaya (>=4 kata: arah + warna + kualitas). Total {VISUAL_MIN_WORDS}-{VISUAL_MAX_WORDS} kata Inggris.
+   Pakai deskripsi yang bisa DILIHAT; DILARANG kata pengisi ("beautiful", "stunning", "high quality", "4k", "masterpiece").
 8. kata_wajib: 2-4 kata benda Inggris dari subjek yang harus terlihat, dan harus tertulis di subjek/aksi/latar.
+{kind_rule}
+
+CONTOH FORMAT (topik lain, JANGAN disalin; hanya menunjukkan tingkat detail yang diharapkan):
+subjek: "a cutaway turbocharger with a polished aluminum compressor wheel on the left and a dark cast-iron turbine housing on the right"
+detail: "machined metal with fine concentric tooling marks, a faint blue-gold heat discoloration on the turbine side"
+aksi: "a translucent stream of hot exhaust gas swirls into the turbine while cooler air spirals out of the compressor"
+komposisi: "the shaft assembly centered in the upper two thirds with the compressor sharp and the turbine softly blurred behind it"
+latar: "a clean dark engineering workshop bench with a blurred engine block far behind"
+kamera: "three-quarter view, 85mm lens, shallow depth of field"
+cahaya: "warm key light from the left, cool rim light from behind, soft specular highlights on the metal"
 {feedback}
 Kembalikan JSON VisualPlan."""
 
 
+def _vsentence(p: str) -> str:
+    p = (p or "").strip().rstrip(".,; ")
+    return (p[0].upper() + p[1:] + ".") if p else ""
+
+
 def _compose_visual_prompt(s, plan, profile_key) -> str:
-    """Subjek -> aksi -> latar -> kamera -> cahaya di DEPAN; bible + gaya + ekor di belakang."""
-    core = ", ".join(
-        p.strip().rstrip(".,; ")
-        for p in (s.subjek, s.aksi, s.latar, s.kamera, s.cahaya)
-        if p and p.strip()
-    )
+    """Kalimat berlabel: subjek -> detail -> aksi -> komposisi -> setting -> camera -> lighting, lalu
+    konteks bible (lokasi, era, palet) + gaya akun + ekor. Hal terpenting di DEPAN."""
     ctx = ", ".join(x.strip().rstrip(".,; ") for x in (plan.lokasi, plan.era_musim, plan.palet) if x and x.strip())
-    return ", ".join(p for p in (core, ctx, VISUAL_PROFILES[profile_key]["style"]) if p) + VIDEO_TAIL
+    parts = [
+        _vsentence(s.subjek),
+        _vsentence(s.detail),
+        _vsentence(s.aksi),
+        _vsentence(s.komposisi),
+        _vsentence("Setting: " + s.latar) if (s.latar or "").strip() else "",
+        _vsentence("Camera: " + s.kamera) if (s.kamera or "").strip() else "",
+        _vsentence("Lighting: " + s.cahaya) if (s.cahaya or "").strip() else "",
+        _vsentence("Context: " + ctx) if ctx else "",
+    ]
+    style = VISUAL_PROFILES[profile_key]["style"]
+    if profile_key == "tech":
+        style = VISUAL_KINDS_TECH.get(getattr(s, "jenis_visual", "foto"), VISUAL_KINDS_TECH["foto"])
+    return " ".join(p for p in parts if p) + f" {style[0].upper() + style[1:]}" + VIDEO_TAIL
 
 
 def _safe_fallback_prompt(draft: str, topik: str, profile_key: str) -> str:
@@ -372,13 +434,37 @@ def _apply_visual_direction(script, brand_name, persona_prompt, topik, fakta_int
     return script
 
 
+# Akun teknologi: narasi murni informasi (tanpa "saya ..."). Mengalahkan persona yang menyuruh bicara sebagai "saya".
+_FIRST_PERSON = re.compile(r"\b(?:saya|aku|gue|gua|gw|kami)\b", re.IGNORECASE)
+_FIRST_PERSON_OPENER = re.compile(
+    r"(?:^|[.!?]\s+)(?:baru\s+(?:ngeh|tahu|tau|paham|sadar)|awalnya\s+(?:kira|mengira|sempat\s+mengira))\b",
+    re.IGNORECASE,
+)
+
+TECH_VOICE_BLOCK = """
+GAYA NARASI (akun teknologi, WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara sebagai "saya"):
+- Murni berbagi informasi. DILARANG kata ganti orang pertama (saya, aku, gue, kami) dan kalimat pengalaman/reaksi
+  pribadi ("baru tahu", "baru ngeh", "awalnya kira", "kemarin").
+- Subjek kalimat adalah benda, mekanisme, atau fakta. Bila menyapa penonton, pakai "kamu".
+"""
+
+
+def _first_person_errors(script) -> list:
+    errs = []
+    for i, sc in enumerate(script.scenes, 1):
+        m = _FIRST_PERSON.search(sc.text) or _FIRST_PERSON_OPENER.search(sc.text)
+        if m:
+            errs.append(f"Adegan {i} memuat orang pertama ('{m.group(0).strip()}'): \"{sc.text[:70]}...\"")
+    return errs[:4]
+
+
 def generate_script(
     brand_name: str,
     persona_prompt: str,
     topik: str,
     fakta_inti: list,
     style_data: dict,
-    max_retries: int = 3,
+    max_retries: int = 4,
     engine_profile: Optional[str] = None,
 ) -> video_schema.VideoScript:
 
@@ -394,6 +480,9 @@ def generate_script(
         style_name=style_name,
         format_name=format_name,
     )
+    no_first_person = resolve_visual_profile(engine_profile, persona_prompt) == "tech"
+    if no_first_person:
+        sys_prompt += TECH_VOICE_BLOCK
 
     user_prompt = f"""Topik: {topik}
 
@@ -438,6 +527,16 @@ Buat naskah video sesuai skema JSON VideoScript. Ingat: 7-10 adegan, akhiri deng
                     f"\n\nPERBAIKAN: {num_errors[0]}. Gunakan HANYA angka dari fakta."
                 )
                 continue
+
+            if no_first_person:
+                fp_errors = _first_person_errors(script)
+                if fp_errors:
+                    print(f"   Peringatan: narasi memuat orang pertama: {fp_errors[0][:90]}")
+                    user_prompt += (
+                        "\n\nPERBAIKAN WAJIB (tanpa kata ganti orang pertama; tulis murni informasi):\n"
+                        + "\n".join(f"- {e}" for e in fp_errors)
+                    )
+                    continue
 
             return _apply_visual_direction(
                 script, brand_name, persona_prompt, topik, fakta_inti, engine_profile
