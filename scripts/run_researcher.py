@@ -193,7 +193,16 @@ TECH_EMERGENCY_BANK = [
     "Sejarah Hard Disk Pertama IBM Seukuran Dua Lemari Es",
 ]
 URBAN_EMERGENCY_BANK = [
+    # Asia Tenggara
     "Misteri Hilangnya Pesawat Malaysia Airlines MH370",
+    "Misteri Kapal Hantu SS Ourang Medan di Selat Malaka",
+    "Misteri Hilangnya Jim Thompson di Cameron Highlands Malaysia",
+    "Misteri Ditinggalkannya Kota Kuno Angkor di Kamboja",
+    "Misteri Hilangnya Penerbangan Adam Air 574 di Selat Makassar",
+    "Misteri Terowongan Malinta di Pulau Corregidor Filipina",
+    "Misteri Jalur Kereta Maut Kanchanaburi di Thailand",
+    "Misteri Rumah Sakit Tua Changi di Singapura",
+    # Global
     "Misteri Kapal Mary Celeste",
     "Insiden Dyatlov Pass",
     "Misteri Zodiac Killer",
@@ -201,7 +210,6 @@ URBAN_EMERGENCY_BANK = [
     "Misteri Pria Somerton dan Kode Tamam Shud",
     "Misteri Hilangnya Penjaga Mercusuar Pulau Flannan",
     "Misteri Pembajak D. B. Cooper",
-    "Misteri Kapal Hantu Ourang Medan",
     "Misteri Pembunuhan Black Dahlia",
     "Misteri Pembunuhan Keluarga Hinterkaifeck",
     "Misteri Hilangnya Amelia Earhart",
@@ -963,11 +971,13 @@ Untuk tiap kandidat terpilih, isi:
 - "no": nomor kandidat
 - "entitas": objek/kasus inti, 1-4 kata huruf kecil, tanpa kata "cara kerja"/"kasus" (contoh: "mesin 4 tak", "mh370")
 - "keluarga": kelompok besar subjek, 1-3 kata huruf kecil (contoh: "pembangkit listrik", "kapal hilang")
+- "wilayah": {"'asia_tenggara' atau 'global' (sesuai lokasi kejadian)" if engine_name == "urban_stories" else "'-'"}
+- "negara": {"nama negara asal kasus (contoh: 'Malaysia', 'Jepang')" if engine_name == "urban_stories" else "'-'"}
 - "format": salah satu dari {", ".join(TECH_FORMATS) if engine_name != "urban_stories" else "-"} (kosongkan "-" jika bukan topik teknologi)
 - "judul": {gaya_judul}; Bahasa Indonesia; tanpa tanda kutip, tanpa angka di awal, tanpa kata tanya; HANYA berdasarkan cuplikan.
 
 Kembalikan HANYA JSON array. Contoh:
-[{{"no": 3, "entitas": "mesin 4 tak", "keluarga": "mesin pembakaran", "format": "cara_kerja", "judul": "Cara Kerja Mesin 4 Tak"}}]"""
+[{{"no": 3, "entitas": "mesin 4 tak", "keluarga": "mesin pembakaran", "wilayah": "-", "negara": "-", "format": "cara_kerja", "judul": "Cara Kerja Mesin 4 Tak"}}]"""
 
     parsed = _as_list(_call_gemini_json(prompt))
     if parsed is None:
@@ -988,12 +998,26 @@ Kembalikan HANYA JSON array. Contoh:
         entitas = str(item.get("entitas") or "").strip().lower()
         if not judul or not entitas:
             continue
+        negara = (
+            str(item.get("negara") or "").strip()
+            if engine_name == "urban_stories"
+            else ""
+        )
+        wilayah = (
+            _infer_story_region(
+                judul, entitas, negara, str(item.get("wilayah") or "")
+            )
+            if engine_name == "urban_stories"
+            else ""
+        )
         proposals.append(
             {
                 "cand": pool[no - 1],
                 "judul": judul,
                 "entitas": entitas,
                 "keluarga": str(item.get("keluarga") or "").strip().lower(),
+                "wilayah": wilayah,
+                "negara": negara,
                 "format": (
                     ""
                     if engine_name == "urban_stories"
@@ -1191,6 +1215,88 @@ URBAN_KIND = (
     "kasus atau legenda NYATA yang terdokumentasi dan punya nama tempat/tahun/saksi"
 )
 
+# Pola 7 hari Urban Stories (Senin=0 .. Minggu=6): 4 Asia Tenggara + 3 Global
+DEFAULT_STORY_REGION_PATTERN = [
+    "asia_tenggara",  # Senin
+    "global",         # Selasa
+    "asia_tenggara",  # Rabu
+    "global",         # Kamis
+    "asia_tenggara",  # Jumat (malam Jumat -> pas untuk kisah regional Asia Tenggara)
+    "global",         # Sabtu
+    "asia_tenggara",  # Minggu
+]
+
+REGION_LABELS = {
+    "asia_tenggara": "Asia Tenggara",
+    "global": "Global",
+}
+
+SEA_COUNTRIES = [
+    "Indonesia",
+    "Malaysia",
+    "Singapura",
+    "Thailand",
+    "Vietnam",
+    "Filipina",
+    "Kamboja",
+    "Myanmar",
+    "Laos",
+    "Brunei",
+    "Timor-Leste",
+]
+
+HARI_ID = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
+_SEA_KEYWORDS_RE = re.compile(
+    r"\b(?:"
+    r"indonesia|jakarta|surabaya|bandung|yogyakarta|jogja|bali|kalimantan|sulawesi|sumatra|sumatera|papua|maluku|aceh|banten|borobudur|merapi|selat makassar|cianjur|"
+    r"malaysia|kuala lumpur|penang|sabah|sarawak|genting|ipoh|johor|melaka|malacca|selat malaka|cameron highlands|"
+    r"singapura|singapore|changi|sentosa|bukit timah|"
+    r"thailand|bangkok|chiang mai|phuket|ayutthaya|pattaya|isan|kanchanaburi|"
+    r"vietnam|hanoi|ho chi minh|saigon|da nang|hue|ha long|"
+    r"filipina|philippines|manila|cebu|luzon|mindanao|baguio|palawan|corregidor|"
+    r"kamboja|cambodia|phnom penh|angkor|siem reap|"
+    r"myanmar|burma|yangon|rangoon|mandalay|bagan|"
+    r"laos|vientiane|luang prabang|"
+    r"brunei|bandar seri begawan|"
+    r"timor[- ]?leste|dili|"
+    r"asia tenggara|southeast asia|asean"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _get_story_region_pattern() -> list:
+    raw = os.environ.get("STORY_REGION_PATTERN", "").strip()
+    if raw:
+        parts = [p.strip().lower() for p in raw.split(",") if p.strip()]
+        if len(parts) == 7 and all(p in ("asia_tenggara", "global") for p in parts):
+            return parts
+    return list(DEFAULT_STORY_REGION_PATTERN)
+
+
+def _story_region_for_date(d_iso: str) -> str:
+    d_obj = date.fromisoformat(d_iso)
+    return _get_story_region_pattern()[d_obj.weekday()]
+
+
+def _story_region_targets(date_isos: list) -> tuple:
+    sea = sum(1 for d in date_isos if _story_region_for_date(d) == "asia_tenggara")
+    glob = len(date_isos) - sea
+    return sea, glob
+
+
+def _infer_story_region(
+    judul: str, entitas: str = "", negara: str = "", declared: str = ""
+) -> str:
+    blob = f"{judul} {entitas} {negara}"
+    if _SEA_KEYWORDS_RE.search(blob):
+        return "asia_tenggara"
+    d = (declared or "").strip().lower()
+    if d in ("asia_tenggara", "global"):
+        return d
+    return "global"
+
 
 def _area_query(area: str) -> str:
     return re.sub(r"\s*\(.*?\)", "", area).strip()
@@ -1356,10 +1462,11 @@ def _load_memory(brand_id: str, replace_from: str) -> dict:
 class _Accepter:
     """Satu-satunya pintu penerimaan topik (semua putaran lewat sini)."""
 
-    def __init__(self, memory: dict):
+    def __init__(self, memory: dict, region_targets: tuple = (0, 0)):
         self.mem = list(memory["labels"])
         self.recent_fam_names = list(memory["recent_families"])
         self.recent_fams = [_fam_tokens(f) for f in self.recent_fam_names]
+        self.target_sea, self.target_glob = region_targets
         self.chosen = []
         self.notes = []  # catatan diagnosis untuk log/Telegram
         self.last_rejects = {}
@@ -1409,6 +1516,39 @@ class _Accepter:
                 cap = MAX_CARA_KERJA if fmt == "cara_kerja" else MAX_PER_FORMAT
                 if sum(1 for c in self.chosen if c.get("format") == fmt) >= cap:
                     return f"format '{fmt}' sudah penuh pekan ini"
+        wilayah = p.get("wilayah", "")
+        negara = (p.get("negara") or "").strip()
+        if wilayah:
+            sea_hit = bool(_SEA_KEYWORDS_RE.search(f"{judul} {ent} {negara}"))
+            if wilayah == "global" and sea_hit:
+                return "slot global memuat lokasi Asia Tenggara"
+            if wilayah == "asia_tenggara" and negara and not sea_hit:
+                return f"negara '{negara}' bukan Asia Tenggara"
+
+            if self.target_sea or self.target_glob:
+                reserve_per_reg = 1 if NUM_DAYS >= 5 else 0
+                if wilayah == "asia_tenggara":
+                    sea_count = sum(
+                        1 for c in self.chosen if c.get("wilayah") == "asia_tenggara"
+                    )
+                    if sea_count >= self.target_sea + reserve_per_reg:
+                        return "kuota Asia Tenggara sudah penuh pekan ini"
+                    if negara and negara != "-":
+                        same_country = sum(
+                            1
+                            for c in self.chosen
+                            if c.get("wilayah") == "asia_tenggara"
+                            and (c.get("negara") or "").strip().lower() == negara.lower()
+                        )
+                        if same_country >= 2:
+                            return f"negara '{negara}' sudah muncul 2x pekan ini"
+                elif wilayah == "global":
+                    glob_count = sum(
+                        1 for c in self.chosen if c.get("wilayah") == "global"
+                    )
+                    if glob_count >= self.target_glob + reserve_per_reg:
+                        return "kuota Global sudah penuh pekan ini"
+
         ft = _fam_tokens(fam)
         if ft:
             if any(ft & r for r in self.recent_fams):
@@ -1589,13 +1729,46 @@ def _ideate(
     daftar_area = "\n".join(f"- {a}" for a in areas)
 
     if is_urban:
+        sea_done = sum(1 for c in acc.chosen if c.get("wilayah") == "asia_tenggara")
+        glob_done = sum(1 for c in acc.chosen if c.get("wilayah") == "global")
+        need_sea = max(1, (acc.target_sea or 4) + 1 - sea_done)
+        need_glob = max(1, (acc.target_glob or 3) + 1 - glob_done)
+        tot_w = need_sea + need_glob
+        n_sea = max(1, round(n * need_sea / tot_w))
+        n_glob = max(1, n - n_sea)
+        used_sea_countries = sorted(
+            {
+                c.get("negara")
+                for c in acc.chosen
+                if c.get("wilayah") == "asia_tenggara" and c.get("negara")
+            }
+        )
+
         jenis = URBAN_KIND
-        blok_format = ""
-        aturan_format = ""
+        blok_format = (
+            "PEMBAGIAN WILAYAH WAJIB (Pola Akun: 4 Asia Tenggara : 3 Global per pekan):\n"
+            f"- Usulkan sekitar {n_sea} subjek berwilayah 'asia_tenggara' dan {n_glob} subjek berwilayah 'global'.\n"
+            f"- Untuk 'asia_tenggara': WAJIB kasus/legenda nyata dari negara Asia Tenggara ({', '.join(SEA_COUNTRIES)}). "
+            "Sebarkan variasi negara (maksimal 2 topik per negara; JANGAN semuanya dari Indonesia).\n"
+            "- Untuk 'global': WAJIB kasus/legenda nyata di LUAR Asia Tenggara (Jepang, Korea Selatan, Eropa, Amerika, Timur Tengah, Afrika, Oseania).\n"
+            + (
+                f"- Negara Asia Tenggara yang sudah terpilih di putaran ini: {', '.join(used_sea_countries)}\n"
+                if used_sea_countries
+                else ""
+            )
+            + "\n"
+        )
+        aturan_format = (
+            "- Field 'wilayah' WAJIB diisi persis 'asia_tenggara' atau 'global' sesuai lokasi kejadian.\n"
+            "- Field 'negara' WAJIB diisi nama negara spesifik asal kasus (contoh: 'Malaysia', 'Thailand', 'Filipina', 'Jepang', 'Skotlandia').\n"
+            "- DILARANG memasukkan kasus Asia Tenggara ke wilayah 'global' atau sebaliknya.\n"
+        )
         skema = (
             '{"entitas": "1-4 kata huruf kecil", "keluarga": "1-3 kata huruf kecil",\n'
+            '  "wilayah": "asia_tenggara atau global",\n'
+            '  "negara": "nama negara asal kasus",\n'
             '  "judul": "judul menarik Bahasa Indonesia, maks 80 karakter, tanpa tanda tanya/kutip",\n'
-            '  "cari": "kata kunci pencarian fakta, 3-8 kata (boleh Inggris)"}'
+            '  "cari": "kata kunci pencarian fakta yang menyebut nama kasus/negara, 3-8 kata (boleh Inggris)"}'
         )
     else:
         wonder_sample = random.sample(
@@ -1675,6 +1848,12 @@ Kembalikan HANYA JSON array, tiap elemen:
         judul = _clean_generated_title(str(it.get("judul") or ""))
         fam = str(it.get("keluarga") or "").strip().lower()
         cari = str(it.get("cari") or "").strip() or judul
+        negara = str(it.get("negara") or "").strip() if is_urban else ""
+        wilayah = (
+            _infer_story_region(judul, ent, negara, str(it.get("wilayah") or ""))
+            if is_urban
+            else ""
+        )
         if not ent or not judul:
             continue
         props.append(
@@ -1689,6 +1868,8 @@ Kembalikan HANYA JSON array, tiap elemen:
                 "judul": judul,
                 "entitas": ent,
                 "keluarga": fam,
+                "wilayah": wilayah,
+                "negara": negara,
                 "format": (
                     ""
                     if is_urban
@@ -1742,7 +1923,13 @@ def _bank_entity(judul: str) -> str:
 # FUNGSI UTAMA
 # ==========================================
 def _discover_topics(
-    tavily_client, engine_name, brand_name, persona, memory, brand_cfg
+    tavily_client,
+    engine_name,
+    brand_name,
+    persona,
+    memory,
+    brand_cfg,
+    region_targets: tuple = (0, 0),
 ):
     """
     Cari topik berlapis sampai NUM_DAYS (+ RESERVE) terpenuhi:
@@ -1757,7 +1944,7 @@ def _discover_topics(
     all_domains = list(dict.fromkeys(domains + extra))
     areas_pool = URBAN_AREAS if is_urban else TECH_AREAS
 
-    acc = _Accepter(memory)
+    acc = _Accepter(memory, region_targets=region_targets)
     need = NUM_DAYS + RESERVE
 
     # ---- Putaran 1: ideasi
@@ -1844,6 +2031,7 @@ def _discover_topics(
         for judul in bank:
             if len(acc.chosen) >= NUM_DAYS:
                 break
+            ent_b = _bank_entity(judul)
             p = {
                 "cand": {
                     "topik": judul,
@@ -1853,8 +2041,10 @@ def _discover_topics(
                     "domain": "",
                 },
                 "judul": judul,
-                "entitas": _bank_entity(judul),
+                "entitas": ent_b,
                 "keluarga": "",
+                "wilayah": _infer_story_region(judul, ent_b) if is_urban else "",
+                "negara": "",
                 "format": "" if is_urban else _infer_format(judul),
                 "query": judul,
                 "restrict": False,
@@ -1969,6 +2159,18 @@ def main():
             f"({len(memory['recent_families'])} keluarga sedang istirahat)."
         )
 
+        window, free_dates = _plan_dates(brand_id, start_date)
+        region_targets = (
+            _story_region_targets(free_dates or window)
+            if engine_name == "urban_stories"
+            else (0, 0)
+        )
+        if engine_name == "urban_stories":
+            print(
+                f"   \U0001f30f Kuota Wilayah Target: {region_targets[0]} hari Asia Tenggara + "
+                f"{region_targets[1]} hari Global"
+            )
+
         # 1-2. Ideasi + seleksi
         chosen, all_domains, notes = _discover_topics(
             tavily_client,
@@ -1977,6 +2179,7 @@ def main():
             brand.get("persona_prompt", ""),
             memory,
             db.get_brand_config(brand),
+            region_targets=region_targets,
         )
         print("   🔎 Diagnosis: " + " | ".join(notes))
         if not chosen:
@@ -2023,6 +2226,16 @@ def main():
                     continue
 
                 print("      🧠 Merangkum...")
+                if engine_name == "urban_stories":
+                    src_sample = f"{topik} {item.get('negara', '')} {' '.join(raw_texts)[:2500]}"
+                    has_sea = bool(_SEA_KEYWORDS_RE.search(src_sample))
+                    if item.get("wilayah") == "global" and has_sea:
+                        print("      \u23ed\ufe0f Sumber mengarah ke Asia Tenggara padahal slot Global, dilewati.")
+                        continue
+                    if item.get("wilayah") == "asia_tenggara" and not has_sea:
+                        print("      \u23ed\ufe0f Tidak ditemukan penanda lokasi Asia Tenggara pada sumber, dilewati.")
+                        continue
+
                 fakta_inti = _summarize_with_gemini(topik, raw_texts)
                 idea = {
                     "brand_id": brand_id,
@@ -2034,6 +2247,8 @@ def main():
                     "status": "pending",
                     "entitas": item["entitas"],
                     "keluarga": item.get("keluarga", ""),
+                    "_wilayah": item.get("wilayah", ""),
+                    "_negara": item.get("negara", ""),
                 }
                 ideas.append(idea)
                 if is_ekstra:
@@ -2056,12 +2271,48 @@ def main():
             continue
 
         # Tanggal: hanya hari yang belum punya ide non-pending; hari kosong di ujung.
-        window, free_dates = _plan_dates(brand_id, start_date)
-        random.shuffle(ideas)
-        ideas = ideas[: len(free_dates)]
-        for idea, d in zip(ideas, free_dates):
-            idea["tanggal_rencana"] = d
-        missing = free_dates[len(ideas) :]
+        if engine_name == "urban_stories":
+            sea_pool = [i for i in ideas if i.get("_wilayah") == "asia_tenggara"]
+            glob_pool = [i for i in ideas if i.get("_wilayah") != "asia_tenggara"]
+            random.shuffle(sea_pool)
+            random.shuffle(glob_pool)
+            sea_cats = ["urban_legend", "mitos_lokal", "true_mystery", "sejarah_gelap"]
+            glob_cats = ["true_mystery", "sejarah_gelap", "urban_legend", "fenomena_aneh"]
+            sea_ci, glob_ci = 0, 0
+            assigned = []
+            unfilled_dates = []
+            for d in free_dates:
+                reg = _story_region_for_date(d)
+                if reg == "asia_tenggara" and sea_pool:
+                    picked = sea_pool.pop(0)
+                    picked["tanggal_rencana"] = d
+                    picked["kategori"] = sea_cats[sea_ci % len(sea_cats)]
+                    sea_ci += 1
+                    assigned.append(picked)
+                elif reg == "global" and glob_pool:
+                    picked = glob_pool.pop(0)
+                    picked["tanggal_rencana"] = d
+                    picked["kategori"] = glob_cats[glob_ci % len(glob_cats)]
+                    glob_ci += 1
+                    assigned.append(picked)
+                else:
+                    unfilled_dates.append(d)
+            leftovers = sea_pool + glob_pool
+            for d in unfilled_dates:
+                if not leftovers:
+                    break
+                picked = leftovers.pop(0)
+                picked["tanggal_rencana"] = d
+                assigned.append(picked)
+            ideas = assigned
+            assigned_set = {i["tanggal_rencana"] for i in ideas}
+            missing = [d for d in free_dates if d not in assigned_set]
+        else:
+            random.shuffle(ideas)
+            ideas = ideas[: len(free_dates)]
+            for idea, d in zip(ideas, free_dates):
+                idea["tanggal_rencana"] = d
+            missing = free_dates[len(ideas) :]
         if missing:
             print(f"   ⚠️ Hari belum terisi: {', '.join(missing)}")
 
@@ -2069,9 +2320,17 @@ def main():
         if DRY_RUN:
             print("   🧪 DRY-RUN: tidak menulis ke DB/Telegram. Hasil:")
             for idea in sorted(ideas, key=lambda i: i["tanggal_rencana"]):
+                d_obj = date.fromisoformat(idea["tanggal_rencana"])
+                hari_lbl = HARI_ID[d_obj.weekday()]
+                reg_lbl = (
+                    f"[{REGION_LABELS.get(idea.get('_wilayah'), '')}"
+                    f"{' - ' + idea['_negara'] if idea.get('_negara') else ''}] "
+                    if engine_name == "urban_stories" and idea.get("_wilayah")
+                    else ""
+                )
                 print(
-                    f"      {idea['tanggal_rencana']}  {idea['topik_kasar']}"
-                    f"   <{idea['entitas']} | {idea['keluarga'] or '-'}>"
+                    f"      {idea['tanggal_rencana']} ({hari_lbl}) {reg_lbl}{idea['topik_kasar']}"
+                    f"   <{idea['entitas']} | {idea['keluarga'] or '-'} | {idea['kategori']}>"
                 )
             if bank_used:
                 print(f"      (dari bank cadangan: {bank_used})")
@@ -2084,10 +2343,19 @@ def main():
                 "status", "pending"
             ).in_("tanggal_rencana", window).execute()
 
-            rows = ideas
-            if not _COLS_OK:
+            internal_keys = ("_wilayah", "_negara")
+            if _COLS_OK:
                 rows = [
-                    {k: v for k, v in i.items() if k not in ("entitas", "keluarga")}
+                    {k: v for k, v in i.items() if k not in internal_keys}
+                    for i in ideas
+                ]
+            else:
+                rows = [
+                    {
+                        k: v
+                        for k, v in i.items()
+                        if k not in ("entitas", "keluarga") + internal_keys
+                    }
                     for i in ideas
                 ]
             try:
@@ -2103,7 +2371,22 @@ def main():
                     raise
             print(f"   ✅ {len(ideas)} ide disimpan untuk {', '.join(sorted(dates))}.")
 
-            msg = f"🕵️ <b>Riset Selesai ({brand_name})</b>\n{len(ideas)} topik siap."
+            schedule_lines = []
+            for idea in sorted(ideas, key=lambda i: i["tanggal_rencana"]):
+                d_obj = date.fromisoformat(idea["tanggal_rencana"])
+                hari_lbl = HARI_ID[d_obj.weekday()]
+                reg_badge = (
+                    f"<i>[{REGION_LABELS.get(idea.get('_wilayah'), '')}]</i> "
+                    if engine_name == "urban_stories" and idea.get("_wilayah")
+                    else ""
+                )
+                schedule_lines.append(
+                    f"\u2022 <b>{hari_lbl}, {idea['tanggal_rencana']}</b>: {reg_badge}{idea['topik_kasar']}"
+                )
+            msg = (
+                f"\U0001f575\ufe0f <b>Riset Selesai ({brand_name})</b>\n"
+                f"{len(ideas)} topik siap:\n\n" + "\n".join(schedule_lines)
+            )
             if not _COLS_OK:
                 msg += "\n⚠️ Kolom entitas/keluarga belum dimigrasi (memori kurang akurat)."
             if bank_used:
