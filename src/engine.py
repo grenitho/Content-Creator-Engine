@@ -68,6 +68,7 @@ TWEET_SOFT_MIN_AVG = 100
 TWEET_TARGET_MIN = 110
 TWEET_SIMILARITY_LIMIT = 0.75
 CAPTION_MAX_CHARS = 1000
+SLIDE_MAX_CHARS = 290
 
 
 # ==========================================
@@ -96,7 +97,7 @@ class CarouselDay(BaseModel):
 
     ajakan_caption: str = Field(
         default="",
-        description="Kalimat penutup caption yang mengajak interaksi (tanpa hashtag). Wajib untuk akun tech.",
+        description="Kalimat penutup caption yang mengajak interaksi (tanpa hashtag).",
     )
 
     # Field Spesifik Tech
@@ -146,7 +147,8 @@ class DirectedScene(BaseModel):
         description="Detail permukaan konkret: bahan, tekstur, warna, keausan, jumlah, ukuran relatif (Inggris).",
     )
     aksi: str = Field(
-        default="", description="Apa yang sedang terjadi / bagian mana yang disorot (Inggris)."
+        default="",
+        description="Apa yang sedang terjadi / bagian mana yang disorot (Inggris).",
     )
     komposisi: str = Field(
         default="",
@@ -154,14 +156,19 @@ class DirectedScene(BaseModel):
     )
     latar: str = Field(default="", description="Lokasi/latar belakang (Inggris).")
     kamera: str = Field(
-        default="", description="Sudut + lensa + framing, mis. 'macro 100mm, top-down view'."
+        default="",
+        description="Sudut + lensa + framing, mis. 'macro 100mm, top-down view'.",
     )
-    cahaya: str = Field(default="", description="Pencahayaan, mis. 'soft window light'.")
+    cahaya: str = Field(
+        default="", description="Pencahayaan, mis. 'soft window light'."
+    )
     kata_wajib: List[str] = Field(
         default_factory=list,
         description="2-4 kata benda Inggris yang HARUS terlihat jelas di gambar.",
     )
-    photo_query: str = Field(default="", description="Kueri pencarian foto stok (Inggris).")
+    photo_query: str = Field(
+        default="", description="Kueri pencarian foto stok (Inggris)."
+    )
 
 
 class DirectedSceneResult(BaseModel):
@@ -178,43 +185,38 @@ class DirectedSceneResult(BaseModel):
 ENGINE_PROFILES = {
     "tech": {
         "name": "Bapak Gaptek (Tech)",
-        # Arc INFORMATIF (sebelumnya berpusat pada "narator": mengernyit, tadinya dia kira, ...).
-        # Dipilih bergilir menurut tanggal agar pembuka tiap hari tidak seragam.
+        # Arc INFORMATIF: dipilih bergilir menurut tanggal agar pembuka tiap hari tidak seragam.
         "arcs": [
             {
                 "name": "fakta_spesifik",
-                "hook": "satu fakta spesifik yang mengejutkan tentang benda ini",
-                "awal": "penjelasan singkat fakta tersebut",
-                "reveal": "mekanisme atau penyebab di baliknya",
+                "hook": "satu fakta spesifik atau angka nyata yang mengejutkan tentang benda ini",
+                "awal": "mengapa fakta itu terasa janggal atau jarang disadari pengguna",
+                "reveal": "mekanisme atau penyebab teknis di baliknya dengan analogi sederhana",
             },
             {
                 "name": "salah_kaprah",
-                "hook": "satu anggapan keliru yang umum dipercaya",
-                "awal": "mengapa anggapan itu terasa masuk akal",
-                "reveal": "fakta sebenarnya dan alasannya",
+                "hook": "satu anggapan keliru yang sering dipercaya orang awam",
+                "awal": "mengapa anggapan itu tampak masuk akal di keseharian",
+                "reveal": "fakta sebenarnya dan cara kerja alat yang sesungguhnya",
             },
             {
                 "name": "pertanyaan_sehari_hari",
-                "hook": "satu pertanyaan konkret dari benda yang sering dipakai",
-                "awal": "jawaban singkat yang langsung ke inti",
-                "reveal": "cara kerja atau penyebab di balik jawaban itu",
+                "hook": "satu kejanggalan konkret dari benda yang sering dipakai di rumah/jalan",
+                "awal": "jawaban singkat yang langsung menohok inti masalah",
+                "reveal": "urutan proses atau komponen di balik kejadian tersebut",
             },
             {
                 "name": "dulu_vs_sekarang",
-                "hook": "cara lama yang merepotkan atau terbatas",
-                "awal": "keterbatasan cara lama",
-                "reveal": "perubahan atau solusi yang dipakai sekarang",
+                "hook": "cara lama yang merepotkan atau batas kemampuan alat generasi lama",
+                "awal": "keterbatasan atau risiko yang dulu sering terjadi",
+                "reveal": "solusi pintar yang tertanam di perangkat modern sekarang",
             },
         ],
         "rotate_arcs": True,
-        # Murni informasi: tanpa kata ganti orang pertama dan tanpa cerita pengalaman pribadi.
         "no_first_person": True,
         "rules": "Fokus pada edukasi, cara kerja, atau tips. Bahasa lisan sehari-hari yang rapi. Informatif murni, tanpa POV pribadi.",
-        # Sosok narator (bapak-bapak) TIDAK lagi digambar. Ubah ke True untuk kembali ke perilaku lama.
         "use_narrator_image": False,
-        # "interactive" = penutup caption & slide berupa ajakan interaksi; "tagline" = slogan brand statis.
         "closing": "interactive",
-        # Gaya render per jenis visual (menggantikan satu style_anchor "foto" untuk semuanya).
         "visual_kinds": {
             "foto": "photorealistic editorial photograph, true-to-life colors and textures, shallow depth of field",
             "cutaway": "photorealistic 3D cutaway render, crisp technical detail",
@@ -231,32 +233,40 @@ ENGINE_PROFILES = {
         "arcs": [
             {
                 "name": "jejak_misteri",
-                "hook": "satu kejadian aneh atau kesaksian awal",
-                "awal": "kronologi awal kejadian",
-                "reveal": "titik di mana keanehan memuncak",
+                "hook": "satu kejadian ganjil atau kesaksian awal yang spesifik (sebut tempat/tahun nyata)",
+                "awal": "kronologi awal sebelum keanehan terjadi",
+                "reveal": "titik di mana kejanggalan memuncak dan jejak yang tersisa",
             },
             {
                 "name": "fakta_di_balik_mitos",
-                "hook": "satu mitos terkenal",
-                "awal": "asal-usul mitos",
-                "reveal": "fakta nyata di baliknya",
+                "hook": "satu mitos atau larangan terkenal yang ditakuti warga setempat",
+                "awal": "asal-usul kemunculan kisah tersebut dari catatan sejarah/warga",
+                "reveal": "fakta nyata atau peristiwa kelam yang melatarbelakanginya",
             },
             {
                 "name": "investigasi_buntu",
-                "hook": "satu teka-teki kasus nyata",
-                "awal": "detail kejadian awal",
-                "reveal": "teori paling masuk akal",
+                "hook": "satu teka-teki kasus nyata yang belum terpecahkan hingga kini",
+                "awal": "detail lokasi, waktu kejadian, dan bukti terakhir yang ditemukan",
+                "reveal": "kejanggalan utama yang membuat penyelidikan menemui jalan buntu",
             },
             {
                 "name": "larangan_dan_kutukan",
-                "hook": "satu larangan turun-temurun",
-                "awal": "asal-usul larangan",
-                "reveal": "kejadian yang membuktikan",
+                "hook": "satu pantangan turun-temurun di sebuah lokasi spesifik",
+                "awal": "cerita di balik aturan tak tertulis yang dipatuhi warga",
+                "reveal": "kejadian nyata yang membuat lokasi itu terus dikenang",
             },
         ],
-        "rules": "Ceritakan urban legend/mitos nyata. Bahasa serius, atmosferik, tanpa gore. Gunakan kata 'mitos', 'legenda', 'dilaporkan'.",
-        "style_anchor": ", analog 35mm film photograph, found footage horror aesthetic, heavy film grain, desaturated muted color palette, low-key lighting, deep shadows, thick fog, slight vignette, shot from a distance, no text, no watermarks, generous empty dark space in the lower third of the frame for text overlay",
-        "thread_style": ", analog 35mm film photograph, found footage horror aesthetic, heavy film grain, desaturated muted color palette, low-key lighting, deep shadows, thick fog, slight vignette, shot from a distance, wide cinematic 16:9 landscape composition, no text, no watermarks",
+        "rotate_arcs": True,
+        "no_first_person": True,
+        "rules": (
+            "Ceritakan urban legend/mitos/kasus nyata dengan sudut pandang narator dokumenter orang ketiga. "
+            "Bahasa serius, atmosferik, mencekam namun tetap faktual dan tanpa gore. "
+            "Gunakan kata seperti 'dilaporkan', 'menurut catatan', 'kisah yang beredar'. "
+            "DILARANG bahasa promosi/brosur wisata seperti 'menghadirkan', 'meramaikan', 'sorotan', 'warisan budaya'."
+        ),
+        "closing": "story_reflection",
+        "style_anchor": ", analog 35mm film photograph, found footage horror aesthetic, heavy film grain, desaturated muted color palette, low-key lighting, deep shadows, thick fog, slight vignette, shot from a distance, no people, no faces, no text, no numbers, no watermarks, generous empty dark space in the lower third of the frame for text overlay",
+        "thread_style": ", analog 35mm film photograph, found footage horror aesthetic, heavy film grain, desaturated muted color palette, low-key lighting, deep shadows, thick fog, slight vignette, shot from a distance, wide cinematic 16:9 landscape composition, no people, no faces, no text, no numbers, no watermarks",
     },
 }
 
@@ -268,11 +278,9 @@ def _extract_numbers(text: str) -> set:
     if not text:
         return set()
 
-    # Normalisasi: hapus titik ribuan (1.600.000 -> 1600000)
     text = re.sub(r"\.(?=\d{3})", "", text)
 
     results = set()
-    # Cari angka + unit
     pattern = r"(\d+(?:,\d+)?)\s*(juta|miliar|triliun|ribu|persen)?"
 
     for m in re.finditer(pattern, text.lower()):
@@ -304,13 +312,11 @@ def _extract_numbers(text: str) -> set:
 def _validate_numbers(day: CarouselDay, fakta_inti: List[str]) -> List[str]:
     errors = []
 
-    # 1. Judul TIDAK BOLEH ada angka sama sekali
     if re.search(r"\d", day.judul_cover):
         errors.append(
             f"Judul cover tidak boleh memuat angka: '{day.judul_cover}'. Ganti dengan kata (misal: 'jutaan', 'ribuan')."
         )
 
-    # 2. Bandingkan angka di slide & caption dengan fakta
     fakta_blob = " ".join(fakta_inti)
     angka_sah = _extract_numbers(fakta_blob)
 
@@ -332,11 +338,10 @@ def _validate_numbers(day: CarouselDay, fakta_inti: List[str]) -> List[str]:
     return errors
 
 
-
 # ==========================================
-# PENUTUP INTERAKTIF (khusus profil tech)
+# PENUTUP INTERAKTIF & GAYA NARASI
 # ==========================================
-GEN_TEXT_ATTEMPTS = int(os.environ.get("GEN_TEXT_ATTEMPTS") or "4")  # percobaan teks (validasi gaya menambah beban)
+GEN_TEXT_ATTEMPTS = int(os.environ.get("GEN_TEXT_ATTEMPTS") or "4")
 
 AJAKAN_TYPES = [
     {
@@ -361,14 +366,21 @@ AJAKAN_TYPES = [
     },
 ]
 
-_CLOSING_BANNED = re.compile(r"\b(?:follow|ikuti|subscribe|gaptek)\b|bikin bingung", re.IGNORECASE)
+_CLOSING_BANNED = re.compile(
+    r"\b(?:follow|ikuti|subscribe|gaptek)\b|bikin bingung", re.IGNORECASE
+)
 _CLOSING_INTERACT = re.compile(
     r"\?|\b(?:komen|komentar|tulis|ceritakan|ceritain|kasih tahu|beri tahu|bilang|pilih|tebak|bahas|jawab)\b",
     re.IGNORECASE,
 )
+_STORY_PROMO_WORDS = re.compile(
+    r"\b(?:menghadirkan|meramaikan|sorotan|warisan budaya|destinasi wisata)\b",
+    re.IGNORECASE,
+)
 CLOSING_SLIDE_MAX_CHARS = 180
+CLOSING_CAPTION_MAX_CHARS = 150
+CLOSING_SIMILARITY_LIMIT = 0.7
 
-# Kata ganti orang pertama + pembuka pengalaman pribadi tanpa subjek ("Baru ngeh kalau ...").
 _FIRST_PERSON = re.compile(r"\b(?:saya|aku|gue|gua|gw|kami)\b", re.IGNORECASE)
 _FIRST_PERSON_OPENER = re.compile(
     r"(?:^|[.!?]\s+)(?:baru\s+(?:ngeh|tahu|tau|paham|sadar)|awalnya\s+(?:kira|mengira|sempat\s+mengira))\b",
@@ -382,7 +394,9 @@ def _first_person_hits(items) -> List[str]:
     for label, t in items:
         m = _FIRST_PERSON.search(t or "") or _FIRST_PERSON_OPENER.search(t or "")
         if m:
-            hits.append(f"{label} memuat orang pertama ('{m.group(0).strip()}'): \"{(t or '')[:70]}...\"")
+            hits.append(
+                f"{label} memuat orang pertama ('{m.group(0).strip()}'): \"{(t or '')[:70]}...\""
+            )
     return hits[:5]
 
 
@@ -390,11 +404,35 @@ def _validate_no_first_person(day: "CarouselDay") -> List[str]:
     items = [(f"Slide {i + 2}", t) for i, t in enumerate(day.slide_texts)]
     items += [("caption_isi", day.caption_isi), ("ajakan_caption", day.ajakan_caption)]
     return _first_person_hits(items)
-CLOSING_CAPTION_MAX_CHARS = 150
-CLOSING_SIMILARITY_LIMIT = 0.7
 
 
-def _validate_closing(day: "CarouselDay", previous_closings: Optional[List[str]]) -> List[str]:
+def _validate_slide_pacing(day: "CarouselDay", is_story: bool = False) -> List[str]:
+    """Pastikan slide tidak kepanjangan (wall of text) dan Urban Stories bebas bahasa brosur."""
+    errors: List[str] = []
+    if not (5 <= len(day.slide_texts) <= 8):
+        errors.append(
+            f"Jumlah slide_texts adalah {len(day.slide_texts)}; harus 5 sampai 8 slide."
+        )
+    for i, s in enumerate(day.slide_texts, 1):
+        txt = (s or "").strip()
+        if len(txt) > SLIDE_MAX_CHARS:
+            errors.append(
+                f"Slide {i} terlalu panjang ({len(txt)} karakter; maks {SLIDE_MAX_CHARS}). Ringkas jadi 2 kalimat tajam."
+            )
+        if is_story and _STORY_PROMO_WORDS.search(txt):
+            errors.append(
+                f"Slide {i} memakai kata promosi/brosur ('menghadirkan/meramaikan/sorotan/warisan budaya'). Ubah ke nada dokumenter."
+            )
+    if is_story and _STORY_PROMO_WORDS.search(day.caption_isi or ""):
+        errors.append(
+            "caption_isi memakai kata promosi/brosur; gunakan gaya penceritaan dokumenter."
+        )
+    return errors[:4]
+
+
+def _validate_closing(
+    day: "CarouselDay", previous_closings: Optional[List[str]]
+) -> List[str]:
     """Pastikan penutup slide & caption benar-benar ajakan interaksi, bukan slogan, dan tidak berulang."""
     errors: List[str] = []
     last = (day.slide_texts[-1] if day.slide_texts else "").strip()
@@ -405,9 +443,13 @@ def _validate_closing(day: "CarouselDay", previous_closings: Optional[List[str]]
             "Slide TERAKHIR harus berisi ajakan interaksi (pertanyaan/ajakan komentar), bukan sekadar fakta."
         )
     if len(last) > CLOSING_SLIDE_MAX_CHARS:
-        errors.append(f"Slide terakhir {len(last)} karakter; maksimal {CLOSING_SLIDE_MAX_CHARS}.")
+        errors.append(
+            f"Slide terakhir {len(last)} karakter; maksimal {CLOSING_SLIDE_MAX_CHARS}."
+        )
     if _CLOSING_BANNED.search(last):
-        errors.append("Slide terakhir memuat kata terlarang (follow/ikuti/gaptek/bikin bingung).")
+        errors.append(
+            "Slide terakhir memuat kata terlarang (follow/ikuti/gaptek/bikin bingung)."
+        )
 
     if not cap:
         errors.append("ajakan_caption wajib diisi (satu kalimat ajakan interaksi).")
@@ -415,26 +457,43 @@ def _validate_closing(day: "CarouselDay", previous_closings: Optional[List[str]]
         if not _CLOSING_INTERACT.search(cap):
             errors.append("ajakan_caption harus berupa ajakan interaksi.")
         if len(cap) > CLOSING_CAPTION_MAX_CHARS:
-            errors.append(f"ajakan_caption {len(cap)} karakter; maksimal {CLOSING_CAPTION_MAX_CHARS}.")
+            errors.append(
+                f"ajakan_caption {len(cap)} karakter; maksimal {CLOSING_CAPTION_MAX_CHARS}."
+            )
         if _CLOSING_BANNED.search(cap):
-            errors.append("ajakan_caption memuat kata terlarang (follow/ikuti/gaptek/bikin bingung).")
-        if last and difflib.SequenceMatcher(None, cap.lower(), last.lower()).ratio() > 0.8:
-            errors.append("ajakan_caption terlalu mirip dengan penutup slide; buat redaksi berbeda.")
+            errors.append(
+                "ajakan_caption memuat kata terlarang (follow/ikuti/gaptek/bikin bingung)."
+            )
+        if (
+            last
+            and difflib.SequenceMatcher(None, cap.lower(), last.lower()).ratio() > 0.8
+        ):
+            errors.append(
+                "ajakan_caption terlalu mirip dengan penutup slide; buat redaksi berbeda."
+            )
 
     for prev in (previous_closings or [])[:12]:
         if not isinstance(prev, str) or not prev.strip():
             continue
         for label, cur in (("slide terakhir", last), ("ajakan_caption", cap)):
-            if cur and difflib.SequenceMatcher(None, cur.lower(), prev.lower()).ratio() > CLOSING_SIMILARITY_LIMIT:
-                errors.append(f"{label} terlalu mirip penutup konten sebelumnya: '{prev[:60]}'.")
+            if (
+                cur
+                and difflib.SequenceMatcher(None, cur.lower(), prev.lower()).ratio()
+                > CLOSING_SIMILARITY_LIMIT
+            ):
+                errors.append(
+                    f"{label} terlalu mirip penutup konten sebelumnya: '{prev[:60]}'."
+                )
                 break
     return errors[:6]
 
 
-def _closing_prompt_block(target_date: date, previous_closings: Optional[List[str]]) -> str:
+def _closing_prompt_block(
+    target_date: date, previous_closings: Optional[List[str]]
+) -> str:
     n = target_date.toordinal()
     slide_t = AJAKAN_TYPES[n % len(AJAKAN_TYPES)]
-    cap_t = AJAKAN_TYPES[(n + 2) % len(AJAKAN_TYPES)]  # sengaja beda jenis dari slide
+    cap_t = AJAKAN_TYPES[(n + 2) % len(AJAKAN_TYPES)]
     recent = [
         c.strip()[:90]
         for c in (previous_closings or [])[:6]
@@ -442,7 +501,9 @@ def _closing_prompt_block(target_date: date, previous_closings: Optional[List[st
     ]
     avoid = ""
     if recent:
-        avoid = "\n- Jangan mirip dengan penutup terbaru ini: " + " | ".join(f'"{c}"' for c in recent)
+        avoid = "\n- Jangan mirip dengan penutup terbaru ini: " + " | ".join(
+            f'"{c}"' for c in recent
+        )
     return f"""
 PENUTUP INTERAKTIF (WAJIB, akun ini tidak memakai slogan/ajakan follow):
 - Slide TERAKHIR (maks {CLOSING_SLIDE_MAX_CHARS} karakter) = rangkuman sangat singkat + ajakan interaksi.
@@ -457,15 +518,31 @@ PENUTUP INTERAKTIF (WAJIB, akun ini tidak memakai slogan/ajakan follow):
 """
 
 
+def _story_closing_prompt_block() -> str:
+    return f"""
+PENUTUP ATMOSFERIK & REFLEKTIF (WAJIB untuk akun cerita misteri):
+- Slide TERAKHIR (maks {CLOSING_SLIDE_MAX_CHARS} karakter) = gema misteri/pertanyaan yang menggantung di benak pembaca setelah fakta terakhir terungkap, diikuti 1 pertanyaan singkat untuk memancing diskusi di komentar.
+  Contoh gaya (jangan disalin): "Hingga hari ini, catatan resmi tidak pernah menjelaskan ke mana rombongan itu pergi. Menurut Anda, kebetulan atau ada yang sengaja ditutupi?"
+- Field `ajakan_caption` (maks {CLOSING_CAPTION_MAX_CHARS} karakter) = SATU kalimat penutup caption bernada serius/misterius yang mengundang pembaca berbagi pendapat atau kisah serupa di komentar.
+- DILARANG kata "follow", "ikuti", "subscribe", atau ajakan klik link.
+"""
+
+
 # ==========================================
 # ART DIRECTOR: PROMPT GAMBAR YANG SESUAI ISI SLIDE (khusus tech)
 # ==========================================
 IMAGE_SCENE_MIN_WORDS = int(os.environ.get("IMAGE_SCENE_MIN_WORDS") or "50")
 IMAGE_SCENE_MAX_WORDS = int(os.environ.get("IMAGE_SCENE_MAX_WORDS") or "130")
 SCENE_SIMILARITY_LIMIT = 0.7
-# Minimal kata per bidang: memaksa Gemini menulis detail konkret, bukan frasa pendek.
-SCENE_FIELD_MIN = {"subjek": 10, "detail": 8, "aksi": 6, "komposisi": 6, "latar": 6, "kamera": 4, "cahaya": 4}
-# Kata "pengisi" yang tidak menambah informasi visual bagi model gambar.
+SCENE_FIELD_MIN = {
+    "subjek": 10,
+    "detail": 8,
+    "aksi": 6,
+    "komposisi": 6,
+    "latar": 6,
+    "kamera": 4,
+    "cahaya": 4,
+}
 _VAGUE_WORDS = re.compile(
     r"\b(?:beautiful|stunning|amazing|gorgeous|awesome|masterpiece|best quality|high quality|"
     r"ultra[- ]?detailed|highly detailed|4k|8k|hd|trending on artstation)\b",
@@ -478,7 +555,6 @@ _NARRATOR_WORDS = re.compile(
     r"gr[ae]y[- ]hair(?:ed)?|round (?:black[- ]framed )?glasses|polo shirt|middle[- ]aged|aged man|bapak)\b",
     re.IGNORECASE,
 )
-# Model gambar tidak bisa menulis; permintaan teks/angka/logo hanya menghasilkan huruf ngawur.
 _TEXT_WORDS = re.compile(
     r"\b(?:text|words?|letters?|labels?|captions?|typography|written|inscription|subtitles?|logos?|watermarks?|numbers?|digits?)\b",
     re.IGNORECASE,
@@ -496,11 +572,17 @@ def _scene_core(s: "DirectedScene") -> str:
 def _validate_scenes(res: "DirectedSceneResult", expected: int) -> List[str]:
     errors: List[str] = []
     if len(res.slides) != expected:
-        errors.append(f"Jumlah adegan {len(res.slides)}; harus TEPAT {expected} (satu per slide, urut).")
+        errors.append(
+            f"Jumlah adegan {len(res.slides)}; harus TEPAT {expected} (satu per slide, urut)."
+        )
         return errors
 
-    if _NARRATOR_WORDS.search(res.gaya_umum or "") or _TEXT_WORDS.search(res.gaya_umum or ""):
-        errors.append("gaya_umum hanya boleh palet warna + mood (tanpa orang, tulisan, atau logo).")
+    if _NARRATOR_WORDS.search(res.gaya_umum or "") or _TEXT_WORDS.search(
+        res.gaya_umum or ""
+    ):
+        errors.append(
+            "gaya_umum hanya boleh palet warna + mood (tanpa orang, tulisan, atau logo)."
+        )
 
     cores: List[str] = []
     for i, s in enumerate(res.slides, 1):
@@ -512,15 +594,25 @@ def _validate_scenes(res: "DirectedSceneResult", expected: int) -> List[str]:
             if len((getattr(s, f) or "").split()) < m
         ]
         if thin:
-            errors.append(f"Adegan {i} kurang detail pada bidang: {', '.join(thin)} (kata/minimal). Perkaya dengan bahan, warna, posisi, jumlah.")
+            errors.append(
+                f"Adegan {i} kurang detail pada bidang: {', '.join(thin)} (kata/minimal). Perkaya dengan bahan, warna, posisi, jumlah."
+            )
         elif n < IMAGE_SCENE_MIN_WORDS:
-            errors.append(f"Adegan {i} terlalu singkat ({n} kata); minimal {IMAGE_SCENE_MIN_WORDS} kata gabungan.")
+            errors.append(
+                f"Adegan {i} terlalu singkat ({n} kata); minimal {IMAGE_SCENE_MIN_WORDS} kata gabungan."
+            )
         elif n > IMAGE_SCENE_MAX_WORDS:
-            errors.append(f"Adegan {i} terlalu panjang ({n} kata); maksimal {IMAGE_SCENE_MAX_WORDS}.")
+            errors.append(
+                f"Adegan {i} terlalu panjang ({n} kata); maksimal {IMAGE_SCENE_MAX_WORDS}."
+            )
         if _VAGUE_WORDS.search(core):
-            errors.append(f"Adegan {i} memuat kata pengisi ('beautiful', 'high quality', '4k', dst). Ganti dengan deskripsi visual konkret.")
+            errors.append(
+                f"Adegan {i} memuat kata pengisi ('beautiful', 'high quality', '4k', dst). Ganti dengan deskripsi visual konkret."
+            )
         if _NARRATOR_WORDS.search(core):
-            errors.append(f"Adegan {i} memuat sosok narator/bapak-bapak. Hapus; tampilkan objek teknologinya.")
+            errors.append(
+                f"Adegan {i} memuat sosok narator/bapak-bapak. Hapus; tampilkan objek teknologinya."
+            )
         if _TEXT_WORDS.search(core):
             errors.append(
                 f"Adegan {i} meminta tulisan/angka/logo di gambar. Model gambar tidak bisa menulis; "
@@ -533,10 +625,17 @@ def _validate_scenes(res: "DirectedSceneResult", expected: int) -> List[str]:
             low = core.lower()
             missing = [k for k in kata if k.lower().split()[0] not in low]
             if missing:
-                errors.append(f"Adegan {i}: kata_wajib {missing} harus benar-benar tertulis di subjek/aksi/latar.")
+                errors.append(
+                    f"Adegan {i}: kata_wajib {missing} harus benar-benar tertulis di subjek/aksi/latar."
+                )
         for j, prev in enumerate(cores, 1):
-            if difflib.SequenceMatcher(None, core.lower(), prev.lower()).ratio() > SCENE_SIMILARITY_LIMIT:
-                errors.append(f"Adegan {i} terlalu mirip adegan {j}; ubah subjek dan sudut kamera.")
+            if (
+                difflib.SequenceMatcher(None, core.lower(), prev.lower()).ratio()
+                > SCENE_SIMILARITY_LIMIT
+            ):
+                errors.append(
+                    f"Adegan {i} terlalu mirip adegan {j}; ubah subjek dan sudut kamera."
+                )
                 break
         cores.append(core)
     return errors[:6]
@@ -607,8 +706,6 @@ def _sentence(p: str) -> str:
 def _compose_scene_prompt(
     scene: "DirectedScene", gaya_umum: str, profile: dict, thread: bool = False
 ) -> str:
-    """Susun prompt final sebagai kalimat berlabel: subjek -> detail -> aksi -> komposisi -> latar ->
-    kamera -> cahaya, lalu palet + gaya render. Hal terpenting di DEPAN."""
     kinds = profile.get("visual_kinds") or {}
     kind = scene.jenis_visual if scene.jenis_visual in kinds else "foto"
     parts = [
@@ -618,13 +715,23 @@ def _compose_scene_prompt(
         _sentence(scene.komposisi),
         (_sentence("Setting: " + scene.latar) if (scene.latar or "").strip() else ""),
         (_sentence("Camera: " + scene.kamera) if (scene.kamera or "").strip() else ""),
-        (_sentence("Lighting: " + scene.cahaya) if (scene.cahaya or "").strip() else ""),
-        (_sentence("Color palette and mood: " + gaya_umum) if (gaya_umum or "").strip() else ""),
+        (
+            _sentence("Lighting: " + scene.cahaya)
+            if (scene.cahaya or "").strip()
+            else ""
+        ),
+        (
+            _sentence("Color palette and mood: " + gaya_umum)
+            if (gaya_umum or "").strip()
+            else ""
+        ),
     ]
     body = " ".join(p for p in parts if p)
     style = kinds.get(kind, "")
     tail = profile["thread_tail"] if thread else profile["style_tail"]
-    return f"{body} {style[0].upper() + style[1:] if style else ''}{tail}".replace("  ", " ")
+    return f"{body} {style[0].upper() + style[1:] if style else ''}{tail}".replace(
+        "  ", " "
+    )
 
 
 def _generic_scene_prompt(topik: str, fokus: str, profile: dict) -> str:
@@ -636,20 +743,21 @@ def _generic_scene_prompt(topik: str, fokus: str, profile: dict) -> str:
 
 
 def _generate_directed_scenes(
-    topik: str, judul_cover: str, fakta_inti: List[str], slides: List[str], profile: dict
+    topik: str,
+    judul_cover: str,
+    fakta_inti: List[str],
+    slides: List[str],
+    profile: dict,
 ):
-    """Return (image_prompts, photo_queries, scene_texts, thread_image_prompt).
-
-    Dijamin TIDAK memuat sosok narator/permintaan teks: adegan yang tetap melanggar setelah
-    3 percobaan diganti prompt generik yang aman (adegan lain yang sah tetap dipakai).
-    """
     feedback = ""
-    valid = None  # hasil yang lolos validasi
-    last = None  # hasil terakhir (mungkin masih ada pelanggaran)
+    valid = None
+    last = None
     for attempt in range(3):
         try:
             text = _call_gemini_with_rotation(
-                prompt=_build_scene_prompt(judul_cover, fakta_inti, slides, profile, feedback),
+                prompt=_build_scene_prompt(
+                    judul_cover, fakta_inti, slides, profile, feedback
+                ),
                 schema=DirectedSceneResult,
                 temperature=0.5,
             )
@@ -659,7 +767,9 @@ def _generate_directed_scenes(
             last = res
             errors = _validate_scenes(res, len(slides))
             if errors:
-                print(f"      ⚠️ Validasi adegan gagal (percobaan {attempt + 1}/3): {errors[0]}")
+                print(
+                    f"      ⚠️ Validasi adegan gagal (percobaan {attempt + 1}/3): {errors[0]}"
+                )
                 feedback = (
                     "\nPERBAIKAN WAJIB (dari percobaan sebelumnya):\n"
                     + "\n".join(f"- {e}" for e in errors)
@@ -669,12 +779,16 @@ def _generate_directed_scenes(
             valid = res
             break
         except Exception as e:
-            print(f"      ⚠️ Gagal generate scenes (percobaan {attempt + 1}/3): {str(e)[:100]}")
+            print(
+                f"      ⚠️ Gagal generate scenes (percobaan {attempt + 1}/3): {str(e)[:100]}"
+            )
             time.sleep(5)
 
     result = valid or last
     if result is None or len(result.slides) != len(slides):
-        print("      ⚠️ Fallback Scenes: Membuat prompt gambar standar (tanpa narator).")
+        print(
+            "      ⚠️ Fallback Scenes: Membuat prompt gambar standar (tanpa narator)."
+        )
         generic = [_generic_scene_prompt(topik, "", profile) for _ in slides]
         return generic, [topik for _ in slides], list(generic), generic[0]
 
@@ -686,11 +800,15 @@ def _generate_directed_scenes(
     thread_img = None
     for i, s in enumerate(result.slides):
         core = _scene_core(s)
-        if _unsafe(core):  # hanya terjadi bila 3 percobaan tetap melanggar
+        if _unsafe(core):
             fokus = ", ".join(k for k in s.kata_wajib[:2] if not _unsafe(k))
-            print(f"      🧹 Adegan {i + 1} diganti prompt generik (masih melanggar aturan).")
+            print(
+                f"      🧹 Adegan {i + 1} diganti prompt generik (masih melanggar aturan)."
+            )
             prompt = _generic_scene_prompt(topik, fokus, profile)
-            thread_prompt = prompt.replace(profile["style_tail"], profile["thread_tail"])
+            thread_prompt = prompt.replace(
+                profile["style_tail"], profile["thread_tail"]
+            )
             core = prompt
         else:
             prompt = _compose_scene_prompt(s, gaya, profile)
@@ -757,6 +875,7 @@ def generate_script_from_facts(
 ) -> Dict[str, Any]:
 
     profile = ENGINE_PROFILES.get(engine_profile, ENGINE_PROFILES["tech"])
+    is_story = engine_profile == "story"
 
     try:
         _seo_hints = seo.suggest(topik, max_results=8)
@@ -769,23 +888,48 @@ def generate_script_from_facts(
         )
 
     arcs = profile["arcs"]
-    arc = arcs[target_date.toordinal() % len(arcs)] if profile.get("rotate_arcs") else arcs[0]
-    arc_lines = f"- {arc['hook']} untuk slide 1.\n"
-    if profile.get("rotate_arcs"):
-        arc_lines += f"- Slide 2: {arc['awal']}. Slide berikutnya: {arc['reveal']}.\n"
+    arc = (
+        arcs[target_date.toordinal() % len(arcs)]
+        if profile.get("rotate_arcs")
+        else arcs[0]
+    )
+    arc_lines = (
+        f"- POLA ALUR HARI INI ({arc['name']}):\n"
+        f"  * Slide 1 (Hook): {arc['hook']}. Langsung ciptakan celah rasa penasaran (curiosity gap) agar pembaca wajib swipe.\n"
+        f"  * Slide 2 (Jembatan/Awal): {arc['awal']}.\n"
+        f"  * Slide Tengah (3 s.d. sebelum klimaks): {arc['reveal']}. Bangun ketegangan/rasa ingin tahu bertahap; "
+        f"akhiri tiap slide dengan transisi alami yang menggantung ke slide berikutnya (open loop).\n"
+        f"  * Slide Sebelum Penutup (Klimaks / Aha! Moment): ungkap temuan paling mengejutkan atau inti jawaban paling tajam.\n"
+    )
+
     style_block = ""
     if profile.get("no_first_person"):
-        style_block = """
+        sapaan_rule = (
+            '- Bila perlu menyapa pembaca, pakai "Anda". Pertanyaan retoris ke pembaca boleh.'
+            if not is_story
+            else "- Pertahankan sudut pandang narator dokumenter orang ketiga yang serius dan menghanyutkan."
+        )
+        style_block = f"""
 GAYA PENULISAN (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara sebagai "saya"):
-- Murni berbagi informasi. DILARANG kata ganti orang pertama (saya, aku, gue, kami) dan kalimat
-  pengalaman/reaksi pribadi ("saya baru tahu", "baru ngeh", "awalnya saya kira", "kemarin saya").
-- Subjek kalimat adalah benda, mekanisme, atau fakta, bukan penulisnya. Slide 2 langsung membuka
-  penjelasan atau fakta pertama, bukan reaksi pribadi.
-- Bila perlu menyapa pembaca, pakai "Anda". Pertanyaan retoris ke pembaca boleh.
+- Murni berbagi informasi/cerita secara objektif. DILARANG kata ganti orang pertama (saya, aku, gue, kami)
+  dan kalimat pengalaman/reaksi pribadi ("saya baru tahu", "baru ngeh", "awalnya saya kira", "kemarin saya").
+- Subjek kalimat adalah benda, mekanisme, peristiwa, atau lokasi, bukan penulisnya.
+{sapaan_rule}
 """
+
     interactive_closing = profile.get("closing") == "interactive"
-    closing_block = (
-        _closing_prompt_block(target_date, previous_closings) if interactive_closing else ""
+    if interactive_closing:
+        closing_block = _closing_prompt_block(target_date, previous_closings)
+    elif profile.get("closing") == "story_reflection":
+        closing_block = _story_closing_prompt_block()
+    else:
+        closing_block = ""
+
+    miniblog_guide = (
+        "- CAPTION / MINIBLOG (`caption_isi`, maks 650 karakter, tanpa hashtag):\n"
+        "  * Kalimat 1: Hook tajam yang langsung memuat `kata_kunci_seo[0]` secara alami (bukan definisi kaku).\n"
+        "  * Kalimat 2-4: Rangkai cerita ringkas/intinya dengan ritme mengalir (jangan menyalin mentah teks slide) sehingga enak dibaca sebagai miniblog mandiri.\n"
+        "  * Jembatani mulus ke `ajakan_caption`.\n"
     )
 
     system_prompt = f"""Kamu menulis untuk akun "{brand_name}".
@@ -794,21 +938,19 @@ GAYA VISUAL: {profile['rules']}
 {style_block}
 DILARANG KERAS:
 1. Mengarang fakta baru. HANYA gunakan fakta dari blok DATA FAKTA MUTLAK.
-2. Memakai klise AI: "menariknya", "di balik layar", "tak hanya itu", "perkembangan pesat", "di era digital".
-3. Membuka slide 1 dengan: "banyak orang", "sebagian orang", "di zaman", "seiring".
+2. Memakai klise AI: "menariknya", "di balik layar", "tak hanya itu", "perkembangan pesat", "di era digital", "perlu diketahui".
+3. Membuka slide 1 dengan: "banyak orang", "sebagian orang", "di zaman", "seiring", "tahukah kamu", "pernahkah".
 
 ATURAN JUDUL:
 ABAIKAN judul topik mentah: '{topik}'.
-Buat judul konten (field `judul_cover`) 100% BERDASARKAN Fakta Inti.
+Buat judul konten (field `judul_cover`) 100% BERDASARKAN Fakta Inti (3-8 kata, KAPITAL, memicu rasa penasaran).
 DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "jutaan", "ribuan", "sebagian besar").
 
-INSTRUKSI OUTPUT:
+INSTRUKSI OUTPUT & RETENSI PEMBACA:
 Kembalikan JSON objek sesuai skema CarouselDay.
-{arc_lines}- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8. 
-  Jika fakta terlalu banyak, RANGKUM atau pilih yang paling penting. 
-  Jangan memecah satu gagasan menjadi beberapa slide.
-- Caption maks 650 karakter, memuat SEO.
-{closing_block}{_seo_block}
+{arc_lines}- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8.
+- KEPADATAN SLIDE: Satu slide = SATU gagasan utama (maks 2 kalimat pendek, <= {SLIDE_MAX_CHARS} karakter per slide) agar nyaman dibaca di layar HP dan pembaca betah menggeser sampai akhir.
+{miniblog_guide}{closing_block}{_seo_block}
 """
 
     user_prompt = f"""Tanggal: {target_date.isoformat()}
@@ -841,10 +983,21 @@ Kategori: {kategori}
                 day = None
                 continue
 
+            pacing_errors = _validate_slide_pacing(day, is_story=is_story)
+            if pacing_errors:
+                print(f"      ⚠️ Validasi ritme slide gagal: {pacing_errors[0]}")
+                user_prompt += "\n\nPERBAIKAN RITME SLIDE WAJIB:\n" + "\n".join(
+                    f"- {e}" for e in pacing_errors
+                )
+                day = None
+                continue
+
             if profile.get("no_first_person"):
                 fp_errors = _validate_no_first_person(day)
                 if fp_errors:
-                    print(f"      ⚠️ Validasi gaya gagal (orang pertama): {fp_errors[0][:90]}")
+                    print(
+                        f"      ⚠️ Validasi gaya gagal (orang pertama): {fp_errors[0][:90]}"
+                    )
                     user_prompt += (
                         "\n\nPERBAIKAN WAJIB (tanpa kata ganti orang pertama; tulis murni informasi):\n"
                         + "\n".join(f"- {e}" for e in fp_errors)
@@ -885,29 +1038,40 @@ Kategori: {kategori}
     # ==========================================
     # TAHAP 2: SCENES (Dengan Retry)
     # ==========================================
-    # Buat daftar slide lengkap: judul_cover + slide isi
     slides_for_scene = [day.judul_cover] + day.slide_texts
 
-    use_directed = engine_profile == "tech" and not profile.get("use_narrator_image", False)
+    use_directed = engine_profile == "tech" and not profile.get(
+        "use_narrator_image", False
+    )
     if use_directed:
-        image_prompts, photo_queries, scene_texts, thread_image_prompt = _generate_directed_scenes(
-            topik, day.judul_cover, fakta_inti, slides_for_scene, profile
+        image_prompts, photo_queries, scene_texts, thread_image_prompt = (
+            _generate_directed_scenes(
+                topik, day.judul_cover, fakta_inti, slides_for_scene, profile
+            )
         )
     else:
+        story_visual_rule = (
+            "Gaya dokumenter misteri/urban legend: tiap adegan menggambarkan lokasi nyata, jejak peristiwa, "
+            "benda peninggalan, atau suasana malam/kabut yang sesuai harfiah dengan isi slide tersebut, "
+            "dengan ketegangan visual meningkat dari slide awal menuju klimaks. "
+            "DILARANG menampilkan wajah manusia secara jelas, teks, angka, papan bertulisan, atau logo."
+            if is_story
+            else "Buat adegan yang sinkron dengan teks masing-masing, tanpa teks/angka/logo di gambar."
+        )
         scene_prompt = f"""Buat adegan gambar untuk {len(slides_for_scene)} slide berikut:
 {chr(10).join(f"{i+1}. {s}" for i, s in enumerate(slides_for_scene))}
 
 Slide 1 adalah JUDUL COVER, buat adegan yang paling ikonik, dramatis, dan mewakili keseluruhan topik.
-Slide 2 dst adalah isi, buat adegan yang sinkron dengan teks masing-masing.
+Slide 2 dst adalah isi. {story_visual_rule}
 
-Kembalikan JSON SceneResult (slides array). 
-Setiap adegan 12-30 kata bahasa Inggris.
+Kembalikan JSON SceneResult (slides array).
+Setiap adegan 15-35 kata bahasa Inggris.
 """
         scenes = []
         for attempt in range(3):
             try:
                 res_text = _call_gemini_with_rotation(
-                    prompt=scene_prompt, schema=SceneResult, temperature=0.9
+                    prompt=scene_prompt, schema=SceneResult, temperature=0.85
                 )
                 if not res_text:
                     raise Exception("Gagal mendapatkan scenes")
@@ -919,7 +1083,6 @@ Setiap adegan 12-30 kata bahasa Inggris.
                 )
                 time.sleep(5)
 
-        # Fallback Scenes (Jika 3 kali gagal ATAU jumlahnya tidak sinkron)
         if not scenes or len(scenes) != len(slides_for_scene):
             print("      ⚠️ Fallback Scenes: Membuat prompt gambar standar.")
             scenes = [
@@ -938,19 +1101,39 @@ Setiap adegan 12-30 kata bahasa Inggris.
             if engine_profile == "tech" and s.narrator_tampil:
                 adegan = f"a realistic photo of an Indonesian man in his 40s-50s, gray hair, round black-framed glasses, thick gray mustache, wearing a brown striped collared polo shirt, {s.ekspresi_narator}, {adegan}"
 
-            image_prompts.append(adegan.strip().rstrip(".,; ") + profile["style_anchor"])
+            image_prompts.append(
+                adegan.strip().rstrip(".,; ") + profile["style_anchor"]
+            )
             photo_queries.append(s.photo_query or topik)
 
         scene_texts = [s.adegan for s in scenes]
-        thread_image_prompt = image_prompts[0] if image_prompts else None
+        thread_image_prompt = (
+            scenes[0].adegan.strip().rstrip(".,; ") + profile["thread_style"]
+            if scenes and profile.get("thread_style")
+            else (image_prompts[0] if image_prompts else None)
+        )
 
     # ==========================================
-    # TAHAP 3: THREAD (Dengan Retry & Fallback)
+    # TAHAP 3: THREAD / MINIBLOG X (Dengan Retry & Fallback)
     # ==========================================
-    thread_prompt = f"""Buat thread Twitter 6-8 tweet untuk topik: {day.judul_cover}
-Fakta: {chr(10).join(fakta_inti)}
-Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
-{"Murni informatif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
+    seo_utama = day.kata_kunci_seo[0] if day.kata_kunci_seo else day.judul_cover
+    thread_tone = (
+        "Nada dokumenter misteri yang mencekam dan membangun ketegangan bertahap hingga klimaks di tweet akhir."
+        if is_story
+        else "Nada teman yang cerdas dan membumi dalam menjelaskan teknologi dengan analogi sehari-hari."
+    )
+    thread_prompt = f"""Buat thread Twitter/X 6-8 tweet yang kuat untuk topik: {day.judul_cover}
+Kata kunci SEO utama (WAJIB muncul alami di TWEET 1): "{seo_utama}"
+Fakta:
+{chr(10).join(f"- {f}" for f in fakta_inti)}
+
+STRUKTUR ALUR THREAD (WAJIB):
+- Tweet 1 (Scroll-Stopping Hook): Langsung lempar kontradiksi, fakta mengejutkan, atau adegan awal paling memikat + sisipkan "{seo_utama}". DILARANG menulis "A thread", "Utas", atau "Simak penjelasan berikut".
+- Tweet 2-3 (Setup & Eskalasi): Bangun konteks atau kesalahpahaman umum yang bikin pembaca penasaran kelanjutannya.
+- Tweet 4-6 (Klimaks / Penjelasan Inti): Uraikan mekanisme atau kronologi puncak dari fakta di atas dengan kalimat pendek bertenaga (1 gagasan per tweet, 130-240 karakter). Jangan menyalin mentah teks slide.
+- Tweet Terakhir (Penutup): Rangkuman tajam 1 kalimat + pertanyaan terbuka yang memancing balasan diskusi (tanpa kata "follow", "like", atau "retweet").
+- {thread_tone}
+{"- Murni informatif/objektif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 """
     tweets = []
     for attempt in range(3):
@@ -962,10 +1145,14 @@ Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
                 raise Exception("Gagal mendapatkan thread")
             tweets = ThreadResult.model_validate_json(res_text).tweets
             if profile.get("no_first_person"):
-                fp = _first_person_hits([(f"Tweet {i}", t) for i, t in enumerate(tweets, 1)])
+                fp = _first_person_hits(
+                    [(f"Tweet {i}", t) for i, t in enumerate(tweets, 1)]
+                )
                 if fp:
                     if attempt < 2:
-                        print(f"      ⚠️ Thread memuat orang pertama (percobaan {attempt + 1}/3); diulang.")
+                        print(
+                            f"      ⚠️ Thread memuat orang pertama (percobaan {attempt + 1}/3); diulang."
+                        )
                         thread_prompt += (
                             "\nPERBAIKAN WAJIB (tanpa kata ganti orang pertama):\n"
                             + "\n".join(f"- {e}" for e in fp)
@@ -973,7 +1160,6 @@ Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
                         )
                         tweets = []
                         continue
-                    # percobaan terakhir: buang tweet yang masih melanggar, simpan yang bersih
                     tweets = [t for t in tweets if not _first_person_hits([("t", t)])]
             break
         except Exception as e:
@@ -982,24 +1168,24 @@ Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
             )
             time.sleep(5)
 
-    # Fallback Thread (Jika 3 kali gagal)
     if not tweets:
         print("      ⚠️ Fallback Thread: Menggunakan potongan slide.")
-        tweets = [
-            s for s in day.slide_texts[:6]
-        ]  # Ambil 6 slide pertama sebagai thread sederhana
+        tweets = [s for s in day.slide_texts[:6]]
 
     taglines = (
         brand_config.get("taglines", ["Tetap produktif."])
         if brand_config
         else ["Tetap produktif."]
     )
-    hashtags = brand_config.get("hashtags", {}) if brand_config else {}
     tagline = taglines[target_date.toordinal() % len(taglines)]
     tags = "#" + " #".join(day.hashtag_topik) if day.hashtag_topik else ""
-    closing_line = (day.ajakan_caption or "").strip() if interactive_closing else ""
+    closing_line = (
+        (day.ajakan_caption or "").strip()
+        if profile.get("closing") in ("interactive", "story_reflection")
+        else ""
+    )
     if not closing_line:
-        closing_line = tagline  # profil non-interaktif (story) atau cadangan
+        closing_line = tagline
     caption_final = f"{day.caption_isi.strip()}\n\n{closing_line}\n\n{tags}"
 
     return {
@@ -1015,7 +1201,7 @@ Jangan salin teks slide. Akhiri dengan pertanyaan ringan.
         "thread_image_prompt": thread_image_prompt,
         "slide_schema_version": 2,
         "kategori": kategori,
-        "arc_name": "engine_v3",
+        "arc_name": arc["name"],
         "sumber_urls": sumber_urls,
         "kata_kunci_seo": day.kata_kunci_seo,
         "thread_tweets": tweets,
