@@ -30,9 +30,11 @@ jobs:
         run: |
           pip install -r requirements.txt
           pip install -r requirements-video.txt
+          python -m playwright install --with-deps chromium
 
       - name: Run Video Renderer
         env:
+          PYTHONPATH: .
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -52,5 +54,7 @@ jobs:
         if: always() # Tetap upload meskipun job gagal, untuk keperluan debugging
         with:
           name: rendered-video
-          path: video_engine/proyek_*/out/*.mp4
+          path: |
+            video_engine/proyek_*/out/*.mp4
+            video_engine_motion/proyek_*/out/*.mp4
           retention-days: 3

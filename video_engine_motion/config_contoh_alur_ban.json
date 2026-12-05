@@ -1,0 +1,169 @@
+{
+ "output": "alur_ban_bapak_gaptek.mp4",
+ "topic": "alasan alur ban kendaraan dibuat berpola, air hujan, aquaplaning",
+ "fx_level": "normal",
+ "work_dir": "/home/claude/work/",
+ "out_dir": "/mnt/user-data/outputs/",
+ "input_dirs": [
+  "/home/claude/inputs"
+ ],
+ "style": {
+  "pack": "sinema",
+  "format": "bebas",
+  "hook_fx": "iris",
+  "hook_text": "zoomin"
+ },
+ "hook": {
+  "line1": "BAN BALAP POLOS",
+  "line2": "BAN KITA BERALUR?"
+ },
+ "scenes": [
+  {
+   "img": "img_1.jpg",
+   "v": "v1.mp3",
+   "text": "Ban mobil balap sengaja dibuat polos, tanpa alur. Lalu kenapa ban mobilmu penuh alur?",
+   "cam": [
+    [
+     0.5,
+     0.55,
+     1.0
+    ],
+    [
+     0.5,
+     0.52,
+     1.22
+    ]
+   ],
+   "pills": [
+    [
+     "polos",
+     "BAN BALAP\nTANPA ALUR",
+     0.3,
+     0.33
+    ],
+    [
+     "mobilmu",
+     "BAN MOBILMU\nPENUH ALUR",
+     0.72,
+     0.33
+    ]
+   ]
+  },
+  {
+   "img": "img2.jpg",
+   "v": "v2.mp3",
+   "text": "Jawabannya: air. Di jalan kering, ban polos paling menempel. Tapi saat hujan, air jadi bantalan licin.",
+   "cam": [
+    [
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.55,
+     0.6,
+     1.25
+    ]
+   ],
+   "fx2": {
+    "sweep": {
+     "warna": "putih",
+     "mulai": 1.5
+    }
+   },
+   "chips": [
+    [
+     "air.",
+     "MUSUHNYA: AIR",
+     "saat jalan basah"
+    ]
+   ]
+  },
+  {
+   "img": "img3_crop.jpg",
+   "v": "v3.mp3",
+   "text": "Bayangkan satu telapak tangan. Segitu kira-kira luas ban yang menyentuh jalan. Alur bertugas menyingkirkan air dari situ.",
+   "anim": "tapak",
+   "anim_at": 2.2,
+   "fx2": "off"
+  },
+  {
+   "img": "img4.jpg",
+   "v": "v4.mp3",
+   "text": "Ban baru bisa membuang sampai sekitar 30 liter air per detik, saat melaju 80 kilometer per jam!",
+   "anim": "salur",
+   "anim_at": 0.8,
+   "fx2": "off"
+  },
+  {
+   "img": "img5.jpg",
+   "v": "v5.mp3",
+   "text": "Kalau air datang lebih cepat dari yang bisa dibuang, ban mengambang. Namanya aquaplaning. Setir dan rem jadi tak terasa.",
+   "anim": "apung",
+   "anim_at": 0.15,
+   "fx2": "off"
+  },
+  {
+   "img": "img6.jpg",
+   "v": "v6.mp3",
+   "text": "Makin aus alurnya, makin sedikit air terbuang. Ada tonjolan penanda aus di dasar alur. Sudah rata? Ganti ban!",
+   "anim": "aus",
+   "anim_at": 0.15,
+   "fx2": "off"
+  },
+  {
+   "img": "img7.jpg",
+   "v": "v7.mp3",
+   "text": "Saat hujan, pelankan laju dan jaga tekanan angin sesuai anjuran pabrik.",
+   "cam": [
+    [
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.45,
+     0.56,
+     1.25
+    ]
+   ],
+   "chips": [
+    [
+     "pelankan",
+     "PELANKAN LAJU",
+     "jaga tekanan angin"
+    ]
+   ]
+  },
+  {
+   "img": "img8.jpg",
+   "v": "v8.mp3",
+   "text": "Kapan terakhir kamu cek alur ban kendaraanmu? Jawab di komentar ya!",
+   "chips": [
+    [
+     "komentar",
+     "KOMENTAR",
+     "tulis jawabanmu di sini",
+     "cta"
+    ]
+   ],
+   "cam": [
+    [
+     0.5,
+     0.55,
+     1.0
+    ],
+    [
+     0.42,
+     0.68,
+     1.25
+    ]
+   ],
+   "fx2": {
+    "debu": {
+     "kuat": 0.6
+    }
+   }
+  }
+ ]
+}

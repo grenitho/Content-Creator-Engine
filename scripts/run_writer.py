@@ -1,3 +1,4 @@
+import json
 # scripts/run_writer.py
 import sys
 import os
@@ -92,6 +93,33 @@ def _write_one(brand, idea, history, brand_config):
                 pass
         # selain itu: ide tetap 'pending' sehingga dicoba lagi pada run berikutnya
         return None
+
+    # Khusus bapakgaptek (profil tech): rencanakan naskah video + animasi full-motion sejak fase Writer
+    is_bg = ("gaptek" in brand_name.lower()) or (engine_profile == "tech" and "urban" not in brand_name.lower())
+    if is_bg:
+        try:
+            print("   ?? Merencanakan storyboard & animasi full-motion (Animation Planner)...")
+            from src.video import script_generator as vsg, animation_planner
+
+            fakta_list = db.as_list(idea.get("fakta_inti")) or db.as_list(plan.get("slide_texts"))
+            vid_script = vsg.generate_script(
+                brand_name=brand_name,
+                persona_prompt=brand["persona_prompt"],
+                topik=topik,
+                fakta_inti=fakta_list,
+                style_data={"pack": "sinema", "format": "bebas"},
+                engine_profile="tech",
+            )
+            script_dict = json.loads(vid_script.model_dump_json())
+            script_dict["topik"] = topik
+            m_plan = animation_planner.plan_motion_for_script(script_dict=script_dict, topik=topik)
+            db.save_motion_plan(brand_id, target_date, m_plan)
+            os.makedirs("motion_plans", exist_ok=True)
+            with open(os.path.join("motion_plans", f"{vid_script.slug}.json"), "w", encoding="utf-8") as mf:
+                json.dump(m_plan, mf, indent=2, ensure_ascii=False)
+            print(f"   ? Blueprint animasi full-motion tersimpan ({len(m_plan.get('scenes', []))} adegan).")
+        except Exception as pe:
+            print(f"   ?? Animation Planner melewati draf ini ({str(pe)[:160]}); Executor akan memakai cadangan.")
 
     # Baru setelah plan benar-benar tersimpan, ide ditandai 'written'.
     # (Sebelumnya ditandai SEBELUM simpan: bila simpan gagal, ide hilang tanpa plan.)

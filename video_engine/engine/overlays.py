@@ -256,8 +256,6 @@ def draw_badge(fr, t, i, lay):
         slide(b_pill(label, 'acc', acc))
     if 'step' in s: slide(b_step(int(s['step']), ST.step_total, acc))
     if 'time' in s: slide(b_pill(str(s['time']), 'gelap', acc, 'clock'))
-    if 'who' in s:
-        w = str(s['who']).lower(); slide(b_pill('ANAK BERTANYA' if w == 'anak' else 'BAPAK MENJAWAB', 'gelap' if w == 'anak' else 'acc', acc, 'q' if w == 'anak' else 'a'))
     if 'num' in s:
         u = out_back(min(1, tl / 0.35)); spr = b_num(int(s['num']), acc)
         overlay(fr, spr, 60 + spr.shape[1] / 2 + 10, y + 70, 0.7 + 0.3 * u if tl < 0.35 else 1.0, min(1, tl / 0.1))

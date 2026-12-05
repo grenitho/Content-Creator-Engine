@@ -3,7 +3,7 @@ import os
 import time
 from typing import Optional
 from PIL import Image
-from . import image_gen
+from src import image_gen
 
 # State global untuk rotasi akun Cloudflare antar gambar dalam 1 video
 _VIDEO_STATE = None

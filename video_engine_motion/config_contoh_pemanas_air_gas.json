@@ -1,0 +1,118 @@
+{
+ "output": "pemanas_air_gas_bapak_gaptek.mp4",
+ "topic": "cara kerja pemanas air gas instan, sensor aliran air, api menyala saat keran dibuka",
+ "fx_level": "normal",
+ "work_dir": "/home/claude/work/",
+ "out_dir": "/mnt/user-data/outputs/",
+ "input_dirs": [
+  "/home/claude/inputs"
+ ],
+ "style": {
+  "pack": "sinema",
+  "format": "bebas",
+  "hook_fx": "denyut",
+  "hook_text": "kiri"
+ },
+ "hook": {
+  "line1": "TANPA TANGKI",
+  "line2": "KOK LANGSUNG PANAS?"
+ },
+ "scenes": [
+  {
+   "img": "img1.jpg",
+   "v": "v1.mp3",
+   "text": "Pemanas air gas tidak punya tangki air panas. Kok air bisa panas seketika?"
+  },
+  {
+   "img": "img2.jpg",
+   "v": "v2.mp3",
+   "text": "Buka keran di pagi yang dingin, beberapa detik kemudian airnya sudah hangat."
+  },
+  {
+   "img": "img3.jpg",
+   "v": "v3.mp3",
+   "text": "Rahasianya sensor aliran air, mirip pintu otomatis di mal. Ada air lewat, sensor langsung memberi tanda.",
+   "chips": [
+    [
+     "sensor",
+     "SENSOR ALIRAN AIR",
+     "seperti pintu otomatis"
+    ]
+   ],
+   "anim": "sensor",
+   "anim_at": 0.6,
+   "fx2": "off"
+  },
+  {
+   "img": "img4.jpg",
+   "v": "v4.mp3",
+   "text": "Tanda itu membuka katup gas, lalu pemantik memercikkan api seperti korek otomatis.",
+   "chips": [
+    [
+     "katup",
+     "KATUP GAS",
+     "+ PEMANTIK"
+    ]
+   ],
+   "anim": "percik",
+   "anim_at": 0.9,
+   "fx2": "off"
+  },
+  {
+   "img": "img5.jpg",
+   "v": "v5.mp3",
+   "text": "Air mengalir lewat pipa tembaga di atas api. Namanya penukar panas, seperti panci tipis yang airnya terus berganti.",
+   "chips": [
+    [
+     "penukar",
+     "PENUKAR PANAS",
+     "seperti panci tipis"
+    ]
+   ],
+   "anim": "tembaga",
+   "anim_at": 0.5,
+   "fx2": "off"
+  },
+  {
+   "img": "img6.jpg",
+   "v": "v6.mp3",
+   "text": "Apinya besar, pipanya tipis, jadi air cepat panas. Kalau telat, itu air dingin lama di pipa yang harus keluar dulu.",
+   "anim": "tunda",
+   "anim_at": 3.6,
+   "fx2": "off"
+  },
+  {
+   "img": "img7.jpg",
+   "v": "v7.mp3",
+   "text": "Tutup keran, aliran berhenti, sensor memberi tanda, dan api mati sendiri.",
+   "anim": "padam",
+   "anim_at": 0.3,
+   "fx2": "off"
+  },
+  {
+   "img": "img8.jpg",
+   "v": "v8.mp3",
+   "text": "Tips: pasang di tempat berventilasi, bukan kamar mandi tertutup. Gas buangnya berbahaya.",
+   "chips": [
+    [
+     "berventilasi,",
+     "PASANG BERVENTILASI",
+     "bukan kamar mandi tertutup"
+    ]
+   ]
+  },
+  {
+   "img": "img9.jpg",
+   "v": "v9.mp3",
+   "text": "Punya ide teknologi yang ingin dibahas? Tulis di komentar!",
+   "chips": [
+    [
+     "komentar!",
+     "TULIS DI KOMENTAR",
+     "ide topikmu ditunggu",
+     "cta"
+    ]
+   ]
+  }
+ ]
+}

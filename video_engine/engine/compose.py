@@ -1,23 +1,16 @@
-"""Penyusun: config -> style -> timeline -> frame(t) -> video/audio."""
+﻿"""Penyusun: config -> style -> timeline -> frame(t) -> video/audio."""
 from .base import *
 from . import audio as A
 from . import visual as V
 from . import overlays as O
+from . import fx as X
+from . import explain as EX
 
 CATALOG = json.load(open(os.path.join(HERE, 'styles.json'), encoding='utf-8'))
-GAP, LAST_TAIL = 0.15, 0.75
+X.set_catalog(CATALOG)
+GAP, LAST_TAIL = 0.38, 0.90
 DEFAULT_BRAND = dict(tag='BAPAK GAPTEK', title='BAPAK GAPTEK', tagline='TEKNOLOGI ITU MUDAH', handle='@Bapak_Gaptek',
-                     follow='SIMPAN   \u00b7   BAGIKAN   \u00b7   FOLLOW', color=None)
-
-def _parse_color(c):
-    """Warna brand opsional: '#RRGGBB' atau [r,g,b]. None/tidak valid -> None (pakai emas bawaan)."""
-    try:
-        if not c: return None
-        if isinstance(c, str):
-            c = c.strip().lstrip('#'); return tuple(int(c[k:k + 2], 16) for k in (0, 2, 4))
-        r, g, b = (int(x) for x in c); return tuple(max(0, min(255, v)) for v in (r, g, b))
-    except Exception:
-        return None
+                     follow='SIMPAN   \u00b7   BAGIKAN   \u00b7   FOLLOW')
 
 # ====================================================================== style
 def resolve_style(sty):
@@ -33,6 +26,10 @@ def resolve_style(sty):
         if k in res and res[k] is not None:
             ax = 'frame' if k.startswith('frame') else k
             if res[k] not in CATALOG['axes'][ax]: raise ValueError(f"style.{k}='{res[k]}' tidak valid. Pilihan: {CATALOG['axes'][ax]}")
+    for k in ('hook_fx', 'hook_text'):  # v3.1: 'auto' (default) diundi deterministik dari judul; atau tulis langsung
+        v = res.get(k) or 'auto'
+        if v != 'auto' and v not in CATALOG['axes'][k]: raise ValueError(f"style.{k}='{v}' tidak valid. Pilihan: {CATALOG['axes'][k]} atau 'auto'")
+        res[k] = v
     res['pack'] = pack
     return res
 
@@ -42,7 +39,9 @@ def set_style(sty):
     mo = V.MOTION[s['motion']]; ST.TR = mo['TR']; ST.trans = (ST.cfg.get('transitions') if s['motion'] == 'kenburns' and ST.cfg.get('transitions') else mo['trans'])
     V.clear_cache(); O.sub_karaoke.cache_clear(); O.chip_img.cache_clear()
     if ST.S:
-        assign_frames()
+        assign_frames(); X.plan()
+        for ax in ('hook_fx', 'hook_text'):
+            if s[ax] == 'auto': s[ax] = X.pick_auto(ax)
 
 def assign_frames():
     s = ST.style; prim = s['frame']; alt = s.get('frame_alt') or prim
@@ -66,11 +65,11 @@ def load_config(path):
     ST.input_dirs = cfg.get('input_dirs', ST.input_dirs)
     os.makedirs(ST.work, exist_ok=True); os.makedirs(ST.out, exist_ok=True)
     ST.brand = {**DEFAULT_BRAND, **cfg.get('brand', {})}; ST.hook = cfg.get('hook')
-    ST.brand['color'] = _parse_color(ST.brand.get('color'))
     ST.S = []
     for sc in cfg['scenes']:
-        d = dict(sc); d['chips'] = [tuple(c) for c in sc.get('chips', [])]; ST.S.append(d)
-    if ST.S and ST.hook and not ST.S[0].get('fx'): ST.S[0]['fx'] = 'hook'
+        d = dict(sc)
+        if ST.cfg.get('engine_profile') == 'story' and d.get('fx') == 'vib': d['fx'] = None
+        d['chips'] = [tuple(c) for c in sc.get('chips', [])]; d['pills'] = [tuple(p) for p in sc.get('pills', [])]; ST.S.append(d)
     steps = [int(s['step']) for s in ST.S if 'step' in s]; ST.step_total = max(steps + [3])
     return cfg
 
@@ -101,6 +100,15 @@ def build_timeline():
             chips.append([tt, title, sub, None, cta])
         for k in range(len(chips)): chips[k][3] = chips[k + 1][0] if k + 1 < len(chips) else inf['end'] - 0.25
         inf['chips'] = chips
+        pills = []
+        for p in s['pills']:
+            trig, text, px, py = p[0], p[1], float(p[2]), float(p[3]); tt = None
+            for w, t0, t1 in inf['words']:
+                if clean(w) == clean(trig): tt = inf['start'] + t0; break
+            if tt is None:
+                print(f"  PERINGATAN: kata pemicu pil '{trig}' tidak ditemukan di adegan '{s['text'][:30]}...' -> pakai +0.8s"); tt = inf['start'] + 0.8
+            pills.append([tt, text, px, py, inf['end'] - 0.25])
+        inf['pills'] = pills
         chunks = []; cur = []
         for (w, t0, t1) in inf['words']:
             cur.append((w, t0, t1))
@@ -111,7 +119,7 @@ def build_timeline():
         for k in range(1, len(inf['words'])):
             if inf['words'][k - 1][0][-1] in '.?!': pulses.append(inf['words'][k][1])
         pulses += [c[0] - inf['start'] for c in chips]; inf['pulses'] = sorted(pulses)
-        who = str(s.get('who', '')).lower(); inf['side'] = 'left' if who == 'anak' else 'right' if who == 'bapak' else 'center'
+        inf['side'] = 'center'
     return voices, info, info[-1]['end']
 
 def init():
@@ -128,7 +136,10 @@ def scene_at(t):
 
 def render_scene(i, t, zmul=1.0):
     fr = V.FRAMES[ST.frames[i]](i, t, V.scene_view(i, t, zmul))
-    return V.post_motion(fr, i, t)
+    fr = X.apply_scene(fr, i, t)                                   # efek bersyarat (glow/flare/sweep/partikel/paralaks)
+    if i == 0 and ST.hook: fr = X.hook_post(fr, t - ST.INFO[0]['start'])  # pembuka hook (buka/kilat/glitch/iris/tenang)
+    fr = V.post_motion(fr, i, t)
+    return EX.draw(fr, i, t)                                       # v3.2: animasi penjelas (bila ada field 'anim')
 
 def compose(t):
     if t >= ST.E0: return O.endcard(t - ST.E0)
@@ -144,12 +155,12 @@ def compose(t):
     lay = V.LAYOUT[ST.frames[i]]
     O.draw_big(fr, tq, i, lay); O.draw_badge(fr, tq, i, lay)
     if i == 0 and ST.hook: O.draw_hook(fr, tq, lay)
-    O.draw_chips(fr, tq, i, lay); O.draw_subs(fr, tq - inf['start'], i, lay); O.draw_tag_progress(fr, t)
+    O.draw_chips(fr, tq, i, lay); X.draw_pills(fr, tq, i); O.draw_subs(fr, tq - inf['start'], i, lay); O.draw_tag_progress(fr, t)
     return fr
 
 # ====================================================================== audio events / render
 def build_events():
-    ev = [(0.0, 'boom', 1.0)]; kinds = {'glitch': 'glitch', 'snapcut': 'tick', 'cut': 'tick'}
+    hk, hg = X.hook_sfx(); ev = [(0.0, hk, hg)] + X.sfx_events(); kinds = {'glitch': 'glitch', 'snapcut': 'tick', 'cut': 'tick'}
     for i in range(len(ST.S) - 1):
         B = ST.INFO[i]['end']; k = ST.trans[i % len(ST.trans)]; sk = kinds.get(k, 'whoosh')
         ev.append((B - ST.TR - (0.18 if sk == 'whoosh' else 0.0) if ST.TR > 0 else B, sk, 1.0))
@@ -160,6 +171,7 @@ def build_events():
         elif 'num' in s or 'step' in s: ev.append((inf['start'] + 0.1, 'blip', 1.0))
     ht = O.hook_times(ST.INFO[0]) if ST.hook else None
     if ht: ev.append((ht[1], 'ting', 1.0))
+    ev += EX.sfx_events()
     ev.append((ST.E0 + 0.3, 'chime', 1.0)); return [e for e in ev if e[0] >= 0]
 
 def make_audio(voices):
@@ -183,3 +195,4 @@ def mux():
                     '-c:v', 'copy', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', '192k', '-ar', '44100',
                     '-shortest', '-movflags', '+faststart', out], check=True)
     print('final ->', out); return out
+

@@ -1,0 +1,126 @@
+{
+ "_catatan": "CONTOH skema v3 (video 'Kereta Maglev'). Nama file img/v hanya contoh. Kunci berawalan underscore diabaikan. Isi style dari hasil pick_style.py.",
+ "output": "kereta_maglev_bapak_gaptek.mp4",
+ "topic": "cara kerja kereta maglev melayang tanpa menyentuh rel",
+ "fx_level": "normal",
+ "work_dir": "/home/claude/work/",
+ "out_dir": "/mnt/user-data/outputs/",
+ "input_dirs": [
+  "/home/claude/inputs"
+ ],
+ "style": {
+  "pack": "sirene",
+  "format": "mitos_fakta",
+  "hook_fx": "denyut",
+  "hook_text": "naik"
+ },
+ "_style_bebas": "Tanpa pack: {\"frame\":\"phone\",\"frame_alt\":\"full\",\"frame_hook\":\"full\",\"motion\":\"whip\",\"subtitle\":\"chat\",\"accent\":\"cyan\",\"audio\":\"santai\"}. Pack + override: {\"pack\":\"sirene\",\"accent\":\"cyan\"}",
+ "hook": {
+  "line1": "KERETA INI",
+  "line2": "TIDAK MENYENTUH REL",
+  "counter": {
+   "value": 603,
+   "unit": "KM / JAM",
+   "start_word": "Tapi",
+   "end_word": "603"
+  }
+ },
+ "scenes": [
+  {
+   "img": "img1.jpg",
+   "v": "v1.mp3",
+   "text": "Kereta ini tidak menyentuh rel sama sekali. Tapi bisa melaju 603 kilometer per jam."
+  },
+  {
+   "img": "img2.jpg",
+   "v": "v2.mp3",
+   "label": "MITOS",
+   "text": "Banyak orang kira kereta ini pakai mesin jet. Padahal bukan.",
+   "chips": [
+    [
+     "jet",
+     "MESIN JET?",
+     "tebakan yang keliru"
+    ]
+   ]
+  },
+  {
+   "img": "img3.jpg",
+   "v": "v3.mp3",
+   "label": "FAKTA",
+   "text": "Faktanya, kereta ini melayang pakai magnet. Gesekannya hampir nol.",
+   "cam": [
+    [
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.5,
+     0.62,
+     1.4
+    ]
+   ],
+   "ease": "smooth",
+   "chips": [
+    [
+     "magnet",
+     "MAGNET",
+     "melayang sekitar 10 mm"
+    ]
+   ],
+   "pills": [
+    [
+     "magnet",
+     "Magnet pengangkat",
+     0.5,
+     0.46
+    ]
+   ]
+  },
+  {
+   "img": "img4.jpg",
+   "v": "v4.mp3",
+   "step": 2,
+   "frame": "full",
+   "text": "Magnet di rel mengangkat badan kereta. Magnet lain mendorongnya maju.",
+   "fx": "vib",
+   "fx2": {
+    "glow": {
+     "mode": "titik",
+     "x": 0.5,
+     "y": 0.62,
+     "warna": "cyan",
+     "r": 0.3
+    },
+    "sweep": {
+     "mulai": 1.0
+    }
+   }
+  },
+  {
+   "img": "img5.jpg",
+   "v": "v5.mp3",
+   "big": {
+    "value": "603",
+    "unit": "KM/JAM"
+   },
+   "text": "Jadi kereta ini tidak bergesekan. Makanya bisa secepat itu."
+  },
+  {
+   "img": "img6.jpg",
+   "v": "v6.mp3",
+   "text": "Menarik, kan? Punya ide teknologi yang ingin dibahas? Tulis di komentar ya!",
+   "chips": [
+    [
+     "komentar",
+     "TULIS DI KOMENTAR",
+     "ide topikmu ditunggu",
+     "cta"
+    ]
+   ]
+  }
+ ],
+ "_catatan_v31": "v3.1: topic & fx_level mengatur efek bersyarat; fx2 (manual/\"off\") dan pills opsional per adegan; style.hook_fx/hook_text dari pick_style.py (atau \"auto\").",
+ "_catatan_v32": "v3.2: \"music\": false = tanpa backsound; adegan boleh punya \"anim\": kompor|gelombang|molekul|banding|merambat (+ \"frame\":\"full\", \"fx2\":\"off\")."
+}

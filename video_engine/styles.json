@@ -1,236 +1,608 @@
 {
-  "_catatan": "Katalog gaya v3. 'axes' = pilihan tiap sumbu. 'packs' = kombinasi siap pakai. Boleh override sumbu apa pun di config.style.",
-  "axes": {
-    "frame": [
-      "full",
-      "split",
-      "cards",
-      "phone",
-      "comic"
-    ],
-    "motion": [
-      "kenburns",
-      "snap",
-      "whip",
-      "kinetic",
-      "stopmotion",
-      "cinematic"
-    ],
-    "subtitle": [
-      "karaoke",
-      "box",
-      "typewriter",
-      "giant",
-      "chat"
-    ],
-    "accent": [
-      "kuning",
-      "merah",
-      "cyan",
-      "hijau",
-      "magenta"
-    ],
-    "audio": [
-      "hangat",
-      "santai",
-      "embun",
-      "cinematic"
-    ],
-    "format": [
-      "mitos_fakta",
-      "countdown",
-      "chat",
-      "before_after",
-      "kasus",
-      "angka",
-      "tebak",
-      "langkah",
-      "bebas"
-    ]
+ "_catatan": "Katalog gaya v3. 'axes' = pilihan tiap sumbu. 'packs' = kombinasi siap pakai. Boleh override sumbu apa pun di config.style.",
+ "axes": {
+  "frame": [
+   "full",
+   "split",
+   "cards",
+   "phone",
+   "comic"
+  ],
+  "motion": [
+   "kenburns",
+   "snap",
+   "whip",
+   "kinetic",
+   "stopmotion",
+   "cinematic"
+  ],
+  "subtitle": [
+   "karaoke",
+   "box",
+   "typewriter",
+   "giant",
+   "chat"
+  ],
+  "accent": [
+   "kuning",
+   "merah",
+   "cyan",
+   "hijau",
+   "magenta"
+  ],
+  "audio": [
+   "hangat",
+   "santai",
+   "embun",
+   "cinematic"
+  ],
+  "format": [
+   "mitos_fakta",
+   "countdown",
+   "chat",
+   "before_after",
+   "kasus",
+   "angka",
+   "tebak",
+   "langkah",
+   "bebas"
+  ],
+  "hook_fx": [
+   "getar",
+   "dorong",
+   "tarik",
+   "denyut",
+   "buka",
+   "kilat",
+   "glitch",
+   "iris",
+   "tenang"
+  ],
+  "hook_text": [
+   "slam",
+   "naik",
+   "kiri",
+   "zoomin"
+  ]
+ },
+ "formats": {
+  "mitos_fakta": {
+   "nama": "Mitos vs Fakta",
+   "field": "label: MITOS | FAKTA",
+   "alur": "Hook klaim populer -> MITOS (stempel merah) + kenapa orang percaya -> FAKTA (stempel hijau) + penjelasan -> 1 tips -> CTA"
   },
-  "formats": {
-    "mitos_fakta": {
-      "nama": "Mitos vs Fakta",
-      "field": "label: MITOS | FAKTA",
-      "alur": "Hook klaim populer -> MITOS (stempel merah) + kenapa orang percaya -> FAKTA (stempel hijau) + penjelasan -> 1 tips -> CTA"
-    },
-    "countdown": {
-      "nama": "Hitung mundur 3-5",
-      "field": "num: 3,2,1",
-      "alur": "Hook 'N hal ...' -> #N ... -> #1 paling mengejutkan -> CTA. Urut dari terkecil ke terbesar dampaknya"
-    },
-    "chat": {
-      "nama": "Tanya-jawab Anak vs Bapak",
-      "field": "who: anak | bapak",
-      "alur": "Anak bertanya polos -> Bapak jawab pendek -> Anak menyela -> Bapak kasih analogi -> CTA. Subtitle otomatis jadi bubble kiri/kanan"
-    },
-    "before_after": {
-      "nama": "Sebelum / Sesudah",
-      "field": "label: SEBELUM | SESUDAH",
-      "alur": "Hook -> SEBELUM (cara lama / masalah) -> SESUDAH (cara baru / hasil) -> kenapa bisa -> CTA. Ada garis wipe otomatis"
-    },
-    "kasus": {
-      "nama": "Kronologi kasus",
-      "field": "time: '08.15'",
-      "alur": "Hook akibat -> jam demi jam kejadian -> titik balik -> pelajaran -> CTA"
-    },
-    "angka": {
-      "nama": "Satu angka raksasa",
-      "field": "big: {value, unit} + hook.counter",
-      "alur": "Hook counter angka -> konteks angka -> pembanding -> arti buat penonton -> CTA"
-    },
-    "tebak": {
-      "nama": "Tebak dulu",
-      "field": "label: TEBAK DULU (ring hitung mundur) lalu JAWABAN",
-      "alur": "Hook pertanyaan -> TEBAK DULU 3 detik -> JAWABAN + alasan -> fakta tambahan -> CTA"
-    },
-    "langkah": {
-      "nama": "Panduan langkah",
-      "field": "step: 1,2,3",
-      "alur": "Hook masalah -> LANGKAH 1..N (satu tindakan per adegan) -> hasil -> CTA"
-    },
-    "bebas": {
-      "nama": "Bebas (tanpa badge)",
-      "field": "-",
-      "alur": "Naratif biasa"
-    }
+  "countdown": {
+   "nama": "Hitung mundur 3-5",
+   "field": "num: 3,2,1",
+   "alur": "Hook 'N hal ...' -> #N ... -> #1 paling mengejutkan -> CTA. Urut dari terkecil ke terbesar dampaknya"
   },
-  "image_styles": {
-    "dokumenter": "Gritty documentary photograph, natural light, high contrast, shallow depth of field, 35mm, realistic, candid moment",
-    "vektor_flat": "Flat vector illustration, bold simple shapes, limited cyan-orange-cream palette, clean outlines, no gradients, editorial style",
-    "kolase": "Warm paper-cut collage, layered cardboard textures, handmade stop-motion set, soft studio light, tactile, cozy",
-    "komik": "Bold comic book panel art, thick black ink outlines, halftone shading, saturated colors, dramatic angle, pop-art",
-    "sinematik": "Cinematic 3D render, moody volumetric lighting, deep navy and gold color grade, anamorphic lens flare, ultra detailed, epic scale"
+  "chat": {
+   "nama": "Tanya-jawab Anak vs Bapak",
+   "field": "who: anak | bapak",
+   "alur": "Anak bertanya polos -> Bapak jawab pendek -> Anak menyela -> Bapak kasih analogi -> CTA. Subtitle otomatis jadi bubble kiri/kanan"
   },
-  "image_common": "vertical 9:16, subject centered with safe empty space at top and bottom, NO text, NO letters, NO logos, NO watermark",
-  "packs": {
-    "sirene": {
-      "nama": "Sirene",
-      "deskripsi": "Peringatan keras: potong cepat, snap-zoom, subtitle kotak, merah.",
-      "frame": "full",
-      "frame_alt": "split",
-      "motion": "kenburns",
-      "subtitle": "box",
-      "accent": "merah",
-      "audio": "hangat",
-      "formats": [
-        "mitos_fakta",
-        "tebak",
-        "countdown"
-      ],
-      "image_style": "dokumenter",
-      "topik": [
-        "keamanan",
-        "penipuan",
-        "bahaya",
-        "privasi"
-      ]
-    },
-    "layar_hp": {
-      "nama": "Layar HP",
-      "deskripsi": "Seolah nonton layar ponsel: mockup HP, subtitle bubble chat, whip-pan, cyan.",
-      "frame": "phone",
-      "frame_alt": "full",
-      "frame_hook": "full",
-      "motion": "whip",
-      "subtitle": "chat",
-      "accent": "cyan",
-      "audio": "santai",
-      "formats": [
-        "chat",
-        "langkah",
-        "before_after"
-      ],
-      "image_style": "vektor_flat",
-      "topik": [
-        "tips",
-        "aplikasi",
-        "pengaturan",
-        "cara",
-        "cara kerja"
-      ]
-    },
-    "album": {
-      "nama": "Album Kenangan",
-      "deskripsi": "Kartu polaroid + stop-motion 10 fps: hangat, tangan-buatan, magenta.",
-      "frame": "cards",
-      "frame_alt": "full",
-      "frame_hook": "full",
-      "motion": "stopmotion",
-      "subtitle": "karaoke",
-      "accent": "magenta",
-      "audio": "embun",
-      "formats": [
-        "kasus",
-        "before_after",
-        "bebas"
-      ],
-      "image_style": "kolase",
-      "topik": [
-        "cerita",
-        "sejarah",
-        "kasus",
-        "kebiasaan"
-      ]
-    },
-    "komik": {
-      "nama": "Komik Bapak",
-      "deskripsi": "Panel komik + teks raksasa satu kata: heboh, kinetik, hijau.",
-      "frame": "comic",
-      "frame_alt": "cards",
-      "frame_hook": "full",
-      "motion": "stopmotion",
-      "subtitle": "giant",
-      "accent": "hijau",
-      "audio": "santai",
-      "formats": [
-        "tebak",
-        "countdown",
-        "mitos_fakta"
-      ],
-      "image_style": "komik",
-      "topik": [
-        "fakta unik",
-        "trivia",
-        "ringan",
-        "hiburan"
-      ]
-    },
-    "sinema": {
-      "nama": "Sinema",
-      "deskripsi": "Epik tenang: letterbox, grain, dissolve panjang, karaoke emas klasik.",
-      "frame": "full",
-      "motion": "cinematic",
-      "subtitle": "karaoke",
-      "accent": "kuning",
-      "audio": "cinematic",
-      "formats": [
-        "angka",
-        "kasus",
-        "bebas"
-      ],
-      "image_style": "sinematik",
-      "topik": [
-        "epik",
-        "angka",
-        "rekor",
-        "luar angkasa",
-        "mega proyek",
-        "sains",
-        "infrastruktur"
-      ]
-    }
+  "before_after": {
+   "nama": "Sebelum / Sesudah",
+   "field": "label: SEBELUM | SESUDAH",
+   "alur": "Hook -> SEBELUM (cara lama / masalah) -> SESUDAH (cara baru / hasil) -> kenapa bisa -> CTA. Ada garis wipe otomatis"
   },
-  "rules": {
-    "history_window": 3,
-    "min_axes_different": 3,
-    "main_axes": [
-      "frame",
-      "motion",
-      "subtitle",
-      "accent",
-      "audio"
-    ],
-    "interrupt_every": 9.0
+  "kasus": {
+   "nama": "Kronologi kasus",
+   "field": "time: '08.15'",
+   "alur": "Hook akibat -> jam demi jam kejadian -> titik balik -> pelajaran -> CTA"
+  },
+  "angka": {
+   "nama": "Satu angka raksasa",
+   "field": "big: {value, unit} + hook.counter",
+   "alur": "Hook counter angka -> konteks angka -> pembanding -> arti buat penonton -> CTA"
+  },
+  "tebak": {
+   "nama": "Tebak dulu",
+   "field": "label: TEBAK DULU (ring hitung mundur) lalu JAWABAN",
+   "alur": "Hook pertanyaan -> TEBAK DULU 3 detik -> JAWABAN + alasan -> fakta tambahan -> CTA"
+  },
+  "langkah": {
+   "nama": "Panduan langkah",
+   "field": "step: 1,2,3",
+   "alur": "Hook masalah -> LANGKAH 1..N (satu tindakan per adegan) -> hasil -> CTA"
+  },
+  "bebas": {
+   "nama": "Bebas (tanpa badge)",
+   "field": "-",
+   "alur": "Naratif biasa"
   }
+ },
+ "image_styles": {
+  "dokumenter": "Gritty documentary photograph, natural light, high contrast, shallow depth of field, 35mm, realistic, candid moment",
+  "vektor_flat": "Flat vector illustration, bold simple shapes, limited cyan-orange-cream palette, clean outlines, no gradients, editorial style",
+  "kolase": "Warm paper-cut collage, layered cardboard textures, handmade stop-motion set, soft studio light, tactile, cozy",
+  "komik": "Bold comic book panel art, thick black ink outlines, halftone shading, saturated colors, dramatic angle, pop-art",
+  "sinematik": "Cinematic 3D render, moody volumetric lighting, deep navy and gold color grade, anamorphic lens flare, ultra detailed, epic scale"
+ },
+ "image_common": "vertical 9:16, subject centered with safe empty space at top and bottom, NO text, NO letters, NO logos, NO watermark",
+ "packs": {
+  "sirene": {
+   "nama": "Sirene",
+   "deskripsi": "Peringatan keras: potong cepat, snap-zoom, subtitle kotak, merah.",
+   "frame": "full",
+   "frame_alt": "split",
+   "motion": "snap",
+   "subtitle": "box",
+   "accent": "merah",
+   "audio": "hangat",
+   "formats": [
+    "mitos_fakta",
+    "tebak",
+    "countdown"
+   ],
+   "image_style": "dokumenter",
+   "topik": [
+    "keamanan",
+    "penipuan",
+    "bahaya",
+    "privasi"
+   ]
+  },
+  "layar_hp": {
+   "nama": "Layar HP",
+   "deskripsi": "Seolah nonton layar ponsel: mockup HP, subtitle bubble chat, whip-pan, cyan.",
+   "frame": "phone",
+   "frame_alt": "full",
+   "frame_hook": "full",
+   "motion": "whip",
+   "subtitle": "chat",
+   "accent": "cyan",
+   "audio": "santai",
+   "formats": [
+    "chat",
+    "langkah",
+    "before_after"
+   ],
+   "image_style": "vektor_flat",
+   "topik": [
+    "tips",
+    "aplikasi",
+    "pengaturan",
+    "cara pakai",
+    "hp",
+    "fitur"
+   ]
+  },
+  "album": {
+   "nama": "Album Kenangan",
+   "deskripsi": "Kartu polaroid + stop-motion 10 fps: hangat, tangan-buatan, magenta.",
+   "frame": "cards",
+   "frame_alt": "full",
+   "frame_hook": "full",
+   "motion": "stopmotion",
+   "subtitle": "karaoke",
+   "accent": "magenta",
+   "audio": "embun",
+   "formats": [
+    "kasus",
+    "before_after",
+    "bebas"
+   ],
+   "image_style": "kolase",
+   "topik": [
+    "cerita",
+    "sejarah",
+    "kasus",
+    "kebiasaan"
+   ]
+  },
+  "komik": {
+   "nama": "Komik Bapak",
+   "deskripsi": "Panel komik + teks raksasa satu kata: heboh, kinetik, hijau.",
+   "frame": "comic",
+   "frame_alt": "cards",
+   "frame_hook": "full",
+   "motion": "kinetic",
+   "subtitle": "giant",
+   "accent": "hijau",
+   "audio": "santai",
+   "formats": [
+    "tebak",
+    "countdown",
+    "mitos_fakta"
+   ],
+   "image_style": "komik",
+   "topik": [
+    "fakta unik",
+    "trivia",
+    "ringan",
+    "hiburan"
+   ]
+  },
+  "sinema": {
+   "nama": "Sinema",
+   "deskripsi": "Epik tenang: letterbox, grain, dissolve panjang, karaoke emas klasik.",
+   "frame": "full",
+   "motion": "cinematic",
+   "subtitle": "karaoke",
+   "accent": "kuning",
+   "audio": "cinematic",
+   "formats": [
+    "angka",
+    "kasus",
+    "bebas"
+   ],
+   "image_style": "sinematik",
+   "topik": [
+    "epik",
+    "angka",
+    "rekor",
+    "luar angkasa",
+    "mega proyek",
+    "sains",
+    "infrastruktur",
+    "cara kerja",
+    "teknologi",
+    "mesin",
+    "alat"
+   ]
+  }
+ },
+ "rules": {
+  "history_window": 3,
+  "min_axes_different": 3,
+  "main_axes": [
+   "frame",
+   "motion",
+   "subtitle",
+   "accent",
+   "audio"
+  ],
+  "interrupt_every": 9.0,
+  "hook_window": 3
+ },
+ "hook_fx_info": {
+  "getar": {
+   "nama": "Getar",
+   "deskripsi": "Gambar bergetar + zoom denyut, teks membanting. Tegang/peringatan.",
+   "cocok": [
+    "bahaya",
+    "kecepatan",
+    "listrik"
+   ]
+  },
+  "dorong": {
+   "nama": "Dorong masuk",
+   "deskripsi": "Kamera mendorong masuk ke subjek dengan mulus.",
+   "cocok": [
+    "antariksa",
+    "digital",
+    "cahaya"
+   ]
+  },
+  "tarik": {
+   "nama": "Tarik mundur",
+   "deskripsi": "Mulai dekat lalu menjauh, mengungkap pemandangan.",
+   "cocok": [
+    "antariksa",
+    "air_dingin"
+   ]
+  },
+  "denyut": {
+   "nama": "Denyut jantung",
+   "deskripsi": "Dua denyut zoom seperti detak jantung.",
+   "cocok": [
+    "bahaya",
+    "listrik",
+    "kecepatan"
+   ]
+  },
+  "buka": {
+   "nama": "Buka fokus",
+   "deskripsi": "Muncul dari gelap, buram lalu tajam.",
+   "cocok": [
+    "cahaya",
+    "antariksa",
+    "air_dingin"
+   ]
+  },
+  "kilat": {
+   "nama": "Kilat putih",
+   "deskripsi": "Kilatan putih lalu stabil.",
+   "cocok": [
+    "listrik",
+    "api_panas",
+    "bahaya"
+   ]
+  },
+  "glitch": {
+   "nama": "Glitch",
+   "deskripsi": "Pecah RGB seperti sinyal rusak lalu stabil.",
+   "cocok": [
+    "digital",
+    "bahaya"
+   ]
+  },
+  "iris": {
+   "nama": "Iris",
+   "deskripsi": "Lingkaran membuka dari tengah layar.",
+   "cocok": [
+    "air_dingin",
+    "cahaya",
+    "digital"
+   ]
+  },
+  "tenang": {
+   "nama": "Tenang",
+   "deskripsi": "Muncul halus dari gelap, tanpa getar.",
+   "cocok": []
+  }
+ },
+ "fx_levels": {
+  "off": 0.0,
+  "hemat": 0.35,
+  "normal": 0.6,
+  "kaya": 0.9
+ },
+ "fx_themes": {
+  "antariksa": {
+   "nama": "Luar angkasa & roket",
+   "kata": [
+    "roket",
+    "satelit",
+    "orbit",
+    "antariksa",
+    "angkasa",
+    "bumi",
+    "planet",
+    "bintang",
+    "bulan",
+    "peluncuran",
+    "atmosfer",
+    "gravitasi",
+    "stasiun luar angkasa",
+    "booster",
+    "kosmos"
+   ],
+   "efek": [
+    {
+     "jenis": "bintang"
+    },
+    {
+     "jenis": "flare",
+     "warna": "biru"
+    },
+    {
+     "jenis": "parallax"
+    }
+   ]
+  },
+  "api_panas": {
+   "nama": "Api, panas, mesin",
+   "kata": [
+    "api",
+    "panas",
+    "membakar",
+    "pembakaran",
+    "menyala",
+    "knalpot",
+    "tungku",
+    "bara",
+    "ledakan",
+    "mesin",
+    "bensin",
+    "diesel",
+    "turbin",
+    "las",
+    "pemanas"
+   ],
+   "efek": [
+    {
+     "jenis": "glow",
+     "warna": "api",
+     "mode": "bawah"
+    },
+    {
+     "jenis": "percikan"
+    }
+   ]
+  },
+  "listrik": {
+   "nama": "Listrik & energi",
+   "kata": [
+    "listrik",
+    "arus",
+    "tegangan",
+    "baterai",
+    "kabel",
+    "petir",
+    "pengisian",
+    "charger",
+    "sirkuit",
+    "transformator",
+    "trafo",
+    "magnet",
+    "energi",
+    "pembangkit",
+    "generator",
+    "solar"
+   ],
+   "efek": [
+    {
+     "jenis": "glow",
+     "warna": "cyan",
+     "mode": "bawah"
+    },
+    {
+     "jenis": "sweep",
+     "warna": "cyan"
+    }
+   ]
+  },
+  "digital": {
+   "nama": "Digital & jaringan",
+   "kata": [
+    "internet",
+    "sinyal",
+    "data",
+    "jaringan",
+    "wifi",
+    "aplikasi",
+    "server",
+    "kode",
+    "chip",
+    "prosesor",
+    "digital",
+    "bluetooth",
+    "enkripsi",
+    "sandi",
+    "pesan",
+    "whatsapp",
+    "gps",
+    "radar"
+   ],
+   "efek": [
+    {
+     "jenis": "bit"
+    },
+    {
+     "jenis": "sweep",
+     "warna": "aksen"
+    }
+   ]
+  },
+  "air_dingin": {
+   "nama": "Air, laut, dingin",
+   "kata": [
+    "air",
+    "laut",
+    "hujan",
+    "dingin",
+    "embun",
+    "uap",
+    "pendingin",
+    "kulkas",
+    "freon",
+    "kondensasi",
+    "banjir",
+    "kapal",
+    "tongkang",
+    "samudra",
+    "terowongan bawah laut"
+   ],
+   "efek": [
+    {
+     "jenis": "gelembung"
+    },
+    {
+     "jenis": "glow",
+     "warna": "biru",
+     "mode": "atas"
+    },
+    {
+     "jenis": "parallax"
+    }
+   ]
+  },
+  "cahaya": {
+   "nama": "Cahaya & optik",
+   "kata": [
+    "cahaya",
+    "matahari",
+    "surya",
+    "sinar",
+    "lampu",
+    "laser",
+    "kamera",
+    "lensa",
+    "terang",
+    "sensor",
+    "layar",
+    "lidar",
+    "panel surya"
+   ],
+   "efek": [
+    {
+     "jenis": "flare",
+     "warna": "kuning"
+    },
+    {
+     "jenis": "sweep",
+     "warna": "kuning"
+    }
+   ]
+  },
+  "bahaya": {
+   "nama": "Bahaya & penipuan",
+   "kata": [
+    "penipuan",
+    "bahaya",
+    "waspada",
+    "hoaks",
+    "bocor",
+    "retas",
+    "peretas",
+    "phishing",
+    "virus",
+    "malware",
+    "curang",
+    "jebakan",
+    "ancaman",
+    "scam",
+    "korban",
+    "kejahatan"
+   ],
+   "efek": [
+    {
+     "jenis": "glow",
+     "warna": "merah",
+     "mode": "tepi"
+    },
+    {
+     "jenis": "sweep",
+     "warna": "merah"
+    }
+   ]
+  },
+  "kecepatan": {
+   "nama": "Kecepatan & kendaraan",
+   "kata": [
+    "cepat",
+    "kilometer per jam",
+    "melaju",
+    "kecepatan",
+    "melesat",
+    "kencang",
+    "kereta",
+    "pesawat",
+    "mobil",
+    "jalan raya"
+   ],
+   "efek": [
+    {
+     "jenis": "debu"
+    },
+    {
+     "jenis": "sweep",
+     "warna": "putih"
+    }
+   ]
+  },
+  "pertanian": {
+   "nama": "Pertanian & sawah",
+   "kata": [
+    "padi",
+    "sawah",
+    "lumpur",
+    "bibit",
+    "petani",
+    "tanam",
+    "panen"
+   ],
+   "efek": [
+    {
+     "jenis": "debu"
+    },
+    {
+     "jenis": "sweep",
+     "warna": "kuning"
+    }
+   ]
+  }
+ }
 }

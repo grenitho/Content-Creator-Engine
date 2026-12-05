@@ -1,4 +1,4 @@
-# video_engine/make_video.py
+﻿# video_engine/make_video.py
 import os
 import sys
 import json
@@ -76,7 +76,7 @@ def main():
             sys.exit(1)
 
     # Hitung estimasi total durasi (VO + jeda 0.15s per adegan + 4s end card)
-    est_total = total_voice_dur + (0.15 * num_scenes) + 4.0
+    est_total = total_voice_dur + (0.38 * num_scenes) + 4.0
     if est_total > 75.0:
         print(
             f"[ERROR] GAGAL: Estimasi durasi video {est_total:.1f} detik (melebihi batas 75 detik)."
@@ -115,8 +115,9 @@ def main():
             scene_cfg["frame"] = main_frame
 
         # Salin field format cerita dan efek jika ada
-        for field in ("label", "step", "num", "who", "time", "big", "chips", "fx"):
-            if sc.get(field):
+        for field in ("label", "step", "num", "time", "big", "chips", "pills", "anim", "anim_at", "anim_spec", "fx", "fx2"):
+            if field == "fx" and sc.get(field) == "vib" and (brand_data.get("profile") == "story" or "urban" in str(brand_data.get("tag", "")).lower()): continue
+            if sc.get(field) is not None:
                 scene_cfg[field] = sc[field]
 
         config["scenes"].append(scene_cfg)
@@ -130,3 +131,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

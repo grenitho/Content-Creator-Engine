@@ -1,0 +1,132 @@
+{
+ "output": "angka_timbangan_bapak_gaptek.mp4",
+ "topic": "cara kerja timbangan digital load cell strain gauge kenapa angka timbangan beda-beda pagi malam dan di atas karpet",
+ "fx_level": "normal",
+ "work_dir": "/home/claude/work/",
+ "out_dir": "/mnt/user-data/outputs/",
+ "input_dirs": [
+  "/home/claude/inputs"
+ ],
+ "style": {
+  "pack": "sinema",
+  "format": "bebas",
+  "hook_fx": "tarik",
+  "hook_text": "kiri"
+ },
+ "hook": {
+  "line1": "ANGKA TIMBANGAN",
+  "line2": "KOK BEDA-BEDA?"
+ },
+ "scenes": [
+  {
+   "img": "img1.jpg",
+   "v": "v1.mp3",
+   "text": "Naik timbangan pagi, angkanya turun. Naik malam, angkanya naik. Apa timbangannya rusak?"
+  },
+  {
+   "img": "img2.jpg",
+   "v": "v2.mp3",
+   "text": "Bukan rusak. Timbangan itu sebenarnya tidak menimbang, ia hanya mengukur seberapa logam di dalamnya melengkung.",
+   "chips": [
+    [
+     "melengkung.",
+     "LOGAM MELENGKUNG",
+     "bukan menimbang"
+    ]
+   ]
+  },
+  {
+   "img": "img3.jpg",
+   "v": "v3.mp3",
+   "text": "Logam itu bernama load cell, seperti papan loncat. Makin berat bebannya, makin melengkung.",
+   "chips": [
+    [
+     "load",
+     "LOAD CELL",
+     "= papan loncat"
+    ]
+   ],
+   "anim": "lentur",
+   "anim_at": 1.4,
+   "fx2": "off"
+  },
+  {
+   "img": "img4.jpg",
+   "v": "v4.mp3",
+   "text": "Lengkungan dibaca strain gauge, kawat tipis di logam itu. Kawat tertarik jadi lebih kurus, listrik makin susah lewat.",
+   "chips": [
+    [
+     "strain",
+     "STRAIN GAUGE",
+     "kawat tipis"
+    ]
+   ],
+   "anim": "regang",
+   "anim_at": 1.2,
+   "fx2": "off"
+  },
+  {
+   "img": "img5.jpg",
+   "v": "v5.mp3",
+   "text": "Jadi timbangan jujur membaca beban. Yang berubah tubuhmu: makan, minum, dan keringat bisa menggeser angkanya sekitar satu sampai dua kilo.",
+   "chips": [
+    [
+     "tubuhmu:",
+     "TUBUHMU YANG BERUBAH",
+     "bukan timbangannya"
+    ]
+   ],
+   "anim": "harian",
+   "anim_at": 3.2,
+   "fx2": "off"
+  },
+  {
+   "img": "img6.jpg",
+   "v": "v6.mp3",
+   "text": "Tapi timbangan juga bisa meleset. Di atas karpet, kakinya amblas, lengkung logam jadi tidak merata.",
+   "chips": [
+    [
+     "karpet,",
+     "DI ATAS KARPET",
+     "kaki amblas"
+    ]
+   ],
+   "anim": "karpet",
+   "anim_at": 2.2,
+   "fx2": "off"
+  },
+  {
+   "img": "img7.jpg",
+   "v": "v7.mp3",
+   "text": "Sinyal kecil itu menguat, lalu A-D-C menterjemah listrik ke angka dan menampilkannya. Timbanglah di lantai keras di jam yang sama.",
+   "chips": [
+    [
+     "A-D-C",
+     "ADC",
+     "penerjemah listrik ke angka"
+    ],
+    [
+     "keras",
+     "LANTAI KERAS",
+     "jam yang sama"
+    ]
+   ],
+   "anim": "digit",
+   "anim_at": 0.3,
+   "fx2": "off"
+  },
+  {
+   "img": "img8.jpg",
+   "v": "v8.mp3",
+   "text": "Punya ide teknologi yang ingin dibahas? Tulis di komentar, siapa tahu jadi video berikutnya!",
+   "chips": [
+    [
+     "komentar,",
+     "TULIS DI KOMENTAR",
+     "ide topikmu ditunggu",
+     "cta"
+    ]
+   ]
+  }
+ ]
+}

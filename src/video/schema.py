@@ -1,6 +1,6 @@
-# src/video_schema.py
-from typing import List, Optional
-from pydantic import BaseModel, Field
+﻿# src/video_schema.py
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class BigNumber(BaseModel):
@@ -15,6 +15,24 @@ class HookCounter(BaseModel):
     end_word: str = Field(description="Kata pemicu akhir, misal 'tiga'")
 
 
+class AnimItem(BaseModel):
+    label: str = Field(default="", description="Label singkat item diagram")
+    sub: str = Field(default="", description="Keterangan singkat item")
+    val: Optional[int] = Field(default=None, description="Nilai angka 0-100 untuk diagram batang/gauge")
+    text: str = Field(default="", description="Teks nilai tampil, misal '85%'")
+
+
+class AnimSpec(BaseModel):
+    title: str = Field(default="", description="Judul singkat diagram")
+    note: str = Field(default="", description="Catatan kesimpulan singkat di bawah diagram")
+    left: str = Field(default="", description="Label sisi kiri (untuk perbandingan sinyal)")
+    right: str = Field(default="", description="Label sisi kanan (untuk perbandingan sinyal)")
+    ok: str = Field(default="", description="Teks kondisi normal/aman")
+    bad: str = Field(default="", description="Teks kondisi risiko/masalah")
+    val: Optional[int] = Field(default=None, description="Nilai persentase utama 0-100")
+    items: Optional[List[AnimItem]] = Field(default=None, description="Daftar item singkat (maks 4)")
+
+
 class VideoScene(BaseModel):
     text: str = Field(
         description="Kalimat yang diucapkan VO. Tiap kalimat diakhiri . ? !. Maks 15 kata per kalimat."
@@ -24,7 +42,7 @@ class VideoScene(BaseModel):
     )
     fx: Optional[str] = Field(
         default=None,
-        description="Efek kamera. Isi 'hook' untuk adegan pembuka (getar keras), 'vib' untuk adegan menegangkan (getar halus), atau biarkan kosong untuk zoom halus.",
+        description="Efek kamera. Isi 'hook' untuk adegan pembuka (atau kosongkan untuk gaya tenang). JANGAN pakai 'vib' untuk cerita misteri/urban stories.",
     )
 
     label: Optional[str] = Field(
@@ -36,19 +54,31 @@ class VideoScene(BaseModel):
         default=None, description="Angka 1, 2, 3 untuk format langkah"
     )
     num: Optional[int] = Field(default=None, description="Angka countdown 3, 2, 1")
-    who: Optional[str] = Field(
-        default=None, description="'anak' atau 'bapak' untuk format chat"
-    )
     time: Optional[str] = Field(
         default=None, description="Format jam '08.15' untuk format kasus"
     )
 
-    # Perubahan di sini: Ganti Dict menjadi BigNumber
     big: Optional[BigNumber] = Field(default=None, description="Angka raksasa")
 
     chips: Optional[List[List[str]]] = Field(
         default=None,
         description="List chip. Format: [['kata_pemicu', 'JUDUL CHIP', 'sub judul']]",
+    )
+    pills: Optional[List[List[Any]]] = Field(
+        default=None,
+        description="Label pil singkat. Format: [['kata_pemicu', 'TEKS PIL', 0.5, 0.35]]",
+    )
+    anim: Optional[str] = Field(
+        default=None,
+        description="Jenis sorotan visual pada gambar untuk adegan teknis: flow (alur gerak) | wave_filter (pemindaian/sensor) | compare_bar (fokus perbandingan) | gauge_particles (titik aktivitas/energi) | dual_state (status kondisi) | steps_meter (tahap kerja), atau null.",
+    )
+    anim_word: Optional[str] = Field(
+        default=None,
+        description="1 kata kunci di field `text` adegan ini saat sorotan gambar mulai muncul.",
+    )
+    anim_spec: Optional[AnimSpec] = Field(
+        default=None,
+        description="Label penjelas komponen pada gambar: isi `title` (2-3 kata nama komponen/bagian di gambar) dan `note` (3-5 kata fungsi/cara kerjanya sesuai penjelasan adegan).",
     )
 
 
@@ -60,7 +90,6 @@ class VideoHook(BaseModel):
         description="Baris 2 teks hook raksasa (2-5 kata, huruf kapital)"
     )
 
-    # Perubahan di sini: Ganti Dict menjadi HookCounter
     counter: Optional[HookCounter] = Field(
         default=None, description="Counter angka opsional"
     )
@@ -73,15 +102,23 @@ class VideoScript(BaseModel):
     )
     hook: VideoHook
     scenes: List[VideoScene] = Field(
-        description="6-8 adegan. Adegan terakhir adalah ajakan follow."
+        description="7-10 adegan. Adegan terakhir adalah penutup + ajakan."
     )
     prompt_cover: str = Field(description="Prompt gambar cover 9:16")
     judul_cover: List[str] = Field(
         description="List 2-3 baris teks untuk cover (huruf kapital)"
     )
+    _animation_plan: List[Dict[str, Any]] = PrivateAttr(default_factory=list)
+
+    @property
+    def animation_plan(self) -> List[Dict[str, Any]]:
+        return self._animation_plan
+
+    @animation_plan.setter
+    def animation_plan(self, value: List[Dict[str, Any]]) -> None:
+        self._animation_plan = value
 
 
-# --- Rencana visual (tahap "art director"): satu bible visual + satu adegan gambar per adegan VO ---
 class VisualScene(BaseModel):
     kutipan: str = Field(
         default="",

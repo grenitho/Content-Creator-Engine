@@ -59,6 +59,11 @@ def scene_view(i, t, zmul=1.0):
         zx *= 1 + 0.10 * math.exp(-tl * 8) * k
     elif s.get('fx') == 'vib':
         kk = 1 - smooth((p - 0.66) / 0.3); dx = 8 * kk * math.sin(tl * 90); dy = 6 * kk * math.cos(tl * 77)
+    if s.get('anim'):
+        at = float(s.get('anim_at', 0.35))
+        if tl >= at:
+            q_em = smooth(min(1.0, (tl - at) / 0.85))
+            zx *= 1.0 + 0.065 * q_em
     if m == 'snap':
         tp = [x for x in inf.get('pulses', []) if x <= tl]
         if tp: zx *= 1 + 0.10 * math.exp(-(tl - tp[-1]) * 7)

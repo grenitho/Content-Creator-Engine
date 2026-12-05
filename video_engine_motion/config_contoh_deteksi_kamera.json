@@ -1,0 +1,184 @@
+{
+ "output": "deteksi_kamera_tersembunyi_bapak_gaptek.mp4",
+ "topic": "cara kerja pendeteksi kamera tersembunyi RF dan pencari lensa inframerah di hotel",
+ "fx_level": "normal",
+ "work_dir": "/home/claude/work/",
+ "out_dir": "/mnt/user-data/outputs/",
+ "input_dirs": [
+  "/home/claude/inputs"
+ ],
+ "style": {
+  "pack": "sinema",
+  "format": "bebas",
+  "hook_fx": "glitch",
+  "hook_text": "naik"
+ },
+ "hook": {
+  "line1": "KAMERA TERSEMBUNYI",
+  "line2": "LOLOS DARI ALAT?"
+ },
+ "scenes": [
+  {
+   "img": "img1.jpg",
+   "v": "v1.mp3",
+   "text": "Kamera tersembunyi bisa lolos dari alat pendeteksi. Ini penyebabnya!",
+   "cam": [
+    [
+     0.5,
+     0.5,
+     1.18
+    ],
+    [
+     0.5,
+     0.48,
+     1.36
+    ]
+   ]
+  },
+  {
+   "img": "img2.jpg",
+   "v": "v2.mp3",
+   "text": "Alat pertama: pendeteksi RF. RF itu sinyal radio. Kamera Wi-Fi ibarat stasiun radio kecil, dan alat ini menangkap siarannya.",
+   "chips": [
+    [
+     "RF",
+     "PENDETEKSI RF",
+     "menangkap sinyal radio"
+    ]
+   ],
+   "anim": "sinyal",
+   "anim_at": 4.6,
+   "fx2": "off",
+   "cam": [
+    [
+     0.5,
+     0.5,
+     1.2
+    ],
+    [
+     0.5,
+     0.48,
+     1.34
+    ]
+   ]
+  },
+  {
+   "img": "img3.jpg",
+   "v": "v3.mp3",
+   "text": "Tapi ada kamera yang tidak siaran. Videonya disimpan di kartu memori. Alat RF tidak mendengar apa-apa, jadi kamera ini lolos.",
+   "chips": [
+    [
+     "kartu",
+     "KARTU MEMORI",
+     "tanpa siaran"
+    ]
+   ],
+   "anim": "senyap",
+   "anim_at": 2.4,
+   "fx2": "off"
+  },
+  {
+   "img": "img4.jpg",
+   "v": "v4.mp3",
+   "text": "Alat kedua: pencari lensa. Ibarat senter khusus. Lensa kamera memantulkan cahayanya, seperti mata kucing kena senter.",
+   "chips": [
+    [
+     "lensa.",
+     "PENCARI LENSA",
+     "senter khusus"
+    ]
+   ],
+   "anim": "pantul",
+   "anim_at": 3.0,
+   "fx2": "off",
+   "cam": [
+    [
+     0.52,
+     0.5,
+     1.22
+    ],
+    [
+     0.55,
+     0.5,
+     1.3
+    ]
+   ]
+  },
+  {
+   "img": "img5.jpg",
+   "v": "v5.mp3",
+   "text": "Karena yang dicari lensanya, kamera yang mati pun tetap ketahuan. Tinggal cari titik kecil yang menyala.",
+   "chips": [
+    [
+     "mati",
+     "KAMERA MATI",
+     "tetap ketahuan"
+    ]
+   ],
+   "pills": [
+    [
+     "menyala.",
+     "PANTULAN\nLENSA",
+     0.5,
+     0.4
+    ]
+   ]
+  },
+  {
+   "img": "img6.jpg",
+   "v": "v6.mp3",
+   "text": "Tapi alat ini bisa tertipu. Kaca dan logam mengilap ikut memantul. Jadi, periksa dari dekat.",
+   "chips": [
+    [
+     "tertipu.",
+     "BISA TERTIPU",
+     "kaca & logam ikut memantul"
+    ]
+   ],
+   "pills": [],
+   "anim": "kilau",
+   "anim_at": 2.2,
+   "fx2": "off"
+  },
+  {
+   "img": "img7.jpg",
+   "v": "v7.mp3",
+   "text": "Singkatnya, RF mencari siaran, pencari lensa mencari pantulan. Pakai keduanya, hasilnya jauh lebih aman.",
+   "chips": [
+    [
+     "keduanya,",
+     "PAKAI KEDUANYA",
+     "lebih aman"
+    ]
+   ],
+   "anim": "gabung",
+   "anim_at": 0.9,
+   "fx2": "off"
+  },
+  {
+   "img": "img8.jpg",
+   "v": "v8.mp3",
+   "text": "Simpan video ini, dan kirim ke temanmu yang sering menginap di hotel.",
+   "chips": [
+    [
+     "Simpan",
+     "SIMPAN VIDEO",
+     "kirim ke teman",
+     "cta"
+    ]
+   ],
+   "cam": [
+    [
+     0.5,
+     0.55,
+     1.0
+    ],
+    [
+     0.45,
+     0.62,
+     1.2
+    ]
+   ]
+  }
+ ]
+}

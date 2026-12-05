@@ -448,3 +448,20 @@ def update_video_status(plan_id: str, status: str) -> None:
     supabase.table("content_plans").update({"video_status": status}).eq(
         "id", plan_id
     ).execute()
+
+
+def save_motion_plan(brand_id: str, target_date: date, motion_plan: Dict[str, Any]) -> bool:
+    """Menyimpan motion_plan ke kolom content_plans.motion_plan (jika kolom tersedia di Supabase)."""
+    try:
+        supabase.table("content_plans").update(
+            {"motion_plan": motion_plan, "updated_at": _now_iso()}
+        ).eq("brand_id", brand_id).eq("tanggal_rencana", target_date.isoformat()).execute()
+        return True
+    except Exception as e:
+        msg = str(e)
+        if "motion_plan" in msg or "PGRST204" in msg:
+            print("   ?? Kolom 'motion_plan' belum ada di Supabase content_plans. Jalankan SQL ALTER TABLE untuk menyimpannya.")
+            return False
+        print(f"   ?? Gagal menyimpan motion_plan: {msg[:160]}")
+        return False
+

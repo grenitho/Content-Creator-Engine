@@ -1,4 +1,4 @@
-# src/video_script_generator.py
+﻿# src/video_script_generator.py
 import os
 import re
 import time
@@ -6,7 +6,7 @@ import difflib
 from typing import Optional
 from google import genai
 from google.genai import types
-from . import video_schema
+from . import schema as video_schema
 
 api_key = os.environ.get("GEMINI_API_KEY")
 api_key_2 = os.environ.get("GEMINI_API_KEY_2")
@@ -38,7 +38,7 @@ STRUKTUR ALUR CERITA & RETENSI (WAJIB):
    - Field `hook.line1` (2-4 kata KAPITAL) dan `hook.line2` (2-5 kata KAPITAL) harus kontras & memancing mata berhenti scroll.
 3. Adegan 2-3 (Setup & Konflik/Kronologi):
    - Bangun konteks secara cepat dan konkret agar penonton merasa topik ini dekat atau menegangkan.
-4. Adegan 4 atau 5 (Mid-Video Re-Hook — Titik Balik):
+4. Adegan 4 atau 5 (Mid-Video Re-Hook â€” Titik Balik):
    - Sisipkan kalimat pembalik arah / pengungkit rasa penasaran baru di tengah video (misal: "Tapi keanehannya justru baru mulai di titik ini." atau "Namun ada satu bagian tersembunyi yang jarang disadari.") sebelum masuk ke penjelasan inti.
 5. Adegan 6 s.d. Sebelum Akhir (Klimaks / Aha! Moment):
    - Ungkap inti mekanisme atau puncak misteri dari DATA FAKTA dengan ritme kalimat pendek yang mudah dicerna telinga.
@@ -543,10 +543,11 @@ _CLICHE_HOOK = re.compile(
 
 TECH_VOICE_BLOCK = """
 GAYA NARASI KHUSUS TEKNOLOGI (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara sebagai "saya"):
-- Murni berbagi informasi. DILARANG kata ganti orang pertama (saya, aku, gue, kami) dan kalimat pengalaman/reaksi
-  pribadi ("baru tahu", "baru ngeh", "awalnya kira", "kemarin").
+- Murni berbagi informasi dengan ritme tenang, jernih, dan mudah disimak (maksimal 12-14 kata per kalimat, beri titik di akhir tiap gagasan agar ada jeda napas).
+- DILARANG dialog peran "Bapak" / "Anak", DILARANG kata ganti orang pertama (saya, aku, gue, kami), dan DILARANG reaksi pribadi ("baru tahu", "baru ngeh", "awalnya kira").
 - Subjek kalimat adalah benda, mekanisme, atau fakta. Bila menyapa penonton, pakai "kamu".
 - Gunakan analogi benda sehari-hari pada adegan klimaks agar orang awam langsung paham cara kerjanya dalam sekali dengar.
+- Untuk 3-4 adegan penjelasan mekanisme utama, isi `anim`, `anim_word`, dan `anim_spec` (`title`: 2-3 kata nama komponen pada gambar yang disorot; `note`: 3-5 kata penjelasan singkat cara kerja komponen tersebut).
 """
 
 STORY_VOICE_BLOCK = """
@@ -652,6 +653,25 @@ Buat naskah video sesuai skema JSON VideoScript. Ingat: 7-10 adegan, total maksi
                 )
                 continue
 
+            _pk = resolve_visual_profile(engine_profile, persona_prompt)
+            _valid_anims = {"flow", "wave_filter", "compare_bar", "gauge_particles", "dual_state", "steps_meter"}
+            _ensure_anim_plan(script, _pk)
+            for _idx, _sc in enumerate(script.scenes):
+                if _sc.text:
+                    _sc.text = normalize_digits_in_text(_sc.text)
+                if _pk == "story":
+                    if _sc.fx == "vib":
+                        _sc.fx = None
+                    _sc.anim = None
+                    _sc.anim_word = None
+                    _sc.anim_spec = None
+                else:
+                    if _sc.fx == "vib":
+                        _sc.fx = None
+                    if _sc.anim and _sc.anim not in _valid_anims:
+                        _sc.anim = None
+                        _sc.anim_spec = None
+
             return _apply_visual_direction(
                 script, brand_name, persona_prompt, topik, fakta_inti, engine_profile
             )
@@ -666,3 +686,159 @@ Buat naskah video sesuai skema JSON VideoScript. Ingat: 7-10 adegan, total maksi
                 client = _get_client()
 
     raise RuntimeError("Gagal generate script video setelah beberapa percobaan.")
+
+
+
+import re as _re_num
+
+_UNIT_MAP = {
+    "nol": 0, "kosong": 0, "satu": 1, "se": 1, "dua": 2, "tiga": 3,
+    "empat": 4, "lima": 5, "enam": 6, "tujuh": 7, "delapan": 8, "sembilan": 9,
+    "sepuluh": 10, "sebelas": 11,
+}
+
+def _words_to_number(tokens):
+    total = 0
+    current = 0
+    used = 0
+    for tok in tokens:
+        t = tok.lower()
+        if t in _UNIT_MAP:
+            val = _UNIT_MAP[t]
+            current = (current + val) if val < 10 else (current + val)
+            used += 1
+        elif t == "belas":
+            current = (10 + (current if current > 0 else 1))
+            used += 1
+        elif t == "puluh":
+            current = (current if current > 0 else 1) * 10
+            used += 1
+        elif t == "ratus":
+            total += (current if current > 0 else 1) * 100
+            current = 0
+            used += 1
+        elif t == "ribu":
+            total = (total + (current if current > 0 else 1)) * 1000
+            current = 0
+            used += 1
+        else:
+            break
+    if used == 0:
+        return None, 0
+    val = total + current
+    # Minimal ubah jika bukan kata tunggal ambigu ('satu', 'dua') kecuali konteks tahun/nomor
+    return str(val), used
+
+def normalize_digits_in_text(text: str) -> str:
+    """Pastikan frasa angka ejaan (seperti 'dua puluh tiga', 'sembilan belas enam puluh sembilan') jadi angka digit."""
+    if not text:
+        return text
+    # Tangani pola tahun 4 digit yang dieja per bagian, misal 'sembilan belas dua belas' -> '1912'
+    parts = _re_num.split(r"(\W+)", text)
+    out = []
+    i = 0
+    num_words = set(_UNIT_MAP.keys()) | {"belas", "puluh", "ratus", "ribu"}
+    while i < len(parts):
+        tok = parts[i]
+        if tok.lower() in num_words:
+            # Kumpulkan deretan kata angka & spasi di antaranya
+            seq_tokens = []
+            j = i
+            while j < len(parts):
+                p = parts[j]
+                if p.lower() in num_words:
+                    seq_tokens.append(p.lower())
+                    j += 1
+                elif p.isspace() and j + 1 < len(parts) and parts[j + 1].lower() in num_words:
+                    j += 1
+                else:
+                    break
+            # Cek pola 2 blok dua-digit untuk tahun 19xx/20xx, misal ['sembilan','belas','dua','belas'] -> '1912'
+            if len(seq_tokens) >= 4 and seq_tokens[0] in ("sembilan", "dua") and "belas" in seq_tokens[:3]:
+                b_idx = seq_tokens.index("belas")
+                first_half, _ = _words_to_number(seq_tokens[: b_idx + 1])
+                second_half, used2 = _words_to_number(seq_tokens[b_idx + 1 :])
+                if first_half and second_half and used2 > 0:
+                    out.append(first_half + second_half.zfill(2) if len(second_half) == 1 else first_half + second_half)
+                    i = j
+                    continue
+            val_str, used = _words_to_number(seq_tokens)
+            # Ubah jika >= 2 kata angka, ATAU kata bilangan 2..9 yang langsung diikuti kata benda jumlah/satuan/tahun
+            _next_word = ""
+            for _k in range(j, len(parts)):
+                if parts[_k].strip():
+                    _next_word = parts[_k].strip().lower()
+                    break
+            _count_nouns = {
+                "tahun", "abad", "hari", "jam", "menit", "detik", "kali", "jenis",
+                "mekanisme", "sistem", "bagian", "tahap", "langkah", "cara", "sisi",
+                "roda", "tombol", "kabel", "motor", "sensor", "lampu", "orang", "saksi",
+                "halaman", "bagian", "opsi", "mode", "level", "persen", "unit", "buah"
+            }
+            _single_num_ok = (used == 1 and tok.lower() in {"dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh"} and _next_word in _count_nouns)
+            if val_str and (used >= 2 or _single_num_ok):
+                out.append(val_str)
+                i = j
+                continue
+        out.append(tok)
+        i += 1
+    return "".join(out)
+
+_VALID_ANIMS = ("flow", "compare_bar", "dual_state", "wave_filter", "gauge_particles", "steps_meter")
+
+def _build_animation_plan(script_obj) -> list:
+    """Bangun daftar rencana animasi per adegan yang disimpan ke Supabase."""
+    plan = []
+    for idx, sc in enumerate(getattr(script_obj, "scenes", []) or []):
+        spec_obj = getattr(sc, "anim_spec", None)
+        if hasattr(spec_obj, "model_dump"):
+            spec_dict = spec_obj.model_dump()
+        elif isinstance(spec_obj, dict):
+            spec_dict = dict(spec_obj)
+        else:
+            spec_dict = {}
+        spec_dict.pop("_anim_at", None)
+        plan.append({
+            "scene_index": idx,
+            "anim": getattr(sc, "anim", None),
+            "anim_word": getattr(sc, "anim_word", None),
+            "anim_spec": spec_dict,
+        })
+    return plan
+
+def _ensure_anim_plan(script_obj, profile_key: str):
+    """Pastikan rencana penegasan visual gambar matang sejak tahap naskah (tanpa potongan kata acak)."""
+    if not getattr(script_obj, "scenes", None):
+        return
+    if profile_key == "story":
+        setattr(script_obj, "animation_plan", _build_animation_plan(script_obj))
+        return
+    from src.video.schema import AnimSpec
+    punct = '.,!?:;"()' + "'"
+    stopw = {"yang", "dan", "atau", "dari", "pada", "untuk", "dengan", "saat", "ketika", "karena", "agar", "bisa", "akan", "tidak", "bukan", "namun", "tetapi", "juga", "lebih", "sangat", "satu", "setiap", "ini", "itu", "cara", "bagian", "seperti"}
+    kinds_cycle = ("wave_filter", "flow", "gauge_particles", "dual_state")
+    tech_indices = [idx for idx in range(1, max(1, len(script_obj.scenes) - 1))]
+    target_indices = tech_indices[: min(4, len(tech_indices))]
+    k_pos = 0
+    for idx in target_indices:
+        sc = script_obj.scenes[idx]
+        if getattr(sc, "anim", None) not in _VALID_ANIMS:
+            sc.anim = kinds_cycle[k_pos % len(kinds_cycle)]
+        words = [w.strip(punct) for w in (getattr(sc, "text", "") or "").split()
+                 if len(w.strip(punct)) >= 4 and w.strip(punct).lower() not in stopw]
+        if not getattr(sc, "anim_word", None) and words:
+            sc.anim_word = words[0]
+        if getattr(sc, "anim_spec", None) is None:
+            sc.anim_spec = AnimSpec()
+        sp = sc.anim_spec
+        if not getattr(sp, "title", None) or sp.title.upper() in {"FLOW", "COMPARE BAR", "DUAL STATE", "STEPS METER", "WAVE FILTER", "GAUGE PARTICLES", "DIAGRAM"}:
+            kw = (getattr(sc, "anim_word", None) or (words[0] if words else "KOMPONEN")).upper()
+            sp.title = f"SOROT: {kw[:18]}"
+        if not getattr(sp, "note", None) or sp.note.upper() == "RINGKAS & JELAS":
+            raw_txt = re.sub(r"\s+", " ", (getattr(sc, "text", "") or "").strip())
+            first_sent = re.split(r"[.!?]", raw_txt)[0].strip()
+            short_words = first_sent.split()[:6]
+            sp.note = " ".join(short_words) + ("..." if len(first_sent.split()) > 6 else "")
+        sp.items = None
+        k_pos += 1
+    setattr(script_obj, "animation_plan", _build_animation_plan(script_obj))

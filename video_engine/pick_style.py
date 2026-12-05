@@ -11,8 +11,12 @@ Aturan (styles.json -> rules):
   * minimal 3 dari 5 sumbu utama (bingkai, gerak, subtitle, aksen, audio) berbeda dari video sebelumnya
   * format cerita tidak mengulang 2 video terakhir
   * --topic memberi bobot x3 pada pack yang cocok topiknya
+  * v3.1: pembuka hook (hook_fx) tidak mengulang 3 video terakhir dan diberi bobot x3 bila cocok dengan TEMA topik (styles.json -> fx_themes);
+    animasi teks hook (hook_text) tidak mengulang 2 video terakhir.
 Keluaran: ringkasan + blok JSON 'style' untuk ditempel ke config.json + prefix prompt gambar."""
 import argparse, json, os, random, sys, datetime
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine import themes as TH
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAT = json.load(open(os.path.join(HERE, 'styles.json'), encoding='utf-8'))
@@ -67,9 +71,22 @@ def pick_mix(hist, rnd):
         e['image_style'] = rnd.choice(imgs); e['pack'] = None; return e
     return pick_pack(hist, None, rnd)
 
+def pick_hook(hist, topic, rnd):
+    """Pembuka hook: tidak mengulang N video terakhir; bobot x3 bila cocok dengan tema topik."""
+    info = CAT['hook_fx_info']; opts = AX['hook_fx']
+    recent = [h.get('hook_fx') for h in hist[-RULES.get('hook_window', 3):] if h.get('hook_fx')]
+    cands = [o for o in opts if o not in recent] or [o for o in opts if not hist or o != hist[-1].get('hook_fx')] or list(opts)
+    th, _ = TH.best(topic or '', CAT['fx_themes'])
+    w = [0.5 if o == 'tenang' else (3.0 if th and th in info[o]['cocok'] else 1.0) for o in cands]
+    return rnd.choices(cands, weights=w)[0], th
+
+def pick_hook_text(hist, rnd):
+    recent = [h.get('hook_text') for h in hist[-2:] if h.get('hook_text')]
+    return rnd.choice([o for o in AX['hook_text'] if o not in recent] or list(AX['hook_text']))
+
 def pick_format(e, hist, forced, rnd):
     if forced: return forced
-    pool = list(PACKS[e['pack']]['formats']) if e.get('pack') else [f for f in AX['format'] if f != 'bebas']
+    pool = [f for f in (PACKS[e['pack']]['formats'] if e.get('pack') else AX['format']) if f not in ('chat', 'bebas')] or ['bebas']
     last2 = {h.get('format') for h in hist[-2:]}
     pool2 = [f for f in pool if f not in last2] or pool
     return rnd.choice(pool2)
@@ -88,14 +105,18 @@ def main():
     hist = load_history(a)
     e = pick_pack(hist, a.topic, rnd) if a.mode == 'pack' else pick_mix(hist, rnd)
     e['format'] = pick_format(e, hist, a.format, rnd)
+    e['hook_fx'], tema = pick_hook(hist, a.topic, rnd); e['hook_text'] = pick_hook_text(hist, rnd)
     style = {k: e[k] for k in ('frame', 'frame_alt', 'frame_hook', 'motion', 'subtitle', 'accent', 'audio', 'format') if e.get(k)}
     if e.get('pack'): style = {'pack': e['pack'], 'format': e['format']}
+    style['hook_fx'] = e['hook_fx']; style['hook_text'] = e['hook_text']
     fm = CAT['formats'][e['format']]
     print('=' * 60)
     nama = PACKS[e['pack']]['nama'] + f" ({e['pack']})" if e.get('pack') else 'MIX acak'
     print(f"GAYA HARI INI : {nama}")
     if e.get('pack'): print(f"                {PACKS[e['pack']]['deskripsi']}")
     print(f"  bingkai {e['frame']}" + (f" + {e['frame_alt']}" if e.get('frame_alt') else '') + f"  | gerak {e['motion']}  | subtitle {e['subtitle']}  | aksen {e['accent']}  | audio {e['audio']}")
+    hi = CAT['hook_fx_info'][e['hook_fx']]
+    print(f"PEMBUKA HOOK  : {hi['nama']} ({e['hook_fx']}) - {hi['deskripsi']}  | teks hook: {e['hook_text']}" + (f"  | tema topik: {tema}" if tema else ''))
     print(f"FORMAT CERITA : {fm['nama']}  -> field adegan: {fm['field']}")
     print(f"  alur: {fm['alur']}")
     print(f"PREFIX PROMPT GAMBAR ({e['image_style']}):\n  {CAT['image_styles'][e['image_style']]}, {CAT['image_common']}")

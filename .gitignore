@@ -34,3 +34,11 @@ video_engine/proyek_*/
 
 # KECUALI riwayat gaya (harus di-commit balik agar gaya tidak monoton)
 !video_engine/style_history.json
+_backup_video_refactor/
+.orion/
+
+# Full-motion runtime & test artifacts
+video_engine_motion/proyek_*
+video_engine_motion/test_*
+video_engine_motion/guide_ref/
+motion_plans/
