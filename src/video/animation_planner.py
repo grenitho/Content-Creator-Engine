@@ -128,6 +128,7 @@ def _director_models(client: genai.Client, api_key: str) -> List[str]:
     for kw, default_id in (
         ("hydrogen", "gemini-4-hydrogen"),
         ("3.8-flash", "gemini-3.8-flash"),
+        ("3.6-flash", "gemini-3.6-flash"),
         ("3.5-flash-lite", "gemini-3.5-flash-lite"),
     ):
         matched = [n for n in avail if kw in n.lower() and "tts" not in n.lower() and "image" not in n.lower()]
@@ -145,6 +146,7 @@ def _fast_models(client: genai.Client, api_key: str) -> List[str]:
     avail = _discover_models(client, api_key)
     out: List[str] = []
     for kw, default_id in (
+        ("3.6-flash", "gemini-3.6-flash"),
         ("3.8-flash", "gemini-3.8-flash"),
         ("3.5-flash-lite", "gemini-3.5-flash-lite"),
     ):
