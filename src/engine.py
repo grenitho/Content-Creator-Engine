@@ -388,36 +388,21 @@ _FIRST_PERSON_OPENER = re.compile(
 )
 
 
-_CAVE_PREV_WORDS = {
-    "di", "dalam", "ke", "dari", "pada", "mulut", "lorong", "dinding",
-    "dasar", "langit", "sebuah", "suatu", "satu", "kawasan", "area",
-    "kompleks", "keheningan", "kedalaman", "kegelapan", "suasana",
-    "penemuan", "wisata", "situs", "arkeologi", "penghuni", "lantai",
-    "sudut", "bagian", "seisi", "isi", "lokasi", "ujung", "tengah",
-    "pintu", "ruang", "rongga", "ceruk", "bebatuan", "perut",
-}
-_CAVE_NEXT_WORDS = {
-    "karst", "kapur", "purba", "batu", "alam", "bawah", "ini", "itu",
-    "tersebut", "lain", "lainnya", "besar", "kecil", "sempit", "luas",
-    "gelap", "dalam", "pawon", "padalarang", "prasejarah", "dingin",
-    "lembab", "lembap", "tersembunyi", "sunyi", "sepi", "tua", "kuno", "bersejarah", "misterius",
-    "alami", "di", "yang", "dan", "atau", "dengan",
+_SLANG_AFTER_GUA = {
+    "gak", "nggak", "ga", "enggak", "mau", "lagi", "udah", "sudah",
+    "sih", "nih", "dong", "deh", "tuh", "kan", "aja", "doang", "mah",
+    "bisa", "punya", "tau", "tahu", "kira", "rasa", "bilang", "lihat",
+    "denger", "dengar", "pernah", "belum", "blom", "emang", "memang",
 }
 
 def _is_cave_noun_gua(text: str, match_start: int, match_end: int) -> bool:
     matched = text[match_start:match_end].strip()
-    before = text[:match_start]
-    after = text[match_end:]
-    prev_m = re.search(r"([A-Za-z?-?]+)\W*$", before)
-    next_m = re.search(r"^\W*([A-Za-z?-?]+)", after)
-    prev_w = prev_m.group(1).lower() if prev_m else ""
-    next_raw = next_m.group(1) if next_m else ""
-    next_w = next_raw.lower()
-    if matched[:1].isupper() and next_raw[:1].isupper():
+    if matched[:1].isupper():
         return True
-    if prev_w in _CAVE_PREV_WORDS or next_w in _CAVE_NEXT_WORDS:
-        return True
-    return False
+    next_m = re.match(r"[^A-Za-z]*([A-Za-z]+)", text[match_end:])
+    next_w = next_m.group(1).lower() if next_m else ""
+    return next_w not in _SLANG_AFTER_GUA
+
 
 def _first_person_hits(items) -> List[str]:
     """items: [(label, teks)]. Return daftar pelanggaran (maks 5) untuk umpan balik ke Gemini."""
