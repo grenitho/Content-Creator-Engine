@@ -403,7 +403,6 @@ def _is_cave_noun_gua(text: str, match_start: int, match_end: int) -> bool:
     next_w = next_m.group(1).lower() if next_m else ""
     return next_w not in _SLANG_AFTER_GUA
 
-
 def _first_person_hits(items) -> List[str]:
     """items: [(label, teks)]. Return daftar pelanggaran (maks 5) untuk umpan balik ke Gemini."""
     hits: List[str] = []
