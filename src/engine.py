@@ -388,11 +388,48 @@ _FIRST_PERSON_OPENER = re.compile(
 )
 
 
+_CAVE_PREV_WORDS = {
+    "di", "dalam", "ke", "dari", "pada", "mulut", "lorong", "dinding",
+    "dasar", "langit", "sebuah", "suatu", "satu", "kawasan", "area",
+    "kompleks", "keheningan", "kedalaman", "kegelapan", "suasana",
+    "penemuan", "wisata", "situs", "arkeologi", "penghuni", "lantai",
+    "sudut", "bagian", "seisi", "isi", "lokasi", "ujung", "tengah",
+    "pintu", "ruang", "rongga", "ceruk", "bebatuan", "perut",
+}
+_CAVE_NEXT_WORDS = {
+    "karst", "kapur", "purba", "batu", "alam", "bawah", "ini", "itu",
+    "tersebut", "lain", "lainnya", "besar", "kecil", "sempit", "luas",
+    "gelap", "dalam", "pawon", "padalarang", "prasejarah", "dingin",
+    "lembab", "lembap", "tersembunyi", "sunyi", "sepi", "tua", "kuno", "bersejarah", "misterius",
+    "alami", "di", "yang", "dan", "atau", "dengan",
+}
+
+def _is_cave_noun_gua(text: str, match_start: int, match_end: int) -> bool:
+    matched = text[match_start:match_end].strip()
+    before = text[:match_start]
+    after = text[match_end:]
+    prev_m = re.search(r"([A-Za-z?-?]+)\W*$", before)
+    next_m = re.search(r"^\W*([A-Za-z?-?]+)", after)
+    prev_w = prev_m.group(1).lower() if prev_m else ""
+    next_raw = next_m.group(1) if next_m else ""
+    next_w = next_raw.lower()
+    if matched[:1].isupper() and next_raw[:1].isupper():
+        return True
+    if prev_w in _CAVE_PREV_WORDS or next_w in _CAVE_NEXT_WORDS:
+        return True
+    return False
+
 def _first_person_hits(items) -> List[str]:
     """items: [(label, teks)]. Return daftar pelanggaran (maks 5) untuk umpan balik ke Gemini."""
     hits: List[str] = []
     for label, t in items:
-        m = _FIRST_PERSON.search(t or "") or _FIRST_PERSON_OPENER.search(t or "")
+        txt = t or ""
+        m = None
+        for _cand in list(_FIRST_PERSON.finditer(txt)) + list(_FIRST_PERSON_OPENER.finditer(txt)):
+            if _cand.group(0).strip().lower() == "gua" and _is_cave_noun_gua(txt, _cand.start(), _cand.end()):
+                continue
+            m = _cand
+            break
         if m:
             hits.append(
                 f"{label} memuat orang pertama ('{m.group(0).strip()}'): \"{(t or '')[:70]}...\""
