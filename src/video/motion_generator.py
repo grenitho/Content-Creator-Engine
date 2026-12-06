@@ -17,7 +17,7 @@ def prepare_motion_project(
     motion_engine_dir: str = "video_engine_motion",
     motion_plan: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Executor ringan: merakit proyek full-motion 1080x1920 dari motion_plan."""
+    """Executor ringan: merakit proyek full-motion 1080x1920 dengan animasi kustom per topik."""
     inputs_dir = os.path.join(motion_slug_dir, "inputs")
     work_dir = os.path.join(motion_slug_dir, "work")
     out_dir = os.path.join(motion_slug_dir, "out")
@@ -29,8 +29,8 @@ def prepare_motion_project(
     if os.path.exists(old_frames):
         shutil.rmtree(old_frames)
 
-    if not motion_plan or not motion_plan.get("scenes") or "pola_visual" not in motion_plan["scenes"][0]:
-        print("[EXECUTOR INFO] Menjalankan Animation Planner 3-Tahap untuk draf ini...")
+    if not motion_plan or not motion_plan.get("custom_anims_js") or not motion_plan.get("scenes"):
+        print("[EXECUTOR INFO] Merencanakan animasi kustom sesuai topik...")
         motion_plan = animation_planner.plan_motion_for_script(
             script_dict=script_dict,
             topik=script_dict.get("topik", script_dict.get("judul", "")),
@@ -40,6 +40,7 @@ def prepare_motion_project(
     scenes = active_script.get("scenes", [])
     num_scenes = len(scenes)
     scene_plans = motion_plan.get("scenes") or []
+    anim_names = motion_plan.get("anim_names") or [f"sc_{i+1}" for i in range(num_scenes)]
 
     for i in range(1, num_scenes + 1):
         src_v = os.path.join(audio_src_dir, f"v{i}.mp3")
@@ -68,10 +69,15 @@ def prepare_motion_project(
         check=True,
     )
 
+    custom_js_path = os.path.abspath(os.path.join(motion_slug_dir, "custom_anims.js"))
+    with open(custom_js_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(motion_plan["custom_anims_js"])
+
     slug = active_script.get("slug", "video")
     motion_scenes = []
     for idx, sc in enumerate(scenes):
         sp = scene_plans[idx] if idx < len(scene_plans) else {}
+        fn_name = sp.get("custom_fn") or (anim_names[idx] if idx < len(anim_names) else f"sc_{idx+1}")
         sc_cfg = {
             "img": f"bg{idx + 1}.jpg",
             "v": f"v{idx + 1}.mp3",
@@ -79,14 +85,12 @@ def prepare_motion_project(
             "anim_at": 0.0,
             "fx2": "off",
             "tpl": {
-                "pola_visual": sp.get("pola_visual", "pipeline"),
+                "custom_fn": fn_name,
+                "pola_visual": sp.get("pola_visual", "neutral_flow"),
                 "big_text": sp.get("big_text", ""),
-                "objek_utama": sp.get("objek_utama", ""),
-                "momen_aha": sp.get("momen_aha", ""),
                 "kata_pemicu": sp.get("kata_pemicu", ""),
-                "warna_aksen": sp.get("warna_aksen", "#FFD600"),
+                "warna_aksen": sp.get("warna_aksen", "#48DCF5"),
                 "labels": sp.get("labels", []),
-                "params": sp.get("params", {}),
             },
         }
         if sc.get("chips"):
@@ -109,6 +113,8 @@ def prepare_motion_project(
             "hook_text": "naik",
         },
         "hook": active_script.get("hook", {}),
+        "custom_anims_js": custom_js_path,
+        "custom_anim_names": anim_names,
         "scenes": motion_scenes,
     }
     if brand_cfg:
