@@ -559,6 +559,23 @@ GAYA NARASI KHUSUS URBAN STORIES / MISTERI (WAJIB):
 """
 
 
+_SLANG_AFTER_GUA = {
+    "gak", "nggak", "ga", "enggak", "mau", "lagi", "udah", "sudah",
+    "sih", "nih", "dong", "deh", "tuh", "kan", "aja", "doang", "mah",
+    "bisa", "punya", "tau", "tahu", "kira", "rasa", "bilang", "lihat",
+    "denger", "dengar", "pernah", "belum", "blom", "emang", "memang",
+}
+
+
+def _is_cave_noun_gua(text: str, match_start: int, match_end: int) -> bool:
+    matched = text[match_start:match_end].strip()
+    if matched[:1].isupper():
+        return True
+    next_m = re.match(r"[^A-Za-z]*([A-Za-z]+)", text[match_end:])
+    next_w = next_m.group(1).lower() if next_m else ""
+    return next_w not in _SLANG_AFTER_GUA
+
+
 def _voice_and_hook_errors(script) -> list:
     errs = []
     if script.scenes and _CLICHE_HOOK.search(script.scenes[0].text.strip()):
@@ -566,10 +583,16 @@ def _voice_and_hook_errors(script) -> list:
             f"Adegan 1 memakai pembuka klise ('{script.scenes[0].text[:45]}...'). Langsung lempar fakta/kejanggalan tajam."
         )
     for i, sc in enumerate(script.scenes, 1):
-        m = _FIRST_PERSON.search(sc.text) or _FIRST_PERSON_OPENER.search(sc.text)
+        txt = sc.text or ""
+        m = None
+        for _cand in list(_FIRST_PERSON.finditer(txt)) + list(_FIRST_PERSON_OPENER.finditer(txt)):
+            if _cand.group(0).strip().lower() == "gua" and _is_cave_noun_gua(txt, _cand.start(), _cand.end()):
+                continue
+            m = _cand
+            break
         if m:
             errs.append(
-                f"Adegan {i} memuat orang pertama ('{m.group(0).strip()}'): \"{sc.text[:70]}...\""
+                f"Adegan {i} memuat orang pertama ('{m.group(0).strip()}'): \"{txt[:70]}...\""
             )
     return errs[:4]
 
