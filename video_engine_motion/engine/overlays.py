@@ -236,25 +236,6 @@ def draw_badge(fr, t, i, lay):
     def slide(spr, delay=0.08, x=60):
         u = out_cubic((tl - delay) / 0.32)
         if u > 0: overlay(fr, spr, x + spr.shape[1] / 2 - (1 - u) * 520, y, 1.0, min(1, u * 2))
-    label = str(s.get('label', '')).upper()
-    if label in STAMP_RED | STAMP_GREEN:
-        tone = 'merah' if label in STAMP_RED else 'hijau'; spr = b_stamp(label, tone)
-        if tl < 0.18: sc, al = 2.4 - 1.4 * out_cubic(tl / 0.18), min(1, tl / 0.06)
-        else: sc, al = 1.0, 1.0
-        mv = smooth((tl - 1.2) / 0.4)
-        cx = lerp(W / 2, 60 + spr.shape[1] * 0.28, mv); cyy = lerp(640, y + 20, mv); k = lerp(1.0, 0.56, mv)
-        sh = 6 * math.exp(-tl * 14) * math.sin(tl * 80)
-        overlay_rot(fr, spr, cx + sh, cyy, lerp(-8, 0, mv), sc * k, al)
-    elif label.startswith('TEBAK'):
-        slide(b_pill(label, 'acc', acc, 'q'))
-        rem = max(0.0, inf['end'] - ST.TR - t); tot = max(1.0, inf['end'] - ST.TR - inf['start'])
-        overlay(fr, _ring(int(math.ceil(rem)), rem / tot, acc), W - 130, y, 1.0, min(1, tl / 0.3))
-    elif label in ('SEBELUM', 'SESUDAH'):
-        slide(b_pill(label, 'merah' if label == 'SEBELUM' else 'hijau', acc))
-        if tl < 0.7:
-            x = int(smooth(tl / 0.7) * W); fr[:, max(0, x - 5):x + 5] = ST.accent[::-1]
-    elif label:
-        slide(b_pill(label, 'acc', acc))
     if 'step' in s: slide(b_step(int(s['step']), ST.step_total, acc))
     if 'time' in s: slide(b_pill(str(s['time']), 'gelap', acc, 'clock'))
     if 'num' in s:

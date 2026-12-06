@@ -45,11 +45,6 @@ class VideoScene(BaseModel):
         description="Efek kamera. Isi 'hook' untuk adegan pembuka (atau kosongkan untuk gaya tenang). JANGAN pakai 'vib' untuk cerita misteri/urban stories.",
     )
 
-    label: Optional[str] = Field(
-        default=None,
-        description="MITOS, FAKTA, SALAH, BENAR, HOAKS, BAHAYA, AMAN, TIPS",
-    )
-
     step: Optional[int] = Field(
         default=None, description="Angka 1, 2, 3 untuk format langkah"
     )

@@ -166,9 +166,7 @@ def build_events():
         ev.append((B - ST.TR - (0.18 if sk == 'whoosh' else 0.0) if ST.TR > 0 else B, sk, 1.0))
     for s, inf in zip(ST.S, ST.INFO):
         for c in inf['chips']: ev.append((c[0], 'blip', 1.0))
-        lab = str(s.get('label', '')).upper()
-        if lab in O.STAMP_RED | O.STAMP_GREEN: ev.append((inf['start'] + 0.12, 'thud', 1.0))
-        elif 'num' in s or 'step' in s: ev.append((inf['start'] + 0.1, 'blip', 1.0))
+        if 'num' in s or 'step' in s: ev.append((inf['start'] + 0.1, 'blip', 1.0))
     ht = O.hook_times(ST.INFO[0]) if ST.hook else None
     if ht: ev.append((ht[1], 'ting', 1.0))
     ev += EX.sfx_events()

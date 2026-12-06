@@ -115,7 +115,7 @@ def main():
             scene_cfg["frame"] = main_frame
 
         # Salin field format cerita dan efek jika ada
-        for field in ("label", "step", "num", "time", "big", "chips", "pills", "anim", "anim_at", "anim_spec", "fx", "fx2"):
+        for field in ("step", "num", "time", "big", "chips", "pills", "anim", "anim_at", "anim_spec", "fx", "fx2"):
             if field == "fx" and sc.get(field) == "vib" and (brand_data.get("profile") == "story" or "urban" in str(brand_data.get("tag", "")).lower()): continue
             if sc.get(field) is not None:
                 scene_cfg[field] = sc[field]
