@@ -142,8 +142,8 @@ TECH_EXTRA_DOMAINS = [
     "explainthatstuff.com",
 ]
 URBAN_EXTRA_DOMAINS = [
-    "history.com",
-    "britannica.com",
+    "atlasobscura.com",
+    "historicmysteries.com",
     "bbc.com",
 ]
 
@@ -927,10 +927,12 @@ def _select_topics(
 
     if engine_name == "urban_stories":
         kriteria = (
-            "KASUS/LEGENDA NYATA yang spesifik (ada nama tempat, kejadian, atau tahun) "
-            "dan enak diceritakan sebagai cerita misteri."
+            "KASUS MISTERI NYATA yang spesifik (ada nama tempat, kejadian, atau tahun) "
+            "dengan teka-teki belum terpecahkan, orang/kapal hilang, fenomena janggal/supranatural, "
+            "atau legenda urban kelam. TOLAK keras sejarah bangunan, jembatan, stasiun, atau tokoh biasa "
+            "yang tidak memiliki unsur misteri/kejanggalan tak terjelaskan."
         )
-        gaya_judul = "judul cerita misteri yang menarik, menyebut kasus/tempat-nya"
+        gaya_judul = "judul cerita misteri yang menegangkan, menyebut kasus/tempat-nya"
     else:
         kriteria = (
             "TOPIK TEKNOLOGI YANG SPESIFIK dan edukatif: satu benda/mekanisme/penemuan "
@@ -1168,26 +1170,24 @@ TECH_WONDER_AREAS = [
 ]
 
 URBAN_AREAS = [
-    "hantu dan legenda Jawa",
-    "legenda Sumatera dan Kalimantan",
-    "legenda Sulawesi, Bali, Papua, dan Nusa Tenggara",
-    "tempat angker bersejarah di Indonesia (bangunan kolonial, rumah sakit tua)",
-    "kasus orang hilang di dunia",
-    "kapal dan pesawat yang hilang",
-    "pembunuhan belum terpecahkan abad 19-20",
-    "kota atau desa yang ditinggalkan misterius",
-    "fenomena suara atau cahaya misterius",
-    "makhluk legenda (cryptid) dunia",
-    "legenda urban Jepang dan Asia",
-    "legenda urban Eropa",
-    "legenda urban Amerika",
-    "kematian janggal tokoh sejarah atau ilmuwan",
-    "artefak dan kode yang belum terpecahkan",
-    "pendaki atau ekspedisi yang hilang",
-    "kejadian supranatural yang terdokumentasi",
-    "wabah atau fenomena massal yang aneh",
-    "rumah atau hotel berhantu terkenal",
-    "bencana dengan kejanggalan yang tak terjelaskan",
+    "mitos hantu, pesugihan, dan legenda urban Jawa",
+    "legenda urban dan misteri hutan Sumatera dan Kalimantan",
+    "legenda urban Sulawesi, Bali, Papua, dan Nusa Tenggara",
+    "kasus penampakan dan kejadian angker terdokumentasi di Indonesia",
+    "kasus orang hilang misterius tanpa jejak",
+    "kapal hantu dan pesawat hilang misterius",
+    "pembunuhan dan kejahatan belum terpecahkan (unsolved crime)",
+    "desa, pulau, atau gedung terbengkalai karena kejadian misterius",
+    "fenomena suara, sinyal radio, atau cahaya misterius tak terjelaskan",
+    "makhluk legenda (cryptid) dan penampakan aneh",
+    "legenda urban Jepang, Korea, dan Asia Timur",
+    "legenda urban dan kisah horor nyata Eropa",
+    "legenda urban dan kasus hilang misterius Amerika",
+    "kematian janggal dan misterius yang belum terpecahkan",
+    "artefak terkutuk, naskah, dan kode sandi belum terpecahkan",
+    "pendaki gunung atau ekspedisi yang hilang misterius",
+    "kejadian supranatural dan poltergeist yang terdokumentasi saksi",
+    "fenomena massal aneh dan histeria misterius",
 ]
 
 TECH_SCOPE = (
@@ -1212,7 +1212,9 @@ _TECH_OFFTOPIC = re.compile(
 )
 
 URBAN_KIND = (
-    "kasus atau legenda NYATA yang terdokumentasi dan punya nama tempat/tahun/saksi"
+    "KASUS MISTERI NYATA yang belum terpecahkan, kasus hilang misterius, fenomena supranatural/anomali "
+    "terdokumentasi, atau legenda urban kelam yang punya nama tempat/tahun/saksi "
+    "(BUKAN sejarah arsitektur, jembatan, stasiun, atau tokoh biasa tanpa teka-teki misteri)"
 )
 
 # Pola 7 hari Urban Stories (Senin=0 .. Minggu=6): 4 Asia Tenggara + 3 Global
@@ -1807,7 +1809,7 @@ Persona: {persona}
 
 TUGAS: usulkan {n} SUBJEK konten berbeda-beda, berupa {jenis}.
 
-{blok_format}Area inspirasi keseharian pekan ini (ambil yang beragam, fokus ke benda/fitur non-HP):
+{blok_format}{"Area inspirasi misteri pekan ini (pilih kasus yang benar-benar mengandung unsur misteri/horor/hilang/anomali):" if is_urban else "Area inspirasi keseharian pekan ini (ambil yang beragam, fokus ke benda/fitur non-HP):"}
 {daftar_area}
 
 RIWAYAT SUBJEK YANG SUDAH PERNAH DIBAHAS (jangan ulangi, jangan usulkan yang sama
@@ -1818,12 +1820,14 @@ KELUARGA YANG SEDANG ISTIRAHAT (jangan usulkan dalam beberapa pekan ini): {fam_r
 Keluarga yang sudah terpilih di putaran ini: {terpilih_fam or '-'}
 
 ATURAN:
-- Untuk subjek keseharian, tanyakan: "Apakah orang biasa di Indonesia melihat, memakai, atau mengalami benda/fasilitas ini di rumah, jalan, atau tempat umum?"
+{'''- Wajib mengandung UNSUR MISTERI INTI: kasus belum terpecahkan (unsolved), orang/kapal/pesawat hilang tanpa jejak, fenomena anomali/supranatural terdokumentasi, atau legenda urban kelam.
+- DILARANG KERAS mengusulkan sejarah pembangunan jembatan, stasiun, gedung tua, monumen, atau biografi tokoh yang tidak punya misteri/kejanggalan tak terjelaskan.
+- Satu subjek = SATU kasus/legenda spesifik (bukan topik luas seperti "hantu Indonesia").''' if is_urban else '''- Untuk subjek keseharian, tanyakan: "Apakah orang biasa di Indonesia melihat, memakai, atau mengalami benda/fasilitas ini di rumah, jalan, atau tempat umum?"
 - Untuk subjek 'wawasan_ekstra', tanyakan: "Apakah orang awam akan langsung paham fungsinya dan merasa wawasannya bertambah tanpa pusing istilah teknis?"
-- Satu subjek = SATU benda/fitur/teknologi yang spesifik (bukan topik luas).
+- Satu subjek = SATU benda/fitur/teknologi yang spesifik (bukan topik luas).'''}
 - Setiap subjek harus dari "keluarga" yang BERBEDA satu sama lain.
 - Hanya subjek yang kamu yakin benar-benar ada dan banyak sumbernya. Jangan mengarang.
-- Bukan berita, bisnis, tokoh/selebriti, review produk/merek, listicle, atau definisi umum.
+- Bukan berita, bisnis, review produk/merek, listicle, atau definisi umum.
 {aturan_format}
 Kembalikan HANYA JSON array, tiap elemen:
 {skema}"""
@@ -1892,7 +1896,7 @@ def _web_queries(is_urban: bool, areas_pool: list, brand_cfg: dict) -> list:
     """Query cadangan yang BERUBAH tiap run (area & sudut acak + seed brand)."""
     areas = random.sample(areas_pool, k=min(4, len(areas_pool)))
     if is_urban:
-        qs = [f"{_area_query(a)} kisah nyata" for a in areas]
+        qs = [f"{_area_query(a)} misteri belum terpecahkan" for a in areas]
     else:
         sudut = [
             "cara kerja",
@@ -2276,8 +2280,8 @@ def main():
             glob_pool = [i for i in ideas if i.get("_wilayah") != "asia_tenggara"]
             random.shuffle(sea_pool)
             random.shuffle(glob_pool)
-            sea_cats = ["urban_legend", "mitos_lokal", "true_mystery", "sejarah_gelap"]
-            glob_cats = ["true_mystery", "sejarah_gelap", "urban_legend", "fenomena_aneh"]
+            sea_cats = ["urban_legend", "mitos_lokal", "true_mystery", "kasus_hilang"]
+            glob_cats = ["true_mystery", "kasus_hilang", "urban_legend", "fenomena_aneh"]
             sea_ci, glob_ci = 0, 0
             assigned = []
             unfilled_dates = []

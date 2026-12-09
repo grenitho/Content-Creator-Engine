@@ -372,10 +372,16 @@ def get_brand_config(brand_row: dict) -> dict:
         return val
 
     # Konfigurasi default (jika database belum diisi)
-    default_taglines = ["Tetap produktif dan bijak dalam menggunakan teknologi."]
-    default_hashtags = {"tips_hp": ["tips"], "info_teknologi": ["teknologi"]}
-    default_trends = ["berita teknologi terbaru"]
-    default_seeds = ["penemuan teknologi baru"]
+    if brand_row.get("engine") == "urban_stories":
+        default_taglines = ["Karena setiap tempat menyimpan kisah yang belum terpecahkan."]
+        default_hashtags = {"true_mystery": ["misteri", "urbanlegend"]}
+        default_trends = ["kasus misteri belum terpecahkan"]
+        default_seeds = ["misteri hilangnya kapal atau pesawat", "legenda urban kisah nyata"]
+    else:
+        default_taglines = ["Tetap produktif dan bijak dalam menggunakan teknologi."]
+        default_hashtags = {"tips_hp": ["tips"], "info_teknologi": ["teknologi"]}
+        default_trends = ["berita teknologi terbaru"]
+        default_seeds = ["penemuan teknologi baru"]
 
     return {
         "taglines": _parse_json(brand_row.get("brand_taglines"), default_taglines),
