@@ -385,6 +385,16 @@ def draw(fr, i, t):
     fr[PY:PY + PH, PX:PX + PW] = out.astype(np.uint8)
     return fr
 
+def is_active(i, t):
+    """True bila animasi penjelas / diagram mini / callout badge sedang tampil di adegan i."""
+    sc = ST.S[i]; kind = sc.get('anim')
+    if not kind: return False
+    valid = set(_DRAW) | set(globals().get('_IMAGE_EMPHASIS_MODES', ()))
+    if kind not in valid: return False
+    inf = ST.INFO[i]; at = float(sc.get('anim_at', 0))
+    tl = t - inf['start'] - at; dur = inf['end'] - inf['start'] - at
+    return 0.0 <= tl <= dur
+
 def sfx_events():
     ev = []
     for i, sc in enumerate(ST.S):

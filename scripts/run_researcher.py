@@ -121,12 +121,12 @@ URBAN_DOMAINS = [
 
 # Query dibuat spesifik per kategori agar tidak menarik listicle/artikel bisnis.
 TECH_QUERIES = [
-    "cara kerja mesin industri dan teknologi",
-    "sejarah penemuan alat transportasi",
-    "proses pembuatan chip semikonduktor",
-    "prinsip kerja jaringan internet dan satelit",
-    "penjelasan teknologi AI dan robotika",
-    "cara kerja pembangkit listrik modern",
+    "fenomena fisika mengejutkan pada kulkas microwave air es dan benda rumah",
+    "kesalahan umum pemakaian stopkontak listrik rumah ac dan kulkas",
+    "bahaya panas berlebih charger kabel dan baterai lithium harian",
+    "mekanisme tersembunyi kartu e-money kaca mobil dan rem kendaraan",
+    "cara kerja skimming mesin atm colokan usb umum dan wifi publik",
+    "cara kerja kabel internet bawah laut radar cuaca dan pemindai mri",
 ]
 
 URBAN_QUERIES = [
@@ -150,47 +150,51 @@ URBAN_EXTRA_DOMAINS = [
 # Bank cadangan KECIL: hanya judul sebagai kata kunci. Fakta tetap diambil dari
 # Tavily, dan topik tanpa fakta layak dibuang. Cek kecocokan dengan persona brand.
 TECH_EMERGENCY_BANK = [
-    # cara_kerja (dibatasi 2 per pekan oleh pagar format)
-    "Cara Kerja Turbocharger",
-    "Cara Kerja GPS",
-    "Cara Kerja Radar",
-    "Cara Kerja Mesin Jet Pesawat",
-    "Cara Kerja Baterai Lithium-ion",
-    "Cara Kerja Layar Sentuh Kapasitif",
-    "Cara Kerja Pemindai MRI",
-    "Cara Kerja Serat Optik",
-    "Cara Kerja Rem ABS pada Kendaraan",
-    "Cara Kerja Kamera Digital",
-    # asal_usul
-    "Kisah Penemuan Microwave dari Cokelat yang Meleleh",
-    "Kisah Penemuan Velcro dari Biji Tanaman Berduri",
-    "Kisah Penemuan Teflon yang Tidak Disengaja",
+    # Pilar 1: Fenomena & eksperimen rumah tangga (visual kuat + kejutan fisika)
+    "Cara Rice Cooker Tahu Nasi Sudah Matang dan Pindah ke Mode Hangat",
+    "Alasan Pintu Kulkas Terasa Berat Ditarik Sesaat Setelah Baru Ditutup",
+    "Alasan Piring Terasa Panas di Microwave Sementara Kuahnya Masih Dingin",
+    "Cara Layar Sentuh Mengenali Sentuhan Jari Tapi Diam Saat Tersentuh Pulpen",
+    "Alasan Gelas Kaca Bisa Retak Saat Langsung Dituang Air Panas",
+    "Alasan Bagian Belakang Kulkas dan AC Justru Mengeluarkan Udara Panas",
+    "Cara Setrika Otomatis Memutus Arus Listrik Saat Terlalu Panas",
+    "Cara Termos Menjaga Air Tetap Panas Berjam-jam Tanpa Listrik",
+    "Alasan Cermin Kamar Mandi Berembun dan Cara Lampu Pemanas Menjaganya Tetap Jernih",
+    # Pilar 2: Salah kaprah, risiko & awet alat harian
+    "Mitos dan Fakta Mematikan AC Sebentar-Sebentar Justru Bikin Listrik Lebih Boros",
+    "Mitos dan Fakta Mengisi Daya Ponsel Semalaman Merusak Baterai",
+    "Mitos dan Fakta Menumpuk Stopkontak Colokan T Berisiko Membuat Kabel Meleleh",
+    "Mitos dan Fakta Meletakkan Kulkas Terlalu Mepet Tembok Bikin Tagihan Naik",
+    "Mitos dan Fakta Mengisi Daya Ponsel di Atas Kasur Memicu Panas Berlebih",
+    "Mitos dan Fakta Mengisi Daya Sambil Bermain Game Bikin Baterai Cepat Kembung",
+    "Beda AC Inverter dan AC Standar dalam Mengatur Dingin dan Tagihan Listrik",
+    "Beda Steker Kaki Dua dan Kaki Tiga dalam Melindungi dari Sengatan Listrik",
+    "Beda Charger Cepat Asli dan Kabel Murahan dalam Menahan Panas Arus",
+    "Beda Lampu LED dan Lampu Pijar dalam Mengubah Listrik Menjadi Panas",
+    "Alasan Ada Lubang Kecil di Ujung Colokan Steker Listrik",
+    "Alasan Kulkas Tidak Boleh Langsung Dinyalakan Setelah Dipindahkan Miring",
+    "Alasan Tombol Pengaman di Stopkontak Sulit Dicolok Sebelah Saja",
+    "Alasan Kipas Laptop Berputar Kencang Saat Membuka Banyak Tab",
+    # Pilar 3: Mekanisme tak terlihat berskala nyata
+    "Bagaimana Kabel Internet Bawah Laut Menghubungkan Antarbenua di Dasar Samudra",
+    "Alasan Kaca Depan Mobil Retak Sarang Laba-Laba Bukan Pecah Berkeping",
+    "Alasan Jendela Pesawat Dibuat Berbentuk Lonjong Bukan Kotak",
+    "Bagaimana Kartu E-Money Bekerja Tanpa Baterai di Dalamnya",
+    "Cara Rem ABS Mencegah Roda Mobil Terkunci Saat Mengerem Mendadak",
+    "Bagaimana Pemindai MRI Melihat Isi Tubuh Manusia Tanpa Operasi",
+    "Bagaimana Kertas Uang Dibuat dengan Pengaman Tak Kasatmata",
+    "Cara Radar Cuaca Mendeteksi Awan Hujan dari Jarak Ratusan Kilometer",
+    "Alasan Ban Mobil Memiliki Alur Berpola Bukan Rata",
+    "Alasan Rel Kereta Api Diberi Celah Sambungan dan Hamparan Batu Koral",
+    "Cara Alarm Asap Rumah Mendeteksi Partikel Tipis Sebelum Api Membesar",
+    "Kisah Penemuan Microwave dari Batang Cokelat yang Meleleh di Saku",
+    "Kisah Penemuan Teflon dari Tabung Gas yang Tidak Sengaja Membeku",
     "Asal Usul Kode QR dari Papan Permainan Go",
-    "Kisah Mouse Pertama di Dunia yang Terbuat dari Kayu",
-    # insiden
-    "Insiden Mars Climate Orbiter yang Hilang karena Salah Satuan",
-    "Insiden Therac-25 dan Bug Mesin Radioterapi",
-    "Insiden Runtuhnya Jembatan Tacoma Narrows akibat Getaran Angin",
-    "Insiden Bug Y2K dan Ketakutan Dunia pada Dua Digit Tahun",
-    # alasan_desain
-    "Alasan Jendela Pesawat Dibuat Berbentuk Lonjong",
-    "Alasan Gedung Pencakar Langit Dipasangi Bandul Raksasa",
-    "Alasan Koreksi Relativitas Dibutuhkan Sinyal GPS",
-    # proses_produksi
-    "Bagaimana Kaca Layar Ponsel Dibuat Sangat Kuat",
-    "Bagaimana Kertas Uang Dibuat Sulit Dipalsukan",
-    # mitos_fakta
-    "Mitos dan Fakta Mengisi Daya Ponsel Semalaman",
-    "Mitos dan Fakta Menutup Aplikasi agar Baterai Hemat",
-    # beda_teknologi
-    "Beda Layar OLED dan LCD dalam Menyalakan Piksel",
-    "Beda SSD dan Hard Disk dalam Menyimpan Data",
-    # teknologi_usang
-    "Nasib Disket dan Alasannya Ditinggalkan",
-    "Nasib Pager dan Alasan Rumah Sakit Masih Memakainya",
-    # fakta_ekstrem
-    "Presisi Jam Atom dalam Menjaga Waktu Dunia",
-    "Sejarah Hard Disk Pertama IBM Seukuran Dua Lemari Es",
+    # Pilar 4: Keamanan digital konseptual tanpa tutorial UI
+    "Cara Alat Skimming di Mulut Mesin ATM Mencuri Data Kartu Debit",
+    "Cara Colokan USB Umum di Tempat Ramai Menyusupkan Data ke Ponsel",
+    "Alasan Jaringan Wi-Fi Publik Tanpa Enkripsi Mudah Disadap di Sekitar Kita",
+    "Nasib Kartu Gesek Magnetik yang Digantikan Chip Demi Keamanan Transaksi",
 ]
 URBAN_EMERGENCY_BANK = [
     # Asia Tenggara
@@ -277,8 +281,6 @@ _BAD_START = (
     "apa itu",
     "apa saja",
     "apa yang",
-    "mengapa",
-    "kenapa",
     "r/",
     "mengenal",
     "panduan",
@@ -435,43 +437,43 @@ BLOCKED_DOMAINS = (
 # ---- Format konten teknologi (agar 1 pekan tidak seragam "Cara Kerja ...") ----
 TECH_FORMATS = {
     "cara_kerja": (
-        "cara kerja satu benda/fasilitas sehari-hari di rumah, jalan, atau kendaraan",
+        "fenomena fisik mengejutkan atau mekanisme tersembunyi pada benda rumah/kendaraan yang mudah divisualisasikan dengan analogi",
         "Cara Rice Cooker Tahu Nasi Sudah Matang dan Otomatis Pindah ke Mode Hangat",
     ),
     "asal_usul": (
-        "kisah penemuan benda teknologi yang dipakai sehari-hari",
+        "kisah penemuan tak terduga benda harian yang punya visual jelas dan dramatis",
         "Kisah Penemuan Microwave dari Batang Cokelat yang Meleleh di Saku",
     ),
     "insiden": (
-        "kegagalan atau bug teknologi yang terkenal dan terdokumentasi; BUKAN bencana industri atau tragedi dengan korban",
-        "Insiden Bug Tahun 2000 yang Sempat Membuat Sistem Komputer Dunia Panik",
+        "celah keamanan teknis atau kegagalan nyata tanpa korban jiwa, termasuk ancaman fisik/digital konseptual TANPA tutorial menu aplikasi",
+        "Cara Alat Skimming di Mulut Mesin ATM Membaca Data Kartu Debit",
     ),
     "proses_produksi": (
-        "bagaimana benda sehari-hari dibuat sehingga punya sifat unik",
-        "Bagaimana Kaca Layar Smartphone Dibuat Tahan Gores dan Tidak Mudah Pecah",
+        "bagaimana sifat fisik unik benda harian dibuat sehingga tahan panas, gores, atau sulit dipalsukan",
+        "Bagaimana Kaca Depan Mobil Dibuat Retak Sarang Laba-Laba Bukan Pecah Berkeping",
     ),
     "alasan_desain": (
-        "alasan di balik bentuk/desain benda sehari-hari yang sering bikin penasaran",
+        "alasan fisika atau keamanan tersembunyi di balik bentuk benda harian yang sering membuat penasaran",
         "Alasan Ada Lubang Kecil di Ujung Colokan Steker Listrik",
     ),
     "mitos_fakta": (
-        "meluruskan mitos populer soal elektronik rumah, listrik, kendaraan, atau baterai",
+        "meluruskan salah kaprah dan risiko nyata kebiasaan memakai listrik rumah, AC, kulkas, stopkontak, kendaraan, atau baterai",
         "Mitos dan Fakta Mematikan AC Sebentar-Sebentar Justru Bikin Listrik Lebih Boros",
     ),
     "beda_teknologi": (
-        "perbedaan dua istilah/teknologi sehari-hari yang sering bikin bingung pembeli",
+        "perbandingan dua jenis alat/spesifikasi harian yang berdampak ke tagihan listrik, umur barang, atau keamanan",
         "Beda AC Inverter dan AC Standar dalam Mengatur Dingin dan Tagihan Listrik",
     ),
     "teknologi_usang": (
-        "nasib benda teknologi yang dulu populer di rumah/jalan lalu ditinggalkan",
-        "Nasib Warnet dan Telepon Umum Koin Setelah Internet Masuk ke Genggaman",
+        "nasib benda populer yang ditinggalkan karena alasan teknis, kepraktisan, atau celah keamanan",
+        "Nasib Kartu Gesek Magnetik yang Digantikan Chip Demi Keamanan Transaksi",
     ),
     "fakta_ekstrem": (
-        "kemampuan tersembunyi atau kecepatan luar biasa alat sehari-hari yang jarang disadari",
-        "Kecepatan Mesin ATM Menghitung dan Mendeteksi Uang Palsu dalam Sepersekian Detik",
+        "kecepatan, gaya fisik, atau kemampuan tak terlihat pada alat harian yang mengejutkan",
+        "Kecepatan Sensor Pintu Lift Menahan Pintu Sebelum Menjepit Penumpang",
     ),
     "wawasan_ekstra": (
-        "teknologi menarik di luar keseharian (transportasi modern, medis, jaringan global, kebencanaan) yang dijelaskan secara awam tanpa jargon kuliah teknik untuk menambah wawasan",
+        "mekanisme tak terlihat berskala besar (kabel bawah laut, pesawat, MRI, radar cuaca, kapal selam, deteksi gempa) yang visual dan mudah dibayangkan awam",
         "Bagaimana Kabel Internet Bawah Laut Menghubungkan Antarbenua di Dasar Samudra",
     ),
 }
@@ -905,7 +907,7 @@ def _collect_pool(
 # ==========================================
 def _clean_generated_title(title: str) -> str:
     title = re.sub(r"[\"“”]", "", title or "")
-    title = re.sub(r"\s+", " ", title).strip().rstrip("?").strip()
+    title = re.sub(r"\s+", " ", title).strip()
     if not (8 <= len(title) <= 100):
         return ""
     if _reject_reason(title, title):
@@ -1136,25 +1138,21 @@ def get_start_date() -> date:
 # AREA IDEASI (rotasi acak tiap run -> variasi sumber topik)
 # ==========================================
 TECH_AREAS = [
-    # Rumah tangga, dapur & listrik rumah (mayoritas)
-    "peralatan dapur listrik (rice cooker, kulkas, kompor induksi, microwave, blender, dispenser)",
-    "elektronik rumah tangga (AC inverter, kipas angin, mesin cuci front/top loading, setrika otomatis)",
-    "listrik rumah tangga (meteran token PLN, MCB jeglek, stopkontak, stabilizer, lampu LED)",
-    "perangkat keamanan rumah (CCTV malam/inframerah, smart lock, bel pintu wireless, alarm asap)",
-    # Kendaraan & fasilitas umum
-    "teknologi pada motor dan mobil harian (rem ABS, kunci keyless, injeksi, sensor parkir, kaca film)",
-    "fasilitas jalan dan transportasi harian (gerbang tol otomatis, lampu merah sensor, KRL/MRT)",
-    "mesin ATM, mesin setor tunai, dan cara mesin mengenali uang asli vs palsu",
-    "pembayaran di kasir dan toko (QRIS, kartu e-money/NFC, mesin EDC, pemindai barcode kasir)",
-    # Benda sehari-hari & alat kesehatan rumahan
-    "benda kecil sehari-hari yang ternyata berteknologi (korek gas pemantik, kartu chip, magnet kulkas, termos)",
-    "alat kesehatan rumahan populer (termometer tembak, tensimeter digital, oximeter, timbangan digital)",
-    "jaringan WiFi rumah, router, fiber optik, dan penyebab sinyal terhalang tembok",
-    "komputer dan laptop kerja/sekolah (SSD vs HDD, RAM penuh, kipas pendingin laptop, touchpad)",
-    # Gadget & HP (porsi kecil agar tidak mendominasi)
-    "baterai HP, powerbank, dan charger",
-    "kamera dan audio HP (anti-goyang OIS, mode malam, peredam bising TWS)",
-    "keamanan akun digital sehari-hari (kode OTP, enkripsi WhatsApp, sidik jari, Face ID)",
+    # Pilar 1: Fenomena & eksperimen rumah tangga (gaya kejutan fisika sehari-hari)
+    "fenomena fisika di dapur dan air/es (air super dingin membeku seketika, piring panas di microwave, termos, gelas kaca retak air panas)",
+    "fenomena alat pendingin dan panas rumah (pintu kulkas susah ditarik lagi, bagian belakang kulkas panas, setrika otomatis, cermin berembun)",
+    "reaksi fisik benda elektronik kecil (layar sentuh hanya merespons jari, magnet kulkas, korek gas pemantik, baterai remote tahan lama)",
+    # Pilar 2: Salah kaprah, risiko & awet alat harian (mesin Save & komentar)
+    "risiko listrik rumah tangga dan tagihan (stopkontak ditumpuk meleleh, steker kaki tiga grounding, MCB jeglek, meteran token PLN, lampu LED)",
+    "kebiasaan salah pakai AC, kulkas, dan mesin cuci (kulkas mepet tembok, mematikan AC sebentar-sebentar, kulkas miring baru dinyalakan)",
+    "risiko panas pada charger, kabel data, baterai lithium, dan powerbank (ngecas di atas kasur, kabel tipis murahan, baterai kembung)",
+    "keselamatan dan kebiasaan kendaraan harian (rem ABS, alur ban hujan, kaca film, kunci keyless, airbag dan sabuk pengaman)",
+    # Pilar 3: Mekanisme tak terlihat pada benda akrab & fasilitas nyata
+    "keamanan fisik dan sensor fasilitas umum (kaca depan mobil laminasi, sensor pintu lift, alarm asap, pengaman uang kertas)",
+    "pembayaran dan kartu pintar dari sisi mekanisme fisik (kartu e-money tanpa baterai, chip kartu vs pita magnetik, pemindai barcode)",
+    "sinyal dan pendinginan di rumah/kerja (posisi router WiFi, fiber optik, kipas laptop kencang, peredam suara ruangan)",
+    # Pilar 4: Keamanan digital konseptual TANPA tutorial UI/menu aplikasi (maks 1/pekan)
+    "ancaman keamanan fisik-digital konseptual tanpa klik menu HP (skimming mulut ATM, juice jacking colokan USB umum, WiFi publik tanpa enkripsi, pembacaan kartu tap jarak dekat)",
 ]
 
 # Area khusus untuk 1 slot 'wawasan_ekstra' per pekan (di luar keseharian, tetap awam & menarik)
@@ -1191,22 +1189,27 @@ URBAN_AREAS = [
 ]
 
 TECH_SCOPE = (
-    "LINGKUP AKUN (BAPAK GAPTEK):\n"
-    "1. KATEGORI UTAMA (6 hari/pekan - KESEHARIAN): teknologi yang BENAR-BENAR dilihat, dipegang, "
-    "atau dipakai masyarakat umum di rumah, dapur, jalan, minimarket/ATM, kendaraan harian, atau gadget. "
-    "PENTING: jangan melulu soal HP/smartphone; utamakan alat rumah tangga, listrik PLN, kendaraan, dan fasilitas umum.\n"
-    "2. KATEGORI KHUSUS (1 hari/pekan - format 'wawasan_ekstra'): teknologi di luar keseharian "
-    "(pesawat, kereta cepat, MRI, kabel bawah laut, deteksi gempa, kapal selam) yang diceritakan dari "
-    "sisi kegunaan/fenomena nyatanya untuk menambah wawasan orang awam.\n"
+    "LINGKUP AKUN (BAPAK GAPTEK - FULL FACELESS VISUAL):\n"
+    "1. KATEGORI UTAMA (6 hari/pekan - 4 PILAR NON-UI):\n"
+    "   - Fenomena & eksperimen benda fisik rumah tangga yang memicu rasa 'hah, masa sih?'.\n"
+    "   - Salah kaprah, risiko kerusakan, bahaya listrik/panas, atau pemborosan tagihan dari alat harian.\n"
+    "   - Mekanisme tak terlihat pada benda akrab atau fasilitas umum yang jelas secara visual.\n"
+    "   - Keamanan digital konseptual TANPA tutorial layar (mis. skimming ATM, juice jacking USB umum, Wi-Fi publik tanpa enkripsi) - maks 1 slot/pekan.\n"
+    "2. KATEGORI KHUSUS (1 hari/pekan - format 'wawasan_ekstra'): teknologi skala besar yang dramatis dan visual "
+    "(kabel bawah laut, kaca/jendela pesawat, MRI, radar cuaca, deteksi gempa, kapal selam, kereta maglev).\n"
+    "UJI WAJIB SETIAP KANDIDAT:\n"
+    "- WAJIB bisa digambarkan dengan benda fisik, potongan diagram, atau analogi sehari-hari.\n"
+    "- WAJIB punya dampak atau daya kejut (hemat uang, barang awet, hindari bahaya/penipuan, fenomena aneh, atau skala dramatis).\n"
     "WAJIB DITOLAK:\n"
-    "- Judul yang terdengar seperti buku kuliah teknik atau penuh istilah fisika/elektronika rumit "
-    "(hindari istilah seperti piezolistrik, strain gauge, interferensi, pseudorange, raster-scan).\n"
-    "- Pabrik wafer semikonduktor/nanometer, plotter industri, atau alat lab yang terlalu spesifik.\n"
-    "- Bangunan/arsitektur, bencana industri/tragedi dengan korban, kimia, pertanian, bisnis/saham, politik."
+    "- Tutorial mengklik menu/pengaturan di dalam aplikasi HP (WhatsApp, Android, iPhone, Google Maps, dll.) yang butuh tampilan screenshot UI.\n"
+    "- Benda pasif/ensiklopedia tanpa kejutan maupun risiko nyata (plotter industri, lampu jalan PJU standar, printer struk biasa, mesin absensi biasa, pabrik wafer semikonduktor/nanometer).\n"
+    "- Judul seperti buku kuliah teknik atau penuh istilah rumit (piezolistrik, strain gauge, interferensi, pseudorange, raster-scan).\n"
+    "- Bangunan/arsitektur biasa, bencana massal/tragedi dengan korban, kimia industri, pertanian, bisnis/saham, politik."
 )
 # Kata yang hampir pasti menandakan topik bencana/tragedi (bukan nada akun teknologi).
 _TECH_OFFTOPIC = re.compile(
-    r"\b(?:bencana|tragedi|korban|kebocoran|ledakan|kebakaran|banjir|gempa|tsunami|"
+    r"\b(?:bencana|tragedi|korban|banjir|tsunami|kebocoran nuklir|kebocoran gas massal|"
+    r"ledakan pabrik|ledakan nuklir|kebakaran hutan|"
     r"bhopal|chernobyl|fukushima|titanic|pembunuhan|perang)\b",
     re.IGNORECASE,
 )
@@ -1639,11 +1642,13 @@ def _scope_filter(items: list, notes: list = None) -> list:
 KANDIDAT:
 {cand}
 
-TUGAS: sebutkan nomor kandidat yang DI LUAR LINGKUP atau TERLALU AKADEMIS/TEKNIS.
+TUGAS: sebutkan nomor kandidat yang DI LUAR LINGKUP, BUTUH SCREENSHOT UI, PASIF, atau TERLALU AKADEMIS/TEKNIS.
 Gugurkan kandidat jika:
 1. Berformat selain 'wawasan_ekstra', tetapi membahas alat industri/kapal/pesawat/satelit/pabrik yang tidak ditemui orang awam sehari-hari.
 2. Judulnya terdengar seperti buku kuliah teknik atau memakai istilah fisika/elektronika rumit tanpa hubungan dengan pengalaman orang awam.
-3. Membahas bangunan, material, bencana/tragedi, kimia, pertanian, bisnis, atau budaya.
+3. Membahas bangunan, material biasa, bencana massal/tragedi dengan korban, kimia industri, pertanian, bisnis, atau budaya.
+4. Membahas tutorial mengklik menu/pengaturan di dalam aplikasi HP (WhatsApp, Android, iPhone, Google Maps, dsb.) yang bergantung pada tampilan antarmuka layar/screenshot.
+5. Benda pasif/ensiklopedia tanpa kejutan fenomena, tanpa risiko kerusakan/tagihan/keamanan, dan tanpa skala dramatis (contoh: plotter industri, lampu jalan standar, printer struk biasa).
 
 Kandidat berformat 'wawasan_ekstra' BOLEH membahas teknologi di luar keseharian (pesawat, MRI, kereta cepat, kabel bawah laut, gempa) SELAMA bahasanya awam, menarik, dan tidak terlalu teknis.
 
@@ -1788,14 +1793,18 @@ def _ideate(
             + daftar_wonder
             + "\n\n"
         )
+        n_wonder = max(1, min(3, n // 8))
+        n_main = max(1, n - n_wonder)
         aturan_format = (
-            f"- KOMPOSISI WAJIB dari {n} usulan:\n"
-            f"  * {n - 4} usulan adalah TEKNOLOGI KESEHARIAN (rumah tangga, dapur, listrik PLN, motor/mobil, ATM/QRIS/tol, gadget). "
-            "DARI SEMUA USULAN, MAKSIMAL 3 BOLEH TENTANG HP/SMARTPHONE; mayoritas wajib alat non-HP!\n"
-            "  * Tepat 4 usulan menggunakan format 'wawasan_ekstra' (teknologi menarik di luar keseharian untuk menambah wawasan, dijelaskan secara ringan dan awam tanpa istilah kuliah teknik).\n"
+            f"- KOMPOSISI WAJIB dari {n} usulan (FULL FACELESS, NON-UI):\n"
+            f"  * {n_main} usulan masuk 3-4 pilar utama: (1) fenomena/eksperimen benda fisik rumah tangga, "
+            "(2) salah kaprah/risiko/tagihan/awet alat harian, (3) mekanisme tak terlihat benda akrab/fasilitas umum, "
+            "dan (4) maksimal 1-2 usulan keamanan digital konseptual TANPA tutorial layar (skimming ATM, juice jacking USB umum, Wi-Fi publik). "
+            "Topik seputar fisik HP/baterai/charger maksimal 2-3 usulan; DILARANG tutorial klik menu aplikasi HP.\n"
+            f"  * {n_wonder} usulan menggunakan format 'wawasan_ekstra' (teknologi skala besar yang visual dan dramatis untuk orang awam, tanpa istilah kuliah teknik).\n"
             "- VARIASI FORMAT: PALING BANYAK 4 berformat cara_kerja; sisanya sebarkan merata ke format lain (minimal 6 format berbeda). JANGAN semua diawali 'Cara Kerja'.\n"
-            "- GAYA JUDUL AWAM & RELATE: tulis judul dalam bahasa Indonesia sehari-hari yang memicu rasa penasaran orang awam. HINDARI istilah fisika/teknik rumit di judul (seperti 'piezolistrik', 'strain gauge', 'interferensi', 'pseudorange', atau 'raster-scan').\n"
-            "- Judul berupa pernyataan (bukan tanda tanya), tanpa kata 'vs', tidak diawali 'Mengapa/Kenapa/Apa'.\n"
+            "- GAYA JUDUL TAJAM & VARIATIF: boleh memakai pertanyaan langsung ('Kenapa...?'), peringatan ('Jangan...', 'Berhenti...'), perbandingan ('... vs ...'), atau pernyataan kontras yang memicu rasa penasaran. DILARANG mengawali judul dengan kata 'RAHASIA'.\n"
+            "- HINDARI istilah fisika/teknik rumit di judul (seperti 'piezolistrik', 'strain gauge', 'interferensi', 'pseudorange', atau 'raster-scan').\n"
         )
         skema = (
             '{"entitas": "1-4 kata huruf kecil", "keluarga": "1-3 kata huruf kecil",\n'
@@ -1809,7 +1818,7 @@ Persona: {persona}
 
 TUGAS: usulkan {n} SUBJEK konten berbeda-beda, berupa {jenis}.
 
-{blok_format}{"Area inspirasi misteri pekan ini (pilih kasus yang benar-benar mengandung unsur misteri/horor/hilang/anomali):" if is_urban else "Area inspirasi keseharian pekan ini (ambil yang beragam, fokus ke benda/fitur non-HP):"}
+{blok_format}{"Area inspirasi misteri pekan ini (pilih kasus yang benar-benar mengandung unsur misteri/horor/hilang/anomali):" if is_urban else "Area inspirasi 4 pilar visual pekan ini (ambil yang beragam, non-UI, punya daya kejut atau risiko nyata):"}
 {daftar_area}
 
 RIWAYAT SUBJEK YANG SUDAH PERNAH DIBAHAS (jangan ulangi, jangan usulkan yang sama
@@ -1822,9 +1831,10 @@ Keluarga yang sudah terpilih di putaran ini: {terpilih_fam or '-'}
 ATURAN:
 {'''- Wajib mengandung UNSUR MISTERI INTI: kasus belum terpecahkan (unsolved), orang/kapal/pesawat hilang tanpa jejak, fenomena anomali/supranatural terdokumentasi, atau legenda urban kelam.
 - DILARANG KERAS mengusulkan sejarah pembangunan jembatan, stasiun, gedung tua, monumen, atau biografi tokoh yang tidak punya misteri/kejanggalan tak terjelaskan.
-- Satu subjek = SATU kasus/legenda spesifik (bukan topik luas seperti "hantu Indonesia").''' if is_urban else '''- Untuk subjek keseharian, tanyakan: "Apakah orang biasa di Indonesia melihat, memakai, atau mengalami benda/fasilitas ini di rumah, jalan, atau tempat umum?"
-- Untuk subjek 'wawasan_ekstra', tanyakan: "Apakah orang awam akan langsung paham fungsinya dan merasa wawasannya bertambah tanpa pusing istilah teknis?"
-- Satu subjek = SATU benda/fitur/teknologi yang spesifik (bukan topik luas).'''}
+- Satu subjek = SATU kasus/legenda spesifik (bukan topik luas seperti "hantu Indonesia").''' if is_urban else '''- UJI VISUAL: Wajib bisa digambarkan lewat benda fisik, potongan diagram, atau analogi nyata (BUKAN screenshot menu/pengaturan aplikasi HP).
+- UJI DAMPAK & KEJUT: Wajib punya kejutan fenomena ('hah, masa sih?'), dampak hemat/awet/keamanan nyata, atau skala dramatis. TOLAK benda pasif tanpa stakes (plotter industri, lampu PJU biasa, printer struk biasa).
+- Untuk subjek 'wawasan_ekstra', pastikan orang awam langsung paham skalanya tanpa pusing istilah teknis.
+- Satu subjek = SATU benda/fitur/mekanisme yang spesifik (bukan topik luas).'''}
 - Setiap subjek harus dari "keluarga" yang BERBEDA satu sama lain.
 - Hanya subjek yang kamu yakin benar-benar ada dan banyak sumbernya. Jangan mengarang.
 - Bukan berita, bisnis, review produk/merek, listicle, atau definisi umum.

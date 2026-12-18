@@ -153,7 +153,8 @@ def compose(t):
     lay = V.LAYOUT[ST.frames[i]]
     O.draw_big(fr, tq, i, lay); O.draw_badge(fr, tq, i, lay)
     if i == 0 and ST.hook: O.draw_hook(fr, tq, lay)
-    O.draw_chips(fr, tq, i, lay); X.draw_pills(fr, tq, i); O.draw_subs(fr, tq - inf['start'], i, lay); O.draw_tag_progress(fr, t)
+    if not EX.is_active(i, tq) or any(c[4] for c in inf.get('chips', ())): O.draw_chips(fr, tq, i, lay)
+    X.draw_pills(fr, tq, i); O.draw_subs(fr, tq - inf['start'], i, lay); O.draw_tag_progress(fr, t)
     return fr
 
 # ====================================================================== audio events / render

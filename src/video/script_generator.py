@@ -542,11 +542,17 @@ _CLICHE_HOOK = re.compile(
 )
 
 TECH_VOICE_BLOCK = """
-GAYA NARASI KHUSUS TEKNOLOGI (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara sebagai "saya"):
-- Murni berbagi informasi dengan ritme tenang, jernih, dan mudah disimak (maksimal 12-14 kata per kalimat, beri titik di akhir tiap gagasan agar ada jeda napas).
+GAYA NARASI KHUSUS TEKNOLOGI / BAPAK GAPTEK (WAJIB; mengalahkan instruksi umum durasi/jumlah adegan di atas):
+- DURASI KETAT 35-48 DETIK: tulis TEPAT 6-8 adegan, total seluruh kata VO 85-115 kata (MAKSIMAL 125 kata). Padat, mengalir, tanpa basa-basi.
+- TANPA SEGMEN TRIVIA SELINGAN: jangan menyelipkan fakta sampingan/sejarah lepas/perbandingan pabrik yang memutus alur. Urutan lurus: Hook akibat/kejutan -> mekanisme inti + 1 analogi akrab -> aksi nyata/cara coba/cara hindari -> CTA.
+- HOOK 0-2 DETIK (Adegan 1): maksimal 16 kata; langsung sebut akibat mengejutkan, kontras fisik, atau risiko nyata (jangan deskripsi persiapan yang lambat). Di `prompt_gambar` Adegan 1, gambarkan momen hasil/kejutan paling dramatis (bukan kondisi awal yang tenang).
+- JUDUL LAYAR (`hook.line1` & `hook.line2`): kontras, konkret, dan hidup (contoh gaya: "SENTIL SEKALI" / "SEISI BOTOL BEKU", "TUMPUK COLOKAN" / "KABEL MELELEH"). DILARANG memakai kata "RAHASIA". Cek ulang ejaan setiap kata KAPITAL huruf demi huruf.
+- Murni berbagi informasi dengan ritme jernih (maks 12-14 kata per kalimat, beri titik di akhir tiap gagasan).
 - DILARANG dialog peran "Bapak" / "Anak", DILARANG kata ganti orang pertama (saya, aku, gue, kami), dan DILARANG reaksi pribadi ("baru tahu", "baru ngeh", "awalnya kira").
 - Subjek kalimat adalah benda, mekanisme, atau fakta. Bila menyapa penonton, pakai "kamu".
-- Gunakan analogi benda sehari-hari pada adegan klimaks agar orang awam langsung paham cara kerjanya dalam sekali dengar.
+- Gunakan 1 analogi benda sehari-hari pada adegan inti agar langsung paham dalam sekali dengar.
+- NON-UI: DILARANG menyuruh AI menggambar screenshot menu aplikasi HP, tombol UI, atau teks palsu di layar. Fokus ke objek fisik, potongan diagram, atau analogi nyata.
+- CTA PENUTUP: 1 kalimat ajakan bagikan atau pertanyaan pengalaman yang spesifik ke topik (contoh: "Kirim ke keluarga yang masih suka menumpuk colokan di rumah." atau "Di rumah masih pakai cara ini?"), TANPA tagline klise.
 - Untuk 3-4 adegan penjelasan mekanisme utama, isi `anim`, `anim_word`, dan `anim_spec` (`title`: 2-3 kata nama komponen pada gambar yang disorot; `note`: 3-5 kata penjelasan singkat cara kerja komponen tersebut).
 """
 
@@ -576,7 +582,7 @@ def _is_cave_noun_gua(text: str, match_start: int, match_end: int) -> bool:
     return next_w not in _SLANG_AFTER_GUA
 
 
-def _voice_and_hook_errors(script) -> list:
+def _voice_and_hook_errors(script, is_tech: bool = False, check_len: bool = False) -> list:
     errs = []
     if script.scenes and _CLICHE_HOOK.search(script.scenes[0].text.strip()):
         errs.append(
@@ -594,6 +600,18 @@ def _voice_and_hook_errors(script) -> list:
             errs.append(
                 f"Adegan {i} memuat orang pertama ('{m.group(0).strip()}'): \"{txt[:70]}...\""
             )
+    if is_tech and check_len:
+        hook_obj = getattr(script, "hook", None)
+        if hook_obj is not None:
+            for fld in ("line1", "line2"):
+                hv = (getattr(hook_obj, fld, "") or "").strip()
+                if re.match(r"^RAHASIA\b", hv, re.IGNORECASE):
+                    errs.append(f"hook.{fld} dilarang diawali kata 'RAHASIA' ('{hv}'). Pakai kontras/peringatan spesifik.")
+        total_words = sum(len((sc.text or "").split()) for sc in (script.scenes or []))
+        if total_words > 135:
+            errs.append(f"Total VO terlalu panjang ({total_words} kata). Padatkan ke 85-115 kata (maks 125) dan hapus selingan trivia.")
+        if len(script.scenes or []) > 8:
+            errs.append(f"Terlalu banyak adegan ({len(script.scenes)}). Khusus Bapak Gaptek gunakan 6-8 adegan.")
     return errs[:4]
 
 
@@ -627,7 +645,7 @@ def generate_script(
 === DATA FAKTA MUTLAK ===
 {chr(10).join(f"- {f}" for f in fakta_inti)}
 
-Buat naskah video sesuai skema JSON VideoScript. Ingat: 7-10 adegan, total maksimal 155 kata, sertakan re-hook di adegan 4 atau 5, dan akhiri dengan CTA follow.
+Buat naskah video sesuai skema JSON VideoScript. {("Khusus Bapak Gaptek: tulis 6-8 adegan, total 85-115 kata VO (maks 125 kata, target 35-48 detik), tanpa segmen trivia selingan, hook Adegan 1 langsung akibat/kejutan tanpa kata RAHASIA, dan akhiri dengan CTA share/pengalaman spesifik ke topik." if profile_key != "story" else "Ingat: 7-10 adegan, total maksimal 155 kata, sertakan re-hook di adegan 4 atau 5, dan akhiri dengan CTA follow.")}
 """
     for attempt in range(max_retries):
         try:
@@ -667,7 +685,7 @@ Buat naskah video sesuai skema JSON VideoScript. Ingat: 7-10 adegan, total maksi
                 )
                 continue
 
-            vh_errors = _voice_and_hook_errors(script)
+            vh_errors = _voice_and_hook_errors(script, is_tech=(profile_key != 'story'), check_len=(attempt < max_retries - 1))
             if vh_errors:
                 print(f"   Peringatan: Validasi gaya/hook gagal: {vh_errors[0][:90]}")
                 user_prompt += (

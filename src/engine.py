@@ -953,6 +953,16 @@ GAYA PENULISAN (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara se
         "  * Jembatani mulus ke `ajakan_caption`.\n"
     )
 
+    tech_title_rules = (
+        ""
+        if is_story
+        else (
+            "\n- KHUSUS BAPAK GAPTEK: DILARANG mengawali judul_cover dengan kata 'RAHASIA', 'FAKTA UNIK', atau 'TERNYATA'."
+            "\n- Variasikan gaya judul: gunakan pernyataan kontras yang konkret, peringatan ('JANGAN ...'), perbandingan ('... VS ...'), atau pertanyaan tajam (mis. 'SENTIL SEKALI SEISI BOTOL BEKU', 'KENAPA PINTU KULKAS BERAT DITARIK?')."
+            "\n- CEK EJAAN KETAT: periksa setiap kata KAPITAL di judul_cover huruf demi huruf agar bebas salah ketik (contoh salah: 'ANCAHAN' harusnya 'ANCAMAN')."
+        )
+    )
+
     system_prompt = f"""Kamu menulis untuk akun "{brand_name}".
 KARAKTER BRAND: {persona_prompt}
 GAYA VISUAL: {profile['rules']}
@@ -965,7 +975,7 @@ DILARANG KERAS:
 ATURAN JUDUL:
 ABAIKAN judul topik mentah: '{topik}'.
 Buat judul konten (field `judul_cover`) 100% BERDASARKAN Fakta Inti (3-8 kata, KAPITAL, memicu rasa penasaran).
-DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "jutaan", "ribuan", "sebagian besar").
+DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "jutaan", "ribuan", "sebagian besar").{tech_title_rules}
 
 INSTRUKSI OUTPUT & RETENSI PEMBACA:
 Kembalikan JSON objek sesuai skema CarouselDay.
@@ -996,6 +1006,19 @@ Kategori: {kategori}
             if not response_text:
                 raise Exception("Gagal mendapatkan respons dari semua API Key")
             day = CarouselDay.model_validate_json(response_text)
+
+            if (
+                not is_story
+                and attempt < GEN_TEXT_ATTEMPTS - 1
+                and re.match(r"^\s*(?:RAHASIA|FAKTA\s+(?:UNIK|MENARIK)|TERNYATA)\b", day.judul_cover or "", re.IGNORECASE)
+            ):
+                print(f"      [RETRY] Judul cover pembuka klise: {day.judul_cover}")
+                user_prompt += (
+                    f"\n\nPERBAIKAN JUDUL WAJIB: Dilarang mengawali judul_cover dengan 'RAHASIA'/'FAKTA UNIK'/'TERNYATA'. "
+                    f"Tulis ulang '{day.judul_cover}' menjadi judul kontras, peringatan, perbandingan, atau pertanyaan tajam bebas salah ketik."
+                )
+                day = None
+                continue
 
             num_errors = _validate_numbers(day, fakta_inti)
             if num_errors:
