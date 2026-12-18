@@ -2211,73 +2211,96 @@ def main():
             continue
 
         # 3. Fakta mendalam + ringkasan; kunci 1 slot wawasan_ekstra + sisanya keseharian
-        ideas, bank_used = [], []
+        ideas, bank_used, overflow = [], [], []
         ekstra_done, harian_done = 0, 0
-        max_harian = max(1, NUM_DAYS - MAX_WAWASAN_EKSTRA) if (engine_name != "urban_stories" and NUM_DAYS >= 5) else NUM_DAYS
+        target_days = len(free_dates) if free_dates else NUM_DAYS
+        max_harian = max(1, target_days - MAX_WAWASAN_EKSTRA) if (engine_name != "urban_stories" and target_days >= 5) else target_days
+        ordered_chosen = (
+            [it for it in chosen if it.get("format") == "wawasan_ekstra"]
+            + [it for it in chosen if it.get("format") != "wawasan_ekstra"]
+            if (engine_name != "urban_stories" and target_days >= 5)
+            else list(chosen)
+        )
 
-        for item in chosen:
-            if len(ideas) >= NUM_DAYS:
+        for fallback_mode in (False, True):
+            if len(ideas) >= target_days:
                 break
-            is_ekstra = item.get("format") == "wawasan_ekstra"
-            if engine_name != "urban_stories" and NUM_DAYS >= 5:
-                if is_ekstra and ekstra_done >= MAX_WAWASAN_EKSTRA:
-                    continue
-                if not is_ekstra and harian_done >= max_harian:
-                    continue
-
-            topik = item["judul"]
-            label_slot = " [WAWASAN EKSTRA]" if is_ekstra else ""
-            print(f"   🔍 Mendalami: '{topik[:50]}'{label_slot}{' [BANK]' if item.get('bank') else ''}")
-            try:
-                qy = item.get("query") or topik
-                # Sumber berkualitas dulu (whitelist); hanya bila kurang baru tanpa batas domain.
-                raw_texts, sumber_urls = _gather_facts(
-                    tavily_client, qy, item["cand"], all_domains
+            pool = (
+                ordered_chosen
+                if not fallback_mode
+                else [it for it in overflow if it.get("format") != "wawasan_ekstra"]
+                + [it for it in overflow if it.get("format") == "wawasan_ekstra"]
+            )
+            if fallback_mode and pool:
+                print(
+                    f"   [FALLBACK] Slot kurang ({len(ideas)}/{target_days}); "
+                    f"mengisi sisa dari {len(pool)} kandidat overflow."
                 )
-                if not item.get("restrict") and sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
-                    print("      ↪️ Sumber whitelist kurang; mencoba tanpa batas domain.")
+            for item in pool:
+                if len(ideas) >= target_days:
+                    break
+                is_ekstra = item.get("format") == "wawasan_ekstra"
+                if not fallback_mode and engine_name != "urban_stories" and target_days >= 5:
+                    if is_ekstra and ekstra_done >= MAX_WAWASAN_EKSTRA:
+                        overflow.append(item)
+                        continue
+                    if not is_ekstra and harian_done >= max_harian:
+                        overflow.append(item)
+                        continue
+
+                topik = item["judul"]
+                label_slot = " [WAWASAN EKSTRA]" if is_ekstra else ""
+                print(f"   🔍 Mendalami: '{topik[:50]}'{label_slot}{' [BANK]' if item.get('bank') else ''}")
+                try:
+                    qy = item.get("query") or topik
+                    # Sumber berkualitas dulu (whitelist); hanya bila kurang baru tanpa batas domain.
                     raw_texts, sumber_urls = _gather_facts(
-                        tavily_client, qy, item["cand"], None
+                        tavily_client, qy, item["cand"], all_domains
                     )
-                if not raw_texts or sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
-                    print("      ⏭️ Fakta tidak cukup, topik dilewati (diganti cadangan).")
-                    continue
-
-                print("      🧠 Merangkum...")
-                if engine_name == "urban_stories":
-                    src_sample = f"{topik} {item.get('negara', '')} {' '.join(raw_texts)[:2500]}"
-                    has_sea = bool(_SEA_KEYWORDS_RE.search(src_sample))
-                    if item.get("wilayah") == "global" and has_sea:
-                        print("      \u23ed\ufe0f Sumber mengarah ke Asia Tenggara padahal slot Global, dilewati.")
-                        continue
-                    if item.get("wilayah") == "asia_tenggara" and not has_sea:
-                        print("      \u23ed\ufe0f Tidak ditemukan penanda lokasi Asia Tenggara pada sumber, dilewati.")
+                    if not item.get("restrict") and sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
+                        print("      ↪️ Sumber whitelist kurang; mencoba tanpa batas domain.")
+                        raw_texts, sumber_urls = _gather_facts(
+                            tavily_client, qy, item["cand"], None
+                        )
+                    if not raw_texts or sum(len(t) for t in raw_texts) < MIN_FACT_CHARS:
+                        print("      ⏭️ Fakta tidak cukup, topik dilewati (diganti cadangan).")
                         continue
 
-                fakta_inti = _summarize_with_gemini(topik, raw_texts)
-                idea = {
-                    "brand_id": brand_id,
-                    "tanggal_rencana": None,
-                    "kategori": kategori,
-                    "topik_kasar": topik,
-                    "fakta_inti": fakta_inti,
-                    "sumber_urls": list(dict.fromkeys(u for u in sumber_urls if u)),
-                    "status": "pending",
-                    "entitas": item["entitas"],
-                    "keluarga": item.get("keluarga", ""),
-                    "_wilayah": item.get("wilayah", ""),
-                    "_negara": item.get("negara", ""),
-                }
-                ideas.append(idea)
-                if is_ekstra:
-                    ekstra_done += 1
-                else:
-                    harian_done += 1
-                if item.get("bank"):
-                    bank_used.append(topik)
-                print("      ✅ Berhasil.")
-            except Exception as e:
-                print(f"      ❌ Gagal: {e}")
+                    print("      🧠 Merangkum...")
+                    if engine_name == "urban_stories":
+                        src_sample = f"{topik} {item.get('negara', '')} {' '.join(raw_texts)[:2500]}"
+                        has_sea = bool(_SEA_KEYWORDS_RE.search(src_sample))
+                        if item.get("wilayah") == "global" and has_sea:
+                            print("      \u23ed\ufe0f Sumber mengarah ke Asia Tenggara padahal slot Global, dilewati.")
+                            continue
+                        if item.get("wilayah") == "asia_tenggara" and not has_sea:
+                            print("      \u23ed\ufe0f Tidak ditemukan penanda lokasi Asia Tenggara pada sumber, dilewati.")
+                            continue
+
+                    fakta_inti = _summarize_with_gemini(topik, raw_texts)
+                    idea = {
+                        "brand_id": brand_id,
+                        "tanggal_rencana": None,
+                        "kategori": kategori,
+                        "topik_kasar": topik,
+                        "fakta_inti": fakta_inti,
+                        "sumber_urls": list(dict.fromkeys(u for u in sumber_urls if u)),
+                        "status": "pending",
+                        "entitas": item["entitas"],
+                        "keluarga": item.get("keluarga", ""),
+                        "_wilayah": item.get("wilayah", ""),
+                        "_negara": item.get("negara", ""),
+                    }
+                    ideas.append(idea)
+                    if is_ekstra:
+                        ekstra_done += 1
+                    else:
+                        harian_done += 1
+                    if item.get("bank"):
+                        bank_used.append(topik)
+                    print("      ✅ Berhasil.")
+                except Exception as e:
+                    print(f"      ❌ Gagal: {e}")
 
         if not ideas:
             print("   ❌ Semua pendalaman gagal, brand dilewati.")
