@@ -197,27 +197,21 @@ TECH_EMERGENCY_BANK = [
     "Nasib Kartu Gesek Magnetik yang Digantikan Chip Demi Keamanan Transaksi",
 ]
 URBAN_EMERGENCY_BANK = [
-    # Asia Tenggara
-    "Misteri Hilangnya Pesawat Malaysia Airlines MH370",
-    "Misteri Kapal Hantu SS Ourang Medan di Selat Malaka",
-    "Misteri Hilangnya Jim Thompson di Cameron Highlands Malaysia",
-    "Misteri Ditinggalkannya Kota Kuno Angkor di Kamboja",
-    "Misteri Hilangnya Penerbangan Adam Air 574 di Selat Makassar",
-    "Misteri Terowongan Malinta di Pulau Corregidor Filipina",
-    "Misteri Jalur Kereta Maut Kanchanaburi di Thailand",
-    "Misteri Rumah Sakit Tua Changi di Singapura",
-    # Global
-    "Misteri Kapal Mary Celeste",
-    "Insiden Dyatlov Pass",
-    "Misteri Zodiac Killer",
-    "Misteri Hilangnya Koloni Roanoke",
-    "Misteri Pria Somerton dan Kode Tamam Shud",
-    "Misteri Hilangnya Penjaga Mercusuar Pulau Flannan",
-    "Misteri Pembajak D. B. Cooper",
-    "Misteri Pembunuhan Black Dahlia",
-    "Misteri Pembunuhan Keluarga Hinterkaifeck",
-    "Misteri Hilangnya Amelia Earhart",
-    "Misteri Jack the Ripper",
+    # Pilar 1: Teror Tempat Angker (70%)
+    "Pasar Setan Gunung Lawu dan Suara Transaksi Gaib",
+    "Rumah Sakit Abandoned Beelitz Heilstatten dan Lorong Sunyi",
+    "Kapal Hantu SS Ourang Medan di Selat Malaka",
+    "Terowongan Bawah Tanah Paris Catacombs dan Jejak Tersesat",
+    "Jembatan Overtoun Skotlandia dan Fenomena Lompatan Anjing",
+    "Sekolah Tua Lawang Sewu dan Kisah Ruangan Bawah Tanah",
+    "Hotel Stanley Estes Park dan Lorong Lantai Empat",
+    # Pilar 2: Misteri Hilang Tanpa Jejak (20%)
+    "Hilangnya Penerbangan 19 di Segitiga Bermuda",
+    "Hilangnya Kapal MV Joyita di Pasifik Selatan",
+    "Misteri Hilangnya Pendaki Kelompok Dyatlov di Pegunungan Ural",
+    # Pilar 3: Mitos Lokal Indonesia (10%)
+    "Jengger Ketayang dan Legenda Penjaga Sungai",
+    "Siluman Ular Jembatan Ampera di Sungai Musi",
 ]
 
 
@@ -551,6 +545,12 @@ def _bad_domain(url: str) -> bool:
         return False
     return any(d in host for d in BLOCKED_DOMAINS)
 
+
+_URBAN_STOP_RE = re.compile(
+    r"\b(?:natal|christmas|xmas|tahun baru|lebaran|ramadan|idul fitri|wisata|destinasi|paket tour|"
+    r"pembunuhan|pemerkosaan|perampokan|kartel|mafia|kriminal)\b",
+    re.IGNORECASE,
+)
 
 def _quality_gate(title: str):
     """Gerbang akhir untuk judul yang akan DIPAKAI. Return alasan penolakan atau None."""
@@ -1217,9 +1217,15 @@ _TECH_OFFTOPIC = re.compile(
 )
 
 URBAN_KIND = (
-    "KASUS MISTERI NYATA yang belum terpecahkan, kasus hilang misterius, fenomena supranatural/anomali "
-    "terdokumentasi, atau legenda urban kelam yang punya nama tempat/tahun/saksi "
-    "(BUKAN sejarah arsitektur, jembatan, stasiun, atau tokoh biasa tanpa teka-teki misteri)"
+    "subjek misteri Urban Stories yang WAJIB masuk 3 pilar ini saja:\n"
+    "1. PILAR UTAMA (70% - Teror Tempat Angker, Indonesia & Dunia): pasar setan, rumah sakit terbengkalai, "
+    "kapal berhantu, kota bawah tanah, jembatan angker, sekolah/gedung tua dengan teror terdokumentasi.\n"
+    "2. PILAR KEDUA (20% - Misteri Hilang Tanpa Jejak): kasus orang/kapal/pesawat/rombongan hilang misterius "
+    "yang terikat lokasi atau rute spesifik (contoh: Penerbangan 19).\n"
+    "3. PILAR KETIGA (10% - Mitos Lokal Indonesia): legenda/makhluk mitos lokal Indonesia yang melekat pada "
+    "lokasi/daerah (contoh: Jengger Ketayang, Siluman Ular Jembatan Ampera).\n"
+    "STOP / DILARANG KERAS: tragedi/kecelakaan tanpa unsur misteri/anomali, wisata/sejarah biasa, "
+    "berita kriminal/pembunuhan biasa, serta topik musiman/hari raya (seperti Natal, Tahun Baru, Lebaran)."
 )
 
 # Pola 7 hari Urban Stories (Senin=0 .. Minggu=6): 4 Asia Tenggara + 3 Global
@@ -1526,6 +1532,8 @@ class _Accepter:
         wilayah = p.get("wilayah", "")
         negara = (p.get("negara") or "").strip()
         if wilayah:
+            if _URBAN_STOP_RE.search(f"{judul} {ent}"):
+                return "topik urban terlarang (musiman/wisata/kriminal)"
             sea_hit = bool(_SEA_KEYWORDS_RE.search(f"{judul} {ent} {negara}"))
             if wilayah == "global" and sea_hit:
                 return "slot global memuat lokasi Asia Tenggara"
@@ -1755,7 +1763,10 @@ def _ideate(
 
         jenis = URBAN_KIND
         blok_format = (
-            "PEMBAGIAN WILAYAH WAJIB (Pola Akun: 4 Asia Tenggara : 3 Global per pekan):\n"
+            "KOMPOSISI 3 PILAR WAJIB (70% Teror Tempat Angker : 20% Hilang Tanpa Jejak : 10% Mitos Lokal Indonesia) "
+            "& PEMBAGIAN WILAYAH (4 Asia Tenggara : 3 Global per pekan):\n"
+            "- Target kasar 7 hari: ~5 Teror Tempat Angker (Indonesia/dunia), ~1-2 Hilang Tanpa Jejak (berlokasi/rute), "
+            "dan ~1 Mitos Lokal Indonesia.\n"
             f"- Usulkan sekitar {n_sea} subjek berwilayah 'asia_tenggara' dan {n_glob} subjek berwilayah 'global'.\n"
             f"- Untuk 'asia_tenggara': WAJIB kasus/legenda nyata dari negara Asia Tenggara ({', '.join(SEA_COUNTRIES)}). "
             "Sebarkan variasi negara (maksimal 2 topik per negara; JANGAN semuanya dari Indonesia).\n"
@@ -1833,6 +1844,7 @@ Keluarga yang sudah terpilih di putaran ini: {terpilih_fam or '-'}
 ATURAN:
 {'''- Wajib mengandung UNSUR MISTERI INTI: kasus belum terpecahkan (unsolved), orang/kapal/pesawat hilang tanpa jejak, fenomena anomali/supranatural terdokumentasi, atau legenda urban kelam.
 - DILARANG KERAS mengusulkan sejarah pembangunan jembatan, stasiun, gedung tua, monumen, atau biografi tokoh yang tidak punya misteri/kejanggalan tak terjelaskan.
+- DILARANG KERAS: tragedi/bencana tanpa unsur misteri, wisata/sejarah biasa, berita kriminal (pembunuhan/perampokan biasa), dan topik musiman/hari raya (Natal, Tahun Baru, Ramadan/Lebaran).
 - Satu subjek = SATU kasus/legenda spesifik (bukan topik luas seperti "hantu Indonesia").''' if is_urban else '''- UJI VISUAL: Wajib bisa digambarkan lewat benda fisik, potongan diagram, atau analogi nyata (BUKAN screenshot menu/pengaturan aplikasi HP).
 - UJI DAMPAK & KEJUT: Wajib punya kejutan fenomena ('hah, masa sih?'), dampak hemat/awet/keamanan nyata, atau skala dramatis. TOLAK benda pasif tanpa stakes (plotter industri, lampu PJU biasa, printer struk biasa).
 - Untuk subjek 'wawasan_ekstra', pastikan orang awam langsung paham skalanya tanpa pusing istilah teknis.
