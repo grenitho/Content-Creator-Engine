@@ -1186,12 +1186,26 @@ Setiap adegan 15-35 kata bahasa Inggris.
     # TAHAP 3: THREAD / MINIBLOG X (Dengan Retry & Fallback)
     # ==========================================
     seo_utama = day.kata_kunci_seo[0] if day.kata_kunci_seo else day.judul_cover
-    thread_tone = (
-        "Nada dokumenter misteri yang mencekam dan membangun ketegangan bertahap hingga klimaks di tweet akhir."
-        if is_story
-        else "Nada teman yang cerdas dan membumi dalam menjelaskan teknologi dengan analogi sehari-hari."
-    )
-    thread_prompt = f"""Buat thread Twitter/X 6-8 tweet yang kuat untuk topik: {day.judul_cover}
+    if is_story:
+        thread_prompt = f"""Buat thread Twitter/X 5-6 tweet yang CEPAT, KERAS, dan MENAMPAR untuk topik: {day.judul_cover}
+Kata kunci SEO utama (WAJIB muncul alami di TWEET 1): "{seo_utama}"
+Fakta:
+{chr(10).join(f"- {f}" for f in fakta_inti)}
+
+RUMUS X WAJIB (H - F - K - T, 5-6 tweet, 1-2 kalimat pendek per tweet):
+- Tweet 1 (H - HOOK, maks 1-2 kalimat pendek): Tempat + Hal Mustahil + sisipkan "{seo_utama}".
+  Contoh gaya: "Penjara Alcatraz punya 1 sel yang tidak ada napi yang sanggup tidur lebih dari 1 malam. Sel 14D."
+  DILARANG mulai dengan "Thread tentang...", "A thread...", "Utas", atau "Pada tahun...".
+- Tweet 2-4 (F - FAKTA, 1 fakta pendek menampar per tweet): jangan cerita mengalir panjang. Pecah fakta nyata paling seram/ganjil (100-220 karakter per tweet).
+- Tweet 5 (K - KEJANGGALAN): mulai dengan "Padahal..." / "Tapi..." / "Anehnya..." untuk menunjukkan kenapa hal itu tidak masuk akal.
+- Tweet Terakhir (T - PENUTUP + CTA): WAJIB gunakan tantangan BERANI / TIDAK BERANI (bukan "menurutmu?").
+  Contoh gaya: "Kalau kamu dikasih 1 miliar untuk tidur 1 malam di sini, berani?"
+- Nada dokumenter misteri yang cepat, padat, dan mencekam. Jangan menyalin mentah teks slide.
+{"- Murni informatif/objektif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
+"""
+    else:
+        thread_tone = "Nada teman yang cerdas dan membumi dalam menjelaskan teknologi dengan analogi sehari-hari."
+        thread_prompt = f"""Buat thread Twitter/X 6-8 tweet yang kuat untuk topik: {day.judul_cover}
 Kata kunci SEO utama (WAJIB muncul alami di TWEET 1): "{seo_utama}"
 Fakta:
 {chr(10).join(f"- {f}" for f in fakta_inti)}
