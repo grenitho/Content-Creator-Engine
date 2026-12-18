@@ -542,18 +542,23 @@ _CLICHE_HOOK = re.compile(
 )
 
 TECH_VOICE_BLOCK = """
-GAYA NARASI KHUSUS TEKNOLOGI / BAPAK GAPTEK (WAJIB; mengalahkan instruksi umum durasi/jumlah adegan di atas):
-- DURASI KETAT 35-48 DETIK: tulis TEPAT 6-8 adegan, total seluruh kata VO 85-115 kata (MAKSIMAL 125 kata). Padat, mengalir, tanpa basa-basi.
-- TANPA SEGMEN TRIVIA SELINGAN: jangan menyelipkan fakta sampingan/sejarah lepas/perbandingan pabrik yang memutus alur. Urutan lurus: Hook akibat/kejutan -> mekanisme inti + 1 analogi akrab -> aksi nyata/cara coba/cara hindari -> CTA.
-- HOOK 0-2 DETIK (Adegan 1): maksimal 16 kata; langsung sebut akibat mengejutkan, kontras fisik, atau risiko nyata (jangan deskripsi persiapan yang lambat). Di `prompt_gambar` Adegan 1, gambarkan momen hasil/kejutan paling dramatis (bukan kondisi awal yang tenang).
-- JUDUL LAYAR (`hook.line1` & `hook.line2`): kontras, konkret, dan hidup (contoh gaya: "SENTIL SEKALI" / "SEISI BOTOL BEKU", "TUMPUK COLOKAN" / "KABEL MELELEH"). DILARANG memakai kata "RAHASIA". Cek ulang ejaan setiap kata KAPITAL huruf demi huruf.
-- Murni berbagi informasi dengan ritme jernih (maks 12-14 kata per kalimat, beri titik di akhir tiap gagasan).
-- DILARANG dialog peran "Bapak" / "Anak", DILARANG kata ganti orang pertama (saya, aku, gue, kami), dan DILARANG reaksi pribadi ("baru tahu", "baru ngeh", "awalnya kira").
-- Subjek kalimat adalah benda, mekanisme, atau fakta. Bila menyapa penonton, pakai "kamu".
-- Gunakan 1 analogi benda sehari-hari pada adegan inti agar langsung paham dalam sekali dengar.
-- NON-UI: DILARANG menyuruh AI menggambar screenshot menu aplikasi HP, tombol UI, atau teks palsu di layar. Fokus ke objek fisik, potongan diagram, atau analogi nyata.
-- CTA PENUTUP: 1 kalimat ajakan bagikan atau pertanyaan pengalaman yang spesifik ke topik (contoh: "Kirim ke keluarga yang masih suka menumpuk colokan di rumah." atau "Di rumah masih pakai cara ini?"), TANPA tagline klise.
-- Untuk 3-4 adegan penjelasan mekanisme utama, isi `anim`, `anim_word`, dan `anim_spec` (`title`: 2-3 kata nama komponen pada gambar yang disorot; `note`: 3-5 kata penjelasan singkat cara kerja komponen tersebut).
+GAYA NARASI KHUSUS BAPAK GAPTEK - RUMUS H-T-K-J-P (WAJIB; mengalahkan instruksi umum durasi/jumlah adegan di atas):
+- DURASI KETAT 30-45 DETIK (maks 60 detik): tulis TEPAT 5 adegan (maks 6 adegan bila sangat perlu), total seluruh kata VO 70-100 kata (MAKSIMAL 115 kata).
+- Bahasa: Indonesia santai gaya Bapak Gaptek, mudah dipahami orang awam, tanpa istilah teknik berat. Jika terpaksa ada istilah teknik, jelaskan dengan analogi dapur atau jalanan.
+
+URUTAN 5 ADEGAN WAJIB (H - T - K - J - P):
+1. H - HOOK (Adegan 1, detik 0-3):
+   - 1 pertanyaan atau pernyataan paradoks yang langsung bikin mikir "Kok bisa?" atau "Wah, bahaya!".
+   - DILARANG mulai dengan "Pada tahun..." atau "Tahukah kamu...".
+2. T - TEMPAT / BENDA (Adegan 2, detik 3-10):
+   - Sebutkan benda, mesin, kendaraan, atau alat beratnya secara spesifik dari DATA FAKTA.
+3. K - KEJADIAN (Adegan 3, detik 10-25):
+   - Ceritakan SATU kejadian saja (siapa + apa yang terjadi / bagaimana cara kerjanya atau salah pakainya).
+4. J - KEJANGGALAN (Adegan 4, detik 25-35):
+   - 1 kalimat yang diawali "Padahal..." yang membuat hal tersebut terdengar tidak masuk akal atau berisiko besar.
+5. P - PENUTUP + LOOP (Adegan 5, detik 35-40):
+   - JANGAN jelaskan semuanya sampai tuntas; sisakan 1 hal yang menggantung agar penonton berkomentar.
+   - Tutup dengan pertanyaan "Menurutmu...?" atau "Berani...?" (biarkan 1 detik diam di akhir untuk efek loop).
 """
 
 STORY_VOICE_BLOCK = """
