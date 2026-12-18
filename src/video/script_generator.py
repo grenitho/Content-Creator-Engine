@@ -557,11 +557,33 @@ GAYA NARASI KHUSUS TEKNOLOGI / BAPAK GAPTEK (WAJIB; mengalahkan instruksi umum d
 """
 
 STORY_VOICE_BLOCK = """
-GAYA NARASI KHUSUS URBAN STORIES / MISTERI (WAJIB):
+GAYA NARASI KHUSUS URBAN STORIES / MISTERI - RUMUS H-T-K-J-P (WAJIB; mengalahkan instruksi umum durasi/jumlah adegan di atas):
+- DURASI KETAT 30-45 DETIK (JANGAN LEBIH DARI 60 DETIK): tulis TEPAT 5 adegan (maksimal 6 adegan bila sangat perlu), total seluruh kata VO 70-100 kata (MAKSIMAL 115 kata).
 - Sudut pandang narator dokumenter orang ketiga yang serius, atmosferik, dan mencekam.
 - DILARANG kata ganti orang pertama (saya, aku, gue, kami) dan bahasa promosi wisata.
-- Sebutkan nama tempat, tahun, atau saksi/catatan spesifik dari DATA FAKTA di adegan awal agar terasa nyata.
-- Gunakan jeda kalimat pendek yang membangun ketegangan menuju klimaks misteri yang menggantung di akhir.
+
+URUTAN 5 ADEGAN WAJIB (H - T - K - J - P):
+1. H - HOOK (Adegan 1, detik 0-3):
+   - Langsung hentikan scroll pakai salah satu dari 3 pola:
+     * Pertanyaan Menakutkan + Tempat ("Kenapa tidak ada murid yang berani lewat koridor ini setelah magrib?")
+     * Larangan ("Jangan pernah menjawab kalau kamu dipanggil di pasar ini.")
+     * Fakta Mustahil ("Kapal ini sudah tenggelam lama, tapi penyelam masih mendengar ketukan dari dalam.")
+   - DILARANG membuka dengan tahun ("Pada tahun 1970...", "Tahun 1960...").
+2. T - TEMPAT (Adegan 2, detik 3-10):
+   - Sebutkan lokasi spesifik dan detail nyata dari DATA FAKTA (nama tempat, kota/negara, atau bagian bangunan/jalur). Jangan umum seperti "di sebuah hutan".
+   - Bila ada tahun penting, taruh di Adegan 2 atau 3, bukan di Adegan 1.
+3. K - KEJADIAN (Adegan 3, detik 10-25):
+   - Ceritakan SATU kejadian saja (Siapa + Ngapain + Apa yang terjadi). Jangan menambah cerita kedua.
+4. J - KEJANGGALAN (Adegan 4, detik 25-35):
+   - Bagian paling penting yang mengubah cerita biasa jadi misteri: gunakan kontras "Padahal...", "Tapi...", atau "Anehnya..." untuk menunjukkan kenapa kejadian itu tidak masuk akal.
+5. P - PENUTUP + LOOP (Adegan 5, detik 35-40):
+   - JANGAN beri kesimpulan dan JANGAN menjelaskan misterinya sampai tuntas.
+   - Tutup dengan 1 pertanyaan terbuka yang memicu komentar (contoh: "Menurutmu, suara gamelan itu dari siapa?"). Biarkan 1 hal menggantung.
+
+3 LARANGAN KERAS:
+1. Jangan mulai video dengan tahun.
+2. Jangan jelaskan semuanya (biarkan 1 misteri menggantung).
+3. Jangan pakai 2 topik dalam 1 video (1 video = 1 tempat = 1 misteri).
 """
 
 
@@ -582,7 +604,7 @@ def _is_cave_noun_gua(text: str, match_start: int, match_end: int) -> bool:
     return next_w not in _SLANG_AFTER_GUA
 
 
-def _voice_and_hook_errors(script, is_tech: bool = False, check_len: bool = False) -> list:
+def _voice_and_hook_errors(script, is_tech: bool = False, is_story: bool = False, check_len: bool = False) -> list:
     errs = []
     if script.scenes and _CLICHE_HOOK.search(script.scenes[0].text.strip()):
         errs.append(
@@ -612,6 +634,16 @@ def _voice_and_hook_errors(script, is_tech: bool = False, check_len: bool = Fals
             errs.append(f"Total VO terlalu panjang ({total_words} kata). Padatkan ke 85-115 kata (maks 125) dan hapus selingan trivia.")
         if len(script.scenes or []) > 8:
             errs.append(f"Terlalu banyak adegan ({len(script.scenes)}). Khusus Bapak Gaptek gunakan 6-8 adegan.")
+    if is_story and check_len:
+        if script.scenes:
+            first_txt = (script.scenes[0].text or "").strip()
+            if re.match(r"^(?:pada\s+)?tahun\s+\d{3,4}\b", first_txt, re.IGNORECASE):
+                errs.append(f"Adegan 1 (Hook) dilarang dimulai dengan tahun ('{first_txt[:45]}...'). Pindahkan tahun ke Adegan 2/3.")
+        total_words = sum(len((sc.text or "").split()) for sc in (script.scenes or []))
+        if total_words > 120:
+            errs.append(f"Total VO Urban Stories terlalu panjang ({total_words} kata). Padatkan ke 70-100 kata (maks 115) agar durasi 30-45 detik.")
+        if len(script.scenes or []) > 6:
+            errs.append(f"Terlalu banyak adegan ({len(script.scenes)}). Gunakan rumus H-T-K-J-P (5 adegan, maks 6).")
     return errs[:4]
 
 
@@ -645,7 +677,7 @@ def generate_script(
 === DATA FAKTA MUTLAK ===
 {chr(10).join(f"- {f}" for f in fakta_inti)}
 
-Buat naskah video sesuai skema JSON VideoScript. {("Khusus Bapak Gaptek: tulis 6-8 adegan, total 85-115 kata VO (maks 125 kata, target 35-48 detik), tanpa segmen trivia selingan, hook Adegan 1 langsung akibat/kejutan tanpa kata RAHASIA, dan akhiri dengan CTA share/pengalaman spesifik ke topik." if profile_key != "story" else "Ingat: 7-10 adegan, total maksimal 155 kata, sertakan re-hook di adegan 4 atau 5, dan akhiri dengan CTA follow.")}
+Buat naskah video sesuai skema JSON VideoScript. {("Khusus Bapak Gaptek: tulis 6-8 adegan, total 85-115 kata VO (maks 125 kata, target 35-48 detik), tanpa segmen trivia selingan, hook Adegan 1 langsung akibat/kejutan tanpa kata RAHASIA, dan akhiri dengan CTA share/pengalaman spesifik ke topik." if profile_key != "story" else "Khusus Urban Stories: ikuti rumus H-T-K-J-P tepat 5 adegan (maks 6), total 70-100 kata VO (maks 115 kata, target 30-45 detik), JANGAN mulai dengan tahun, ceritakan 1 kejadian saja + kejanggalan (Padahal/Tapi/Anehnya), dan tutup dengan pertanyaan terbuka tanpa kesimpulan.")}
 """
     for attempt in range(max_retries):
         try:
@@ -685,7 +717,7 @@ Buat naskah video sesuai skema JSON VideoScript. {("Khusus Bapak Gaptek: tulis 6
                 )
                 continue
 
-            vh_errors = _voice_and_hook_errors(script, is_tech=(profile_key != 'story'), check_len=(attempt < max_retries - 1))
+            vh_errors = _voice_and_hook_errors(script, is_tech=(profile_key != 'story'), is_story=(profile_key == 'story'), check_len=(attempt < max_retries - 1))
             if vh_errors:
                 print(f"   Peringatan: Validasi gaya/hook gagal: {vh_errors[0][:90]}")
                 user_prompt += (
