@@ -233,7 +233,7 @@ ENGINE_PROFILES = {
         "arcs": [
             {
                 "name": "jejak_misteri",
-                "hook": "satu kejadian ganjil atau kesaksian awal yang spesifik (sebut tempat/tahun nyata)",
+                "hook": "pertanyaan menakutkan, larangan, atau fakta mustahil di lokasi tersebut (TANPA tahun di awal)",
                 "awal": "kronologi awal sebelum keanehan terjadi",
                 "reveal": "titik di mana kejanggalan memuncak dan jejak yang tersisa",
             },
@@ -914,14 +914,25 @@ def generate_script_from_facts(
         if profile.get("rotate_arcs")
         else arcs[0]
     )
-    arc_lines = (
-        f"- POLA ALUR HARI INI ({arc['name']}):\n"
-        f"  * Slide 1 (Hook): {arc['hook']}. Langsung ciptakan celah rasa penasaran (curiosity gap) agar pembaca wajib swipe.\n"
-        f"  * Slide 2 (Jembatan/Awal): {arc['awal']}.\n"
-        f"  * Slide Tengah (3 s.d. sebelum klimaks): {arc['reveal']}. Bangun ketegangan/rasa ingin tahu bertahap; "
-        f"akhiri tiap slide dengan transisi alami yang menggantung ke slide berikutnya (open loop).\n"
-        f"  * Slide Sebelum Penutup (Klimaks / Aha! Moment): ungkap temuan paling mengejutkan atau inti jawaban paling tajam.\n"
-    )
+    if is_story:
+        arc_lines = (
+            f"- POLA ALUR CAROUSEL URBAN STORIES - RUMUS H-T-K-J-P ({arc['name']}, WAJIB 5 SLIDE):\n"
+            f"  * Slide 1 (H - Hook): {arc['hook']}. Pakai salah satu pola: Pertanyaan Menakutkan + Tempat, Larangan, atau Fakta Mustahil. DILARANG mulai dengan tahun (mis. 'Pada tahun 1970...').\n"
+            "  * Slide 2 (T - Tempat): sebutkan lokasi spesifik dan detail nyata dari DATA FAKTA (nama tempat, kota/negara, bagian bangunan/jalur). Bila ada tahun penting, taruh di sini.\n"
+            "  * Slide 3 (K - Kejadian): ceritakan SATU kejadian saja (Siapa + Ngapain + Apa yang terjadi). Jangan tambah cerita kedua.\n"
+            "  * Slide 4 (J - Kejanggalan): pakai kontras 'Padahal...', 'Tapi...', atau 'Anehnya...' untuk menunjukkan kenapa kejadian itu tidak masuk akal.\n"
+            "  * Slide 5 (P - Penutup Menggantung): JANGAN beri kesimpulan dan JANGAN jelaskan misterinya tuntas. Tutup dengan 1 pertanyaan terbuka yang memicu komentar.\n"
+            "- 3 LARANGAN KERAS: (1) Jangan mulai Slide 1 dengan tahun. (2) Jangan jelaskan semuanya (biarkan 1 misteri menggantung). (3) 1 carousel = 1 tempat = 1 misteri.\n"
+        )
+    else:
+        arc_lines = (
+            f"- POLA ALUR HARI INI ({arc['name']}):\n"
+            f"  * Slide 1 (Hook): {arc['hook']}. Langsung ciptakan celah rasa penasaran (curiosity gap) agar pembaca wajib swipe.\n"
+            f"  * Slide 2 (Jembatan/Awal): {arc['awal']}.\n"
+            f"  * Slide Tengah (3 s.d. sebelum klimaks): {arc['reveal']}. Bangun ketegangan/rasa ingin tahu bertahap; "
+            f"akhiri tiap slide dengan transisi alami yang menggantung ke slide berikutnya (open loop).\n"
+            f"  * Slide Sebelum Penutup (Klimaks / Aha! Moment): ungkap temuan paling mengejutkan atau inti jawaban paling tajam.\n"
+        )
 
     style_block = ""
     if profile.get("no_first_person"):
@@ -979,7 +990,7 @@ DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "ju
 
 INSTRUKSI OUTPUT & RETENSI PEMBACA:
 Kembalikan JSON objek sesuai skema CarouselDay.
-{arc_lines}- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8.
+{arc_lines}- ATURAN KAKU: {'Jumlah `slide_texts` WAJIB TEPAT 5 slide (maksimal 6 bila sangat perlu) sesuai H-T-K-J-P.' if is_story else 'Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8.'}
 - KEPADATAN SLIDE: Satu slide = SATU gagasan utama (maks 2 kalimat pendek, <= {SLIDE_MAX_CHARS} karakter per slide) agar nyaman dibaca di layar HP dan pembaca betah menggeser sampai akhir.
 {miniblog_guide}{closing_block}{_seo_block}
 """
@@ -1024,6 +1035,20 @@ Kategori: {kategori}
             if num_errors:
                 print(f"      ⚠️ Validasi angka gagal: {num_errors[0]}")
                 user_prompt += f"\n\nPERBAIKAN WAJIB: {', '.join(num_errors)}. Gunakan HANYA angka dari fakta."
+                day = None
+                continue
+
+            if (
+                is_story
+                and attempt < GEN_TEXT_ATTEMPTS - 1
+                and day.slide_texts
+                and re.match(r"^(?:pada\s+)?tahun\s+\d{3,4}\b", day.slide_texts[0].strip(), re.IGNORECASE)
+            ):
+                print(f"      [RETRY] Slide 1 Urban Stories dibuka dengan tahun: {day.slide_texts[0][:45]}")
+                user_prompt += (
+                    "\n\nPERBAIKAN H-T-K-J-P WAJIB: Slide 1 dilarang dimulai dengan tahun. "
+                    "Buka dengan pertanyaan menakutkan, larangan, atau fakta mustahil; pindahkan tahun ke Slide 2."
+                )
                 day = None
                 continue
 
