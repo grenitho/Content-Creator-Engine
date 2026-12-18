@@ -210,16 +210,36 @@ def process_plan(plan: dict, dry_run: bool, allow_partial: bool) -> str:
                 engine=engine,
             )
 
-            print(f"🧵 Mengirim draf Thread ke Telegram ({len(tweets)} tweet)...")
+            import re as _re
+            raw_ts = plan.get("thread_script") or ""
+            x_tweets = [m.strip() for m in _re.findall(r"\[TWEET\s+\d+\]\s*(.*?)(?=\n\s*\[(?:TWEET|THREADS)\s+\d+\]|\Z)", raw_ts, _re.S) if m.strip()]
+            th_posts = [m.strip() for m in _re.findall(r"\[THREADS\s+\d+\]\s*(.*?)(?=\n\s*\[(?:TWEET|THREADS)\s+\d+\]|\Z)", raw_ts, _re.S) if m.strip()]
+            if not x_tweets:
+                x_tweets = tweets
+            print(f"?? Mengirim draf {'X' if th_posts else 'Thread'} ke Telegram ({len(x_tweets)} tweet)...")
             try:
                 sent = send_thread(
                     tg_token,
                     tg_chat,
                     plan.get("topik") or "",
-                    tweets,
+                    x_tweets,
                     image_path=thread_image_path,
+                    platform_label="X (H-F-K-T)" if th_posts else "X/Threads",
+                    item_label="tweet",
                 )
-                print(f"✅ Draf Thread berhasil dikirim! ({sent} tweet)")
+                print(f"? Draf X berhasil dikirim! ({sent} tweet)")
+                if th_posts:
+                    print(f"?? Mengirim draf Threads ke Telegram ({len(th_posts)} post)...")
+                    sent_th = send_thread(
+                        tg_token,
+                        tg_chat,
+                        plan.get("topik") or "",
+                        th_posts,
+                        image_path=None,
+                        platform_label="Threads (H-P-B-J-T)",
+                        item_label="post",
+                    )
+                    print(f"? Draf Threads berhasil dikirim! ({sent_th} post)")
             except Exception as e:  # noqa: BLE001
                 status = "partial"
                 print(f"❌ Draf thread gagal/terpotong: {e}")

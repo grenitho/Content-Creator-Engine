@@ -1252,8 +1252,46 @@ STRUKTUR ALUR THREAD (WAJIB):
             time.sleep(5)
 
     if not tweets:
-        print("      ⚠️ Fallback Thread: Menggunakan potongan slide.")
+        print("      ?? Fallback Thread: Menggunakan potongan slide.")
         tweets = [s for s in day.slide_texts[:6]]
+
+    threads_posts = []
+    if is_story:
+        threads_prompt = f"""Buat utas THREADS 6-8 post yang mengalir seperti cerita teman untuk topik: {day.judul_cover}
+Kata kunci SEO utama (WAJIB muncul alami di POST 1): "{seo_utama}"
+Fakta:
+{chr(10).join(f"- {f}" for f in fakta_inti)}
+
+RUMUS THREADS WAJIB (H - P - B - J - T, 6-8 post, 2-3 kalimat mengalir per post):
+- Post 1 (H - HOOK, 1-2 kalimat saja): pernyataan yang tidak masuk akal + sisipkan "{seo_utama}". Jangan langsung cerita dan DILARANG mulai dengan "Pada tahun...".
+- Post 2 (P - PENGANTAR TEMPAT, 2-3 kalimat): kenalkan nama tempat spesifik dan alasan warga/orang takut atau menyebut tempat itu.
+- Post 3-5 (B - BADAN CERITA, 1 kejadian per post): pecah cerita jadi 3 post pendek yang mengalir seperti ngobrol. Setiap post diakhiri kalimat gantung agar pembaca klik "lihat selengkapnya".
+- Post 6 (J - KEJANGGALAN): gunakan kontras "Anehnya..." / "Padahal..." yang membuat pembaca ingin membalas.
+- Post Terakhir (T - PENUTUP + PERTANYAAN): WAJIB tutup dengan pertanyaan terbuka gaya obrolan ("Menurutmu...?", "Pernah dengar cerita serupa di daerahmu?").
+- Gaya cerita atmosferik, dokumenter orang ketiga (tanpa saya/aku/gue/kami). Jangan menyalin mentah teks slide atau tweet X.
+Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
+"""
+        for attempt in range(3):
+            try:
+                res_text = _call_gemini_with_rotation(
+                    prompt=threads_prompt, schema=ThreadResult, temperature=0.85
+                )
+                if not res_text:
+                    raise Exception("Gagal mendapatkan utas Threads")
+                threads_posts = ThreadResult.model_validate_json(res_text).tweets
+                if profile.get("no_first_person"):
+                    fp = _first_person_hits(
+                        [(f"Post {i}", t) for i, t in enumerate(threads_posts, 1)]
+                    )
+                    if fp and attempt < 2:
+                        print(f"      ?? Threads memuat orang pertama (percobaan {attempt + 1}/3); diulang.")
+                        threads_posts = []
+                        continue
+                    threads_posts = [t for t in threads_posts if not _first_person_hits([("t", t)])]
+                break
+            except Exception as e:
+                print(f"      ?? Gagal generate Threads (percobaan {attempt + 1}/3): {str(e)[:100]}")
+                time.sleep(5)
 
     taglines = (
         brand_config.get("taglines", ["Tetap produktif."])
@@ -1278,8 +1316,13 @@ STRUKTUR ALUR THREAD (WAJIB):
         "slide_texts": [day.judul_cover] + day.slide_texts,
         "image_prompts": image_prompts,
         "photo_queries": photo_queries,
-        "thread_script": "\n\n".join(
-            f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1)
+        "thread_script": (
+            "\n\n".join(f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1))
+            + (
+                "\n\n" + "\n\n".join(f"[THREADS {i}] {t}" for i, t in enumerate(threads_posts, 1))
+                if threads_posts
+                else ""
+            )
         ),
         "thread_image_prompt": thread_image_prompt,
         "slide_schema_version": 2,
@@ -1288,5 +1331,6 @@ STRUKTUR ALUR THREAD (WAJIB):
         "sumber_urls": sumber_urls,
         "kata_kunci_seo": day.kata_kunci_seo,
         "thread_tweets": tweets,
+        "threads_posts": threads_posts,
         "image_scenes": scene_texts,
     }

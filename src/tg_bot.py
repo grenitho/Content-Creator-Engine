@@ -197,6 +197,8 @@ def send_thread(
     tweets: List[str],
     delay: float = THREAD_MESSAGE_DELAY_SEC,
     image_path: Optional[str] = None,
+    platform_label: str = "X/Threads",
+    item_label: str = "tweet",
 ) -> int:
     """
     Mengirim draf thread ke Telegram: satu pesan header + SATU PESAN PER TWEET dalam <code>
@@ -211,9 +213,9 @@ def send_thread(
         return 0
     total = len(tweets)
     header = (
-        f"🧵 <b>Draf Thread untuk X/Threads</b>\n"
+        f"?? <b>Draf Thread untuk {html.escape(platform_label)}</b>\n"
         f"Topik: {html.escape(topik)}\n"
-        f"{total} tweet · ketuk tiap tweet untuk menyalin"
+        f"{total} {item_label} ? ketuk tiap {item_label} untuk menyalin"
     )
     send_text_message(bot_token, chat_id, header, disable_web_page_preview=True)
     sent = 0
