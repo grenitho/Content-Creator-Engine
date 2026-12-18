@@ -522,6 +522,8 @@ _FORMAT_PREFIX = (
 def _infer_format(judul: str, claimed: str = "") -> str:
     """Format ditentukan dari judul (bukan dari klaim Gemini) untuk 'cara kerja'."""
     t = (judul or "").lower().strip()
+    if (claimed or "").strip().lower() == "wawasan_ekstra":
+        return "wawasan_ekstra"
     if t.startswith("cara kerja") or re.match(r"^bagaimana .+ (bekerja|berfungsi)$", t):
         return "cara_kerja"
     for prefix, fmt in _FORMAT_PREFIX:
@@ -1139,7 +1141,7 @@ def get_start_date() -> date:
 # ==========================================
 TECH_AREAS = [
     # Pilar 1: Fenomena & eksperimen rumah tangga (gaya kejutan fisika sehari-hari)
-    "fenomena fisika di dapur dan air/es (air super dingin membeku seketika, piring panas di microwave, termos, gelas kaca retak air panas)",
+    "fenomena fisika di dapur dan air/es (es batu bening vs keruh, piring panas di microwave, termos, gelas kaca retak air panas, kondensasi gelas dingin)",
     "fenomena alat pendingin dan panas rumah (pintu kulkas susah ditarik lagi, bagian belakang kulkas panas, setrika otomatis, cermin berembun)",
     "reaksi fisik benda elektronik kecil (layar sentuh hanya merespons jari, magnet kulkas, korek gas pemantik, baterai remote tahan lama)",
     # Pilar 2: Salah kaprah, risiko & awet alat harian (mesin Save & komentar)
@@ -1507,7 +1509,7 @@ class _Accepter:
             if fmt == "wawasan_ekstra":
                 if (
                     sum(1 for c in self.chosen if c.get("format") == "wawasan_ekstra")
-                    >= MAX_WAWASAN_EKSTRA + 1
+                    >= MAX_WAWASAN_EKSTRA
                 ):
                     return "slot 'wawasan_ekstra' sudah penuh pekan ini"
             else:
@@ -1834,7 +1836,9 @@ ATURAN:
 - Satu subjek = SATU kasus/legenda spesifik (bukan topik luas seperti "hantu Indonesia").''' if is_urban else '''- UJI VISUAL: Wajib bisa digambarkan lewat benda fisik, potongan diagram, atau analogi nyata (BUKAN screenshot menu/pengaturan aplikasi HP).
 - UJI DAMPAK & KEJUT: Wajib punya kejutan fenomena ('hah, masa sih?'), dampak hemat/awet/keamanan nyata, atau skala dramatis. TOLAK benda pasif tanpa stakes (plotter industri, lampu PJU biasa, printer struk biasa).
 - Untuk subjek 'wawasan_ekstra', pastikan orang awam langsung paham skalanya tanpa pusing istilah teknis.
-- Satu subjek = SATU benda/fitur/mekanisme yang spesifik (bukan topik luas).'''}
+- Satu subjek = SATU benda/fitur/mekanisme yang spesifik (bukan topik luas).
+- Field 'entitas' WAJIB sama dengan objek utama yang dibahas di 'judul' (bukan aksesori sampingan).
+- Bahasa judul harus luwes dan alami (hindari frasa kaku seperti 'Jangan Kebiasaan ...').'''}
 - Setiap subjek harus dari "keluarga" yang BERBEDA satu sama lain.
 - Hanya subjek yang kamu yakin benar-benar ada dan banyak sumbernya. Jangan mengarang.
 - Bukan berita, bisnis, review produk/merek, listicle, atau definisi umum.
