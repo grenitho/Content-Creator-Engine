@@ -957,12 +957,22 @@ GAYA PENULISAN (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara se
     else:
         closing_block = ""
 
-    miniblog_guide = (
-        "- CAPTION / MINIBLOG (`caption_isi`, maks 650 karakter, tanpa hashtag):\n"
-        "  * Kalimat 1: Hook tajam yang langsung memuat `kata_kunci_seo[0]` secara alami (bukan definisi kaku).\n"
-        "  * Kalimat 2-4: Rangkai cerita ringkas/intinya dengan ritme mengalir (jangan menyalin mentah teks slide) sehingga enak dibaca sebagai miniblog mandiri.\n"
-        "  * Jembatani mulus ke `ajakan_caption`.\n"
-    )
+    if is_story:
+        miniblog_guide = (
+            "- CAPTION IG & TIKTOK (`caption_isi`, RUMUS H-K-T-H, DILARANG seperti cerpen, maks 260 karakter, tanpa hashtag):\n"
+            "  * Baris 1 (H - HOOK): 1 kalimat larangan / pertanyaan / fakta mustahil yang memicu klik (bukan 'Misteri ... yang terkenal angker').\n"
+            "  * Baris 2 (K - KONTEKS): 1 kalimat saja yang menyebut tempat spesifik + misterinya dan memuat `kata_kunci_seo[0]` secara alami.\n"
+            "  * Jangan mengulang isi seluruh slide/video. Berhenti setelah Baris 2 agar langsung disambung `ajakan_caption` (T - TANYA).\n"
+            "- `ajakan_caption`: 1 pertanyaan terbuka singkat untuk memancing komentar (mis. 'Menurutmu, suara itu dari siapa?').\n"
+            "- `hashtag_topik`: isi 3-4 hashtag spesifik saja (2 niche besar seperti UrbanLegend/MisteriIndonesia + 1-2 spesifik tempat). DILARANG KERAS menulis FYP, Viral, Reels, Trending, atau ForYou.\n"
+        )
+    else:
+        miniblog_guide = (
+            "- CAPTION / MINIBLOG (`caption_isi`, maks 650 karakter, tanpa hashtag):\n"
+            "  * Kalimat 1: Hook tajam yang langsung memuat `kata_kunci_seo[0]` secara alami (bukan definisi kaku).\n"
+            "  * Kalimat 2-4: Rangkai cerita ringkas/intinya dengan ritme mengalir (jangan menyalin mentah teks slide) sehingga enak dibaca sebagai miniblog mandiri.\n"
+            "  * Jembatani mulus ke `ajakan_caption`.\n"
+        )
 
     tech_title_rules = (
         ""
@@ -1200,7 +1210,7 @@ RUMUS X WAJIB (H - F - K - T, 5-6 tweet, 1-2 kalimat pendek per tweet):
 - Tweet 5 (K - KEJANGGALAN): mulai dengan "Padahal..." / "Tapi..." / "Anehnya..." untuk menunjukkan kenapa hal itu tidak masuk akal.
 - Tweet Terakhir (T - PENUTUP + CTA): WAJIB gunakan tantangan BERANI / TIDAK BERANI (bukan "menurutmu?").
   Contoh gaya: "Kalau kamu dikasih 1 miliar untuk tidur 1 malam di sini, berani?"
-- Nada dokumenter misteri yang cepat, padat, dan mencekam. Jangan menyalin mentah teks slide.
+\1\n- Tweet 1 berfungsi sebagai caption/hook: DILARANG memakai lebih dari 1 hashtag (ideal 0 hashtag).
 {"- Murni informatif/objektif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 """
     else:
@@ -1268,7 +1278,7 @@ RUMUS THREADS WAJIB (H - P - B - J - T, 6-8 post, 2-3 kalimat mengalir per post)
 - Post 3-5 (B - BADAN CERITA, 1 kejadian per post): pecah cerita jadi 3 post pendek yang mengalir seperti ngobrol. Setiap post diakhiri kalimat gantung agar pembaca klik "lihat selengkapnya".
 - Post 6 (J - KEJANGGALAN): gunakan kontras "Anehnya..." / "Padahal..." yang membuat pembaca ingin membalas.
 - Post Terakhir (T - PENUTUP + PERTANYAAN): WAJIB tutup dengan pertanyaan terbuka gaya obrolan ("Menurutmu...?", "Pernah dengar cerita serupa di daerahmu?").
-- Gaya cerita atmosferik, dokumenter orang ketiga (tanpa saya/aku/gue/kami). Jangan menyalin mentah teks slide atau tweet X.
+\1\n- Post 1 berfungsi sebagai caption/hook: DILARANG memakai hashtag di seluruh post Threads.
 Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 """
         for attempt in range(3):
@@ -1299,7 +1309,17 @@ Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
         else ["Tetap produktif."]
     )
     tagline = taglines[target_date.toordinal() % len(taglines)]
-    tags = "#" + " #".join(day.hashtag_topik) if day.hashtag_topik else ""
+    if is_story:
+        _spam_tags = {"fyp", "viral", "reels", "trending", "foryou", "foryoupage", "fyp?", "explore", "arsipurban"}
+        _clean_tags = [
+            t.lstrip("#").strip()
+            for t in (day.hashtag_topik or [])
+            if t and t.lstrip("#").strip().lower() not in _spam_tags
+        ][:4]
+        _clean_tags.append("ArsipUrban")
+        tags = "#" + " #".join(_clean_tags)
+    else:
+        tags = "#" + " #".join(day.hashtag_topik) if day.hashtag_topik else ""
     closing_line = (
         (day.ajakan_caption or "").strip()
         if profile.get("closing") in ("interactive", "story_reflection")
