@@ -916,12 +916,12 @@ def generate_script_from_facts(
     )
     if is_story:
         arc_lines = (
-            f"- POLA ALUR CAROUSEL URBAN STORIES - RUMUS H-T-K-J-P ({arc['name']}, WAJIB 5 SLIDE):\n"
+            f"- POLA ALUR CAROUSEL URBAN STORIES - RUMUS H-T-K-J-P ({arc['name']}, 5-8 slide, ideal 6-7 agar lega dibaca):\n"
             f"  * Slide 1 (H - Hook): {arc['hook']}. Pakai salah satu pola: Pertanyaan Menakutkan + Tempat, Larangan, atau Fakta Mustahil. DILARANG mulai dengan tahun (mis. 'Pada tahun 1970...').\n"
             "  * Slide 2 (T - Tempat): sebutkan lokasi spesifik dan detail nyata dari DATA FAKTA (nama tempat, kota/negara, bagian bangunan/jalur). Bila ada tahun penting, taruh di sini.\n"
-            "  * Slide 3 (K - Kejadian): ceritakan SATU kejadian saja (Siapa + Ngapain + Apa yang terjadi). Jangan tambah cerita kedua.\n"
-            "  * Slide 4 (J - Kejanggalan): pakai kontras 'Padahal...', 'Tapi...', atau 'Anehnya...' untuk menunjukkan kenapa kejadian itu tidak masuk akal.\n"
-            "  * Slide 5 (P - Penutup Menggantung): JANGAN beri kesimpulan dan JANGAN jelaskan misterinya tuntas. Tutup dengan 1 pertanyaan terbuka yang memicu komentar.\n"
+            "  * Slide K (Kejadian, boleh 1-2 slide): ceritakan SATU kejadian saja (Siapa + Ngapain + Apa yang terjadi). Pecah ke 2 slide bila kalimatnya panjang agar teks tetap besar dan lega.\n"
+            "  * Slide J (Kejanggalan, boleh 1-2 slide): pakai kontras 'Padahal...', 'Tapi...', atau 'Anehnya...' untuk menunjukkan kenapa kejadian itu tidak masuk akal.\n"
+            "  * Slide Terakhir (P - Penutup Menggantung): JANGAN beri kesimpulan dan JANGAN jelaskan misterinya tuntas. Tutup dengan 1 pertanyaan terbuka yang memicu komentar.\n"
             "- 3 LARANGAN KERAS: (1) Jangan mulai Slide 1 dengan tahun. (2) Jangan jelaskan semuanya (biarkan 1 misteri menggantung). (3) 1 carousel = 1 tempat = 1 misteri.\n"
         )
     else:
@@ -990,7 +990,7 @@ DILARANG menulis ANGKA (0-9) di judul_cover. Ganti angka dengan kata (misal: "ju
 
 INSTRUKSI OUTPUT & RETENSI PEMBACA:
 Kembalikan JSON objek sesuai skema CarouselDay.
-{arc_lines}- ATURAN KAKU: {'Jumlah `slide_texts` WAJIB TEPAT 5 slide (maksimal 6 bila sangat perlu) sesuai H-T-K-J-P.' if is_story else 'Jumlah `slide_texts` WAJIB 5 sampai 8 slide. JANGAN LEBIH DARI 8.'}
+{arc_lines}- ATURAN KAKU: Jumlah `slide_texts` WAJIB 5 sampai 8 slide (untuk Urban Stories ideal 6-7 slide agar tiap slide ringkas dan mudah dibaca). JANGAN LEBIH DARI 8.
 - KEPADATAN SLIDE: Satu slide = SATU gagasan utama (maks 2 kalimat pendek, <= {SLIDE_MAX_CHARS} karakter per slide) agar nyaman dibaca di layar HP dan pembaca betah menggeser sampai akhir.
 {miniblog_guide}{closing_block}{_seo_block}
 """
