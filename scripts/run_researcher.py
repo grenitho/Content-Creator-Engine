@@ -1117,21 +1117,17 @@ def get_start_date() -> date:
 # AREA IDEASI (rotasi acak tiap run -> variasi sumber topik)
 # ==========================================
 TECH_AREAS = [
-    # Pilar 1: Fenomena & eksperimen rumah tangga (gaya kejutan fisika sehari-hari)
-    "fenomena fisika di dapur dan air/es (es batu bening vs keruh, piring panas di microwave, termos, gelas kaca retak air panas, kondensasi gelas dingin)",
-    "fenomena alat pendingin dan panas rumah (pintu kulkas susah ditarik lagi, bagian belakang kulkas panas, setrika otomatis, cermin berembun)",
-    "reaksi fisik benda elektronik kecil (layar sentuh hanya merespons jari, magnet kulkas, korek gas pemantik, baterai remote tahan lama)",
-    # Pilar 2: Salah kaprah, risiko & awet alat harian (mesin Save & komentar)
-    "risiko listrik rumah tangga dan tagihan (stopkontak ditumpuk meleleh, steker kaki tiga grounding, MCB jeglek, meteran token PLN, lampu LED)",
-    "kebiasaan salah pakai AC, kulkas, dan mesin cuci (kulkas mepet tembok, mematikan AC sebentar-sebentar, kulkas miring baru dinyalakan)",
-    "risiko panas pada charger, kabel data, baterai lithium, dan powerbank (ngecas di atas kasur, kabel tipis murahan, baterai kembung)",
-    "keselamatan dan kebiasaan kendaraan harian (rem ABS, alur ban hujan, kaca film, kunci keyless, airbag dan sabuk pengaman)",
-    # Pilar 3: Mekanisme tak terlihat pada benda akrab & fasilitas nyata
-    "keamanan fisik dan sensor fasilitas umum (kaca depan mobil laminasi, sensor pintu lift, alarm asap, pengaman uang kertas)",
-    "pembayaran dan kartu pintar dari sisi mekanisme fisik (kartu e-money tanpa baterai, chip kartu vs pita magnetik, pemindai barcode)",
-    "sinyal dan pendinginan di rumah/kerja (posisi router WiFi, fiber optik, kipas laptop kencang, peredam suara ruangan)",
-    # Pilar 4: Keamanan digital konseptual TANPA tutorial UI/menu aplikasi (maks 1/pekan)
-    "ancaman keamanan fisik-digital konseptual tanpa klik menu HP (skimming mulut ATM, juice jacking colokan USB umum, WiFi publik tanpa enkripsi, pembacaan kartu tap jarak dekat)",
+    # PARADOKS: mesin / kendaraan / alat berat yang cara kerjanya melawan logika awam
+    "paradoks mesin dan tenaga kendaraan (mesin diesel tanpa busi, rem pesawat membara merah, turbocharger memakai gas buang, kopling ganda)",
+    "paradoks kereta dan transportasi berat (kereta maglev tanpa menyentuh rel, kereta barang ribuan ton berhenti, jembatan gantung tanpa tiang tengah)",
+    "paradoks kapal dan bawah laut (kapal baja ribuan ton mengapung, kapal selam naik-turun hanya pakai air, baling kapal laut tanpa memutar air)",
+    "paradoks penerbangan dan helikopter (sayap pesawat mengangkat ratusan ton, helikopter terbang miring untuk maju, jet tempur dilempar katapel kapal induk)",
+    "paradoks alat berat dan hidrolik (ekskavator mengangkat batu raksasa hanya pakai oli, derek menara menahan beban tinggi, mesin bor terowongan menembus batu)",
+    # BAHAYA / BIAYA: salah pakai kendaraan atau mesin bikin rugi besar / rusak / celaka
+    "bahaya sistem rem dan ban kendaraan (rem blong di turunan karena panas berlebih, aquaplaning di tol hujan, ban pesawat mendarat keras tanpa meledak)",
+    "bahaya salah isi bahan bakar dan pelumas (isi bensin terlalu penuh merusak sistem uap, salah campur solar dan bensin, oli telat ganti bikin mesin macet)",
+    "bahaya air dan listrik pada kendaraan (menerobos banjir bikin stang piston bengkok, ngecas HP di mobil bikin aki soak, jump start aki terbalik meledak)",
+    "bahaya kebiasaan mengemudi yang merusak komponen (setengah kopling di tanjakan, menahan rem di turunan panjang, langsung matikan mesin turbo setelah ngebut)",
 ]
 
 # Area khusus untuk 1 slot 'wawasan_ekstra' per pekan (di luar keseharian, tetap awam & menarik)
