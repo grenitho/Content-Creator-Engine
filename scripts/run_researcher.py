@@ -526,11 +526,11 @@ _URBAN_STOP_RE = re.compile(
 _TECH_STOP_RE = re.compile(
     r"\b(?:saklar|panci|router|wifi|struk|whatsapp|aplikasi|android|iphone|tips hp|"
     r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas|"
-    r"radar|satelit cuaca|korek api|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki)\b",
+    r"radar|satelit cuaca|korek api|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki|palang parkir)\b",
     re.IGNORECASE,
 )
 _TECH_TEXTBOOK_RE = re.compile(
-    r"(?:^(?:bagaimana|kenapa|alasan|cara kerja|sistem|fungsi|beda|perbedaan|pengertian|penjelasan|mendeteksi|mengapa)\b"
+    r"(?:^(?:cara|isi|bahaya|bagaimana|kenapa|alasan|cara kerja|sistem|fungsi|beda|perbedaan|pengertian|penjelasan|mendeteksi|mengapa)\b"
     r"|\b(?:cara kerja|sistem|fungsi)\b)",
     re.IGNORECASE,
 )
@@ -1188,10 +1188,10 @@ TECH_SCOPE = (
     "- Jika ada ide lemah tapi bisa diselamatkan dengan mengubah sudut pandangnya menjadi PARADOKS atau BAHAYA, perbaiki judulnya (jangan dibuang mentah-mentah).\n"
     "- Sisakan dan urutkan hanya 7 ide terkuat dari potensi views tertinggi ke terendah.\n"
     "LABEL KATEGORI WAJIB (bukan info_teknologi): gunakan 'paradoks_mesin' atau 'bahaya_biaya'.\n"
-    "LARANGAN KATA DI JUDUL: DILARANG memakai kata 'Bagaimana', 'Kenapa', 'Alasan', 'Cara Kerja', 'Sistem', 'Fungsi'.\n"
+    "LARANGAN KATA DI JUDUL: DILARANG diawali kata 'CARA', 'ISI', 'BAHAYA', 'BAGAIMANA', 'KENAPA', 'ALASAN', dan DILARANG memakai 'Cara Kerja', 'Sistem', 'Fungsi'.\n"
     "LARANGAN BENDA KECIL / STAKES NOL: tolak jarum bensin, rem sepeda, gerigi anak kunci, saklar, atau trivia tanpa risiko besar.\n"
     "TES BERHENTI SCROLL (WAJIB): Sebelum memilih ide, tanya: 'Apakah orang awam yang tidak peduli teknologi akan berhenti scroll karena judul ini?' Jika TIDAK, buang.\n"
-    "- Format judul: [PARADOKS / BAHAYA] + [BENDA], maksimal 7 kata (contoh benar: BAN PESAWAT TIDAK MELEDAK SAAT MENDARAT)."
+    "- Format judul: [BENDA] + [PARADOKS / BAHAYANYA], maksimal 7 kata (contoh benar: JANGKAR INI MENAHAN KAPAL 100.000 TON; contoh salah: CARA JANGKAR MENAHAN KAPAL)."
 )
 # Kata yang hampir pasti menandakan topik bencana/tragedi (bukan nada akun teknologi).
 _TECH_OFFTOPIC = re.compile(
@@ -2118,10 +2118,10 @@ def _polish_and_rank_tech_ideas(ideas: list) -> list:
     prompt = (
         "Kamu editor Reels akun 'Bapak Gaptek' (niche: Teknologi Yang Terlihat Mustahil).\n"
         "Untuk setiap ide berikut:\n"
-        "1. Tulis ulang 'judul_baru': HURUF KAPITAL, maksimal 7 kata, format [PARADOKS / BAHAYA] + [BENDA]. "
-        "DILARANG KERAS memakai kata 'Bagaimana', 'Kenapa', 'Alasan', 'Cara Kerja', 'Sistem', 'Fungsi', 'Beda', 'Mengapa'. "
-        "Contoh benar: 'HELIKOPTER TIDAK BISA TERBANG LURUS', 'JEMBATAN INI SENGAJA DIBUAT GOYANG', 'EKSKAVATOR INI ANGKAT 10 TON PAKAI OLI'.\n"
-        "2. Beri 'skor' (1-10): tanya 'Apakah orang awam yang tidak peduli teknologi akan berhenti scroll karena judul ini?' Jika tidak, beri skor <= 3.\n"
+        "1. Tulis ulang 'judul_baru': HURUF KAPITAL, maksimal 7 kata, WAJIB diawali BENDA + PARADOKS/BAHAYANYA. "
+        "DILARANG KERAS diawali kata 'CARA', 'ISI', 'BAHAYA', 'BAGAIMANA', 'KENAPA', 'ALASAN', 'BEDA', 'MENGAPA'. "
+        "Contoh benar: 'JANGKAR INI MENAHAN KAPAL 100.000 TON', 'REM TRUK INI BISA HABIS ANGINNYA', 'HELIKOPTER INI BELOK TANPA KEMUDI BELAKANG'.\n"
+        "2. Beri 'skor' (1-10): prioritas tertinggi (9-10) untuk topik yang MENEGANGKAN / bahaya langsung pada kendaraan atau mesin (cocok untuk Jumat); topik berat/megah tapi lambat (seperti bendungan) beri skor 6-7.\n"
         "3. Tulis 'jenis': 'paradoks_mesin' atau 'bahaya_biaya'.\n"
         "Balas HANYA JSON array dengan format: "
         '[{"idx":0,"judul_baru":"...","skor":9,"jenis":"PARADOKS"}]\n\n'
