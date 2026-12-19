@@ -525,7 +525,12 @@ _URBAN_STOP_RE = re.compile(
 
 _TECH_STOP_RE = re.compile(
     r"\b(?:saklar|panci|router|wifi|struk|whatsapp|aplikasi|android|iphone|tips hp|"
-    r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas)\b",
+    r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas|"
+    r"radar|satelit cuaca|korek api)\b",
+    re.IGNORECASE,
+)
+_TECH_TEXTBOOK_RE = re.compile(
+    r"^(?:beda|perbedaan|cara kerja|fungsi|pengertian|penjelasan|mendeteksi|mengapa)\b",
     re.IGNORECASE,
 )
 
@@ -1507,7 +1512,9 @@ class _Accepter:
         wilayah = p.get("wilayah", "")
         negara = (p.get("negara") or "").strip()
         if not wilayah and _TECH_STOP_RE.search(f"{judul} {ent}"):
-            return "topik bapakgaptek terlarang (trivia/tips hp/kriminal/viral)"
+            return "topik bapakgaptek terlarang (trivia/tips hp/radar/kriminal/viral)"
+        if not wilayah and _TECH_TEXTBOOK_RE.search(judul.strip()):
+            return "judul gaya buku pelajaran (wajib sudut PARADOKS atau BAHAYA)"
         if wilayah:
             if _URBAN_STOP_RE.search(f"{judul} {ent}"):
                 return "topik urban terlarang (musiman/wisata/kriminal)"
@@ -2090,6 +2097,61 @@ def _plan_dates(brand_id: str, start_date: date) -> tuple:
     return window, [d for d in window if d not in taken]
 
 
+def _polish_and_rank_tech_ideas(ideas: list) -> list:
+    """Poles judul Bapak Gaptek (maks 7 kata, PARADOKS/BAHAYA) dan urutkan skor 1-10."""
+    if not ideas:
+        return ideas
+    payload = [
+        {
+            "idx": idx,
+            "judul": i.get("topik_kasar", ""),
+            "entitas": i.get("entitas", ""),
+            "ringkasan": (i.get("ringkasan_fakta") or i.get("fakta_mentah") or "")[:240],
+        }
+        for idx, i in enumerate(ideas)
+    ]
+    prompt = (
+        "Kamu editor Reels akun 'Bapak Gaptek' (niche: Teknologi Yang Terlihat Mustahil).\n"
+        "Untuk setiap ide berikut:\n"
+        "1. Tulis ulang 'judul_baru': maksimal 7 kata, bahasa Indonesia jalanan yang bikin klik, "
+        "WAJIB bersudut PARADOKS atau BAHAYA/BIAYA. DILARANG mulai dengan 'Beda', 'Cara Kerja', 'Fungsi', 'Mengapa', atau istilah teknis rumit.\n"
+        "2. Beri 'skor' (1-10): makin tinggi bila punya PARADOKS + BAHAYA/BIAYA + dekat dengan orang awam Indonesia.\n"
+        "3. Tulis 'jenis': PARADOKS atau BAHAYA.\n"
+        "Balas HANYA JSON array dengan format: "
+        '[{"idx":0,"judul_baru":"...","skor":9,"jenis":"PARADOKS"}]\n\n'
+        f"DAFTAR IDE:\n{json.dumps(payload, ensure_ascii=False)}"
+    )
+    try:
+        raw = _ask_gemini(prompt) if "_ask_gemini" in globals() else None
+        if raw is None:
+            from src.gemini_client import generate_text
+            raw = generate_text(prompt)
+        m = re.search(r"\[.*\]", str(raw), flags=re.DOTALL)
+        if not m:
+            print("   ?? Pemoles judul Bapak Gaptek: JSON tidak ditemukan, pakai urutan asli.")
+            return ideas
+        ranked = json.loads(m.group(0))
+        by_idx = {int(r["idx"]): r for r in ranked if isinstance(r, dict) and "idx" in r}
+        for idx, idea in enumerate(ideas):
+            r = by_idx.get(idx)
+            if not r:
+                idea["_bg_score"] = 5
+                continue
+            judul_baru = str(r.get("judul_baru") or "").strip()
+            if judul_baru and len(judul_baru.split()) <= 9:
+                idea["topik_kasar"] = judul_baru
+            try:
+                idea["_bg_score"] = float(r.get("skor", 5))
+            except (TypeError, ValueError):
+                idea["_bg_score"] = 5
+        ideas_sorted = sorted(ideas, key=lambda x: x.get("_bg_score", 5), reverse=True)
+        print("   ? Judul Bapak Gaptek dipoles & diurutkan berdasarkan skor potensi views.")
+        return ideas_sorted
+    except Exception as e:
+        print(f"   ?? Pemoles judul Bapak Gaptek dilewati ({e}).")
+        return ideas
+
+
 def main():
     global NUM_DAYS
     mode = " [DRY-RUN]" if DRY_RUN else ""
@@ -2338,11 +2400,18 @@ def main():
             assigned_set = {i["tanggal_rencana"] for i in ideas}
             missing = [d for d in free_dates if d not in assigned_set]
         else:
-            random.shuffle(ideas)
+            ideas = _polish_and_rank_tech_ideas(ideas)
             ideas = ideas[: len(free_dates)]
-            for idea, d in zip(ideas, free_dates):
+            # Prioritas hari ramai: Jumat(4)=#1, Selasa(1)=#2, Sabtu(5)=#3, Rabu(2)=#4, Kamis(3)=#5, Senin(0)=#6, Minggu(6)=#7
+            priority_wd = [4, 1, 5, 2, 3, 0, 6]
+            ordered_dates = sorted(
+                free_dates,
+                key=lambda ds: priority_wd.index(date.fromisoformat(ds).weekday()),
+            )
+            for idea, d in zip(ideas, ordered_dates):
                 idea["tanggal_rencana"] = d
-            missing = free_dates[len(ideas) :]
+            assigned_set = {i['tanggal_rencana'] for i in ideas}
+            missing = [d for d in free_dates if d not in assigned_set]
         if missing:
             print(f"   ⚠️ Hari belum terisi: {', '.join(missing)}")
 

@@ -550,6 +550,7 @@ URUTAN 5 ADEGAN WAJIB (H - T - K - J - P):
 1. H - HOOK (Adegan 1, detik 0-3):
    - 1 pertanyaan atau pernyataan paradoks yang langsung bikin mikir "Kok bisa?" atau "Wah, bahaya!".
    - DILARANG mulai dengan "Pada tahun..." atau "Tahukah kamu...".
+   - WAJIB memuat kontras angka/skala nyata: untuk topik BAHAYA/BIAYA sebut perbandingan harga/kerugian konkret (contoh: "oli 200 ribu vs mesin 20 juta"); untuk topik PARADOKS sebut angka kontras fisik (berat, kecepatan, suhu, atau ukuran).
 2. T - TEMPAT / BENDA (Adegan 2, detik 3-10):
    - Sebutkan benda, mesin, kendaraan, atau alat beratnya secara spesifik dari DATA FAKTA.
 3. K - KEJADIAN (Adegan 3, detik 10-25):
