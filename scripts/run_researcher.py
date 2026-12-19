@@ -63,6 +63,1111 @@ MEMORY_PROMPT_MAX = 700  # maks. item riwayat yang dikirim ke Gemini
 MIN_FACT_CHARS = 600  # total teks fakta minimum agar topik layak
 RELAX_FACTOR = 0.6  # pelonggaran ambang skor pada putaran 'longgar'
 USE_EMERGENCY_BANK = (
+    os.environ.get("USE_EMERGENCY_BANK", "1") == "1"
+)  # jaring pengaman terakhir
+
+api_key = os.environ.get("GEMINI_API_KEY")
+api_key_2 = os.environ.get("GEMINI_API_KEY_2")
+api_key_3 = os.environ.get("GEMINI_API_KEY_3")
+api_key_4 = os.environ.get("GEMINI_API_KEY_4")
+
+_api_keys = [k for k in (api_key, api_key_2, api_key_3, api_key_4) if k]
+
+_current_key_idx = 0
+_last_call_ts = 0.0
+
+# Inisialisasi Linkup (Prioritas 1)
+_linkup_key = os.environ.get("LINKUP_API_KEY")
+linkup_client = LinkupClient(api_key=_linkup_key) if _linkup_key else None
+
+
+def _get_client():
+    if not _api_keys:
+        return None
+    return genai.Client(api_key=_api_keys[_current_key_idx])
+
+
+def _throttle():
+    """Jeda antar panggilan Gemini; dibagi jumlah key karena rotasi round-robin."""
+    global _last_call_ts
+    interval = max(2.0, GEMINI_MIN_INTERVAL_SEC / max(1, len(_api_keys)))
+    wait = interval - (time.time() - _last_call_ts)
+    if wait > 0:
+        time.sleep(wait)
+    _last_call_ts = time.time()
+
+
+# ==========================================
+# DOMAIN & QUERY
+# ==========================================
+# YouTube sengaja DIKELUARKAN: sumber utama transkrip kuliah/sampah.
+TECH_DOMAINS = [
+    "id.wikipedia.org",
+    "en.wikipedia.org",
+    "warstek.com",
+    "howstuffworks.com",
+    "britannica.com",
+    "kompas.com",
+]
+
+URBAN_DOMAINS = [
+    "id.wikipedia.org",
+    "en.wikipedia.org",
+    "unsolvedindonesia.com",
+    "murderpedia.org",
+    "detik.com",
+    # "reddit.com",  # aktifkan lagi hanya jika siap menyaring thread
+]
+
+# Query dibuat spesifik per kategori agar tidak menarik listicle/artikel bisnis.
+TECH_QUERIES = [
+    "fenomena fisika mengejutkan pada kulkas microwave air es dan benda rumah",
+    "kesalahan umum pemakaian stopkontak listrik rumah ac dan kulkas",
+    "bahaya panas berlebih charger kabel dan baterai lithium harian",
+    "mekanisme tersembunyi kartu e-money kaca mobil dan rem kendaraan",
+    "cara kerja skimming mesin atm colokan usb umum dan wifi publik",
+    "cara kerja kabel internet bawah laut radar cuaca dan pemindai mri",
+]
+
+URBAN_QUERIES = [
+    "kasus hilang misterius belum terpecahkan",
+    "legenda urban asal usul nyata",
+    "tempat angker sejarah kejadian",
+]
+
+# Domain tambahan, hanya dipakai di putaran 'longgar' (verifikasi hasilnya di dry-run).
+TECH_EXTRA_DOMAINS = [
+    "livescience.com",
+    "scientificamerican.com",
+    "explainthatstuff.com",
+]
+URBAN_EXTRA_DOMAINS = [
+    "atlasobscura.com",
+    "historicmysteries.com",
+    "bbc.com",
+]
+
+# Bank cadangan KECIL: hanya judul sebagai kata kunci. Fakta tetap diambil dari
+# Tavily, dan topik tanpa fakta layak dibuang. Cek kecocokan dengan persona brand.
+TECH_EMERGENCY_BANK = [
+    # PARADOKS: cara kerja melawan logika awam
+    "Kapal Selam Ribuan Ton Naik Turun Hanya Pakai Air",
+    "Kereta Maglev Melaju Ratusan Kilometer Tanpa Menyentuh Rel",
+    "Mesin Diesel Berputar Kencang Tanpa Busi Sama Sekali",
+    "Rem Pesawat Bisa Membara Merah Tapi Tetap Menghentikan Roda",
+    "Helikopter Terbang Maju Bukan Karena Baling Atasnya Lurus",
+    "Jembatan Gantung Ribuan Ton Menahan Beban Tanpa Tiang Tengah",
+    "Eskavator Raksasa Mengangkat Batu Berat Hanya Pakai Oli",
+    "Ban Pesawat Ratusan Ton Mendarat Keras Tanpa Langsung Meledak",
+    "Kapal Induk Melempar Jet Tempur Dalam Dua Detik",
+    # BAHAYA / BIAYA: salah pakai bikin rugi uang / rusak / celaka
+    "Ngecas HP Di Mobil Sering Bikin Aki Soak",
+    "Rem Blong Di Turunan Panjang Akibat Panas Berlebih",
+    "Isi Bensin Terlalu Penuh Justru Merusak Sistem Uap",
+    "Memaksa Mesin Terobos Banjir Bikin Stang Piston Bengkok",
+    "Menginjak Setengah Kopling Di Tanjakan Menghabiskan Pelat",
+]
+URBAN_EMERGENCY_BANK = [
+    # Pilar 1: Teror Tempat Angker (70%)
+    "Pasar Setan Gunung Lawu dan Suara Transaksi Gaib",
+    "Rumah Sakit Abandoned Beelitz Heilstatten dan Lorong Sunyi",
+    "Kapal Hantu SS Ourang Medan di Selat Malaka",
+    "Terowongan Bawah Tanah Paris Catacombs dan Jejak Tersesat",
+    "Jembatan Overtoun Skotlandia dan Fenomena Lompatan Anjing",
+    "Sekolah Tua Lawang Sewu dan Kisah Ruangan Bawah Tanah",
+    "Hotel Stanley Estes Park dan Lorong Lantai Empat",
+    # Pilar 2: Misteri Hilang Tanpa Jejak (20%)
+    "Hilangnya Penerbangan 19 di Segitiga Bermuda",
+    "Hilangnya Kapal MV Joyita di Pasifik Selatan",
+    "Misteri Hilangnya Pendaki Kelompok Dyatlov di Pegunungan Ural",
+    # Pilar 3: Mitos Lokal Indonesia (10%)
+    "Jengger Ketayang dan Legenda Penjaga Sungai",
+    "Siluman Ular Jembatan Ampera di Sungai Musi",
+]
+
+
+# ==========================================
+# GEMINI HELPER
+# ==========================================
+def _strip_fences(text: str) -> str:
+    text = text.strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
+def _call_gemini_json(prompt: str):
+    """Panggil Gemini (JSON) dengan rotasi key round-robin dan backoff untuk 429/503."""
+    global _current_key_idx
+
+    if not _api_keys:
+        print("      ⚠️ Tidak ada GEMINI_API_KEY yang diset.")
+        return None
+
+    # Dua putaran penuh atas semua key sebelum menyerah.
+    for _ in range(len(_api_keys) * 2):
+        current_idx = _current_key_idx
+        _current_key_idx = (_current_key_idx + 1) % len(_api_keys)
+        client = genai.Client(api_key=_api_keys[current_idx])
+
+        try:
+            _throttle()
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json"
+                ),
+            )
+            return json.loads(_strip_fences(response.text))
+        except Exception as e:
+            msg = str(e)
+            print(f"      ⚠️ Gemini (Key {current_idx + 1}) gagal: {msg[:100]}")
+            limited = any(s in msg for s in ("429", "RESOURCE_EXHAUSTED", "503"))
+            time.sleep(6 if limited else 2)
+
+    return None
+
+
+# ==========================================
+# FILTER JUDUL (PYTHON MURNI)
+# ==========================================
+# Listicle di AWAL judul mentah ("15 Misteri...", "Top 10 ..."). Wajib dicek pada
+# judul MENTAH, sebelum _clean_title membuang angka di awal.
+_LISTICLE_START = re.compile(r"^\s*(top\s*)?\d+\s+\S+", re.IGNORECASE)
+# Listicle di tengah judul ("Inilah 10 Misteri ...").
+_LISTICLE_MID = re.compile(
+    r"\b\d{1,3}\s+(fakta|misteri|cara|alasan|hal|kasus|film|tempat|legenda|"
+    r"teknologi|penemuan|tips|rekomendasi|kisah|cerita|rahasia)\b",
+    re.IGNORECASE,
+)
+
+_BAD_START = (
+    "apa itu",
+    "apa saja",
+    "apa yang",
+    "r/",
+    "mengenal",
+    "panduan",
+    "tips",
+    "daftar",
+    "kumpulan",
+    "berita",
+    "tren",
+    "peran",
+    "pengaruh",
+    "faktor",
+    "psikologi",
+    "pengertian",
+    "definisi",
+    "kategori:",
+    "templat:",
+    "berkas:",
+    "pengguna:",
+    "wikipedia:",
+    "portal:",
+    "bantuan:",
+    "category:",
+    "template:",
+    "file:",
+    "user:",
+    "help:",
+    # Tambahan baru untuk menolak listicle sampah
+    "ini 5",
+    "ini 7",
+    "ini 10",
+    "berawal dari",
+    "kisah nyata di balik",
+    "fakta unik tentang",
+    "ilmuwan dan penemuannya",
+    "teknologi zaman dulu",
+    # judul generik/clickbait yang lolos pada riset sebelumnya
+    "deretan",
+    "merinding",
+    "ternyata",
+    "urban legend:",
+    "misteri horor",
+    "beberapa",
+)
+
+_BAD_WORDS = re.compile(
+    r"\b(?:"
+    # webinar / akademis / kelas
+    r"webinar|seminar|workshop|pelatihan|orientasi|pertemuan|angkatan|pameran|expo|"
+    r"kuliah|mahasiswa|fakultas|silabus|skripsi|jurnal|modul|nim|"
+    # promosi / produk / toko
+    r"promo|diskon|harga|beli|jual|rilis|meluncurkan|spesifikasi|review|"
+    r"rekomendasi|terbaik|trailer|sinopsis|toko|klinik|apotek|wonosobo|"
+    # bisnis / politik / personal
+    r"saham|pendanaan|investasi|valuasi|ipo|startup|laba|anggaran|apbn|"
+    r"presiden|menteri|gubernur|ceo|pemilu|pilkada|partai"
+    r")\b|\bfilm horor\b|\bvs\b",
+    re.IGNORECASE,
+)
+
+_QUESTION_BEKERJA = re.compile(
+    r"^(?:bagaimana|gimana)\s+(.+?)\s+(?:bekerja|berfungsi)\??$", re.IGNORECASE
+)
+_QUESTION_CARA_KERJA = re.compile(
+    r"^(?:bagaimana|gimana)\s+cara\s+kerja\s+(.+)$", re.IGNORECASE
+)
+
+
+def _clean_title(title: str) -> str:
+    """Bersihkan penomoran, hashtag, nama situs/channel, dan sufiks thread."""
+    title = re.sub(r"^\d+\s*[._:)]\s*", "", title).strip()  # "01. Judul"
+    title = re.sub(r"#\w+", "", title).strip()
+    title = re.sub(r"\s*:\s*r/\w+.*$", "", title).strip()  # sufiks Reddit
+    title = re.sub(r"\|.*$", "", title).strip()
+    title = re.sub(r"\s[-–—]\s.*$", "", title).strip()  # " - Wikipedia ..."
+    title = re.sub(
+        r"\.\s*(Kids Academy|Nat Geo|detik\.com|Kompas\.com|YouTube|Brilio).*$",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    ).strip()
+    title = re.sub(r"\s+", " ", title).strip()
+    return title.rstrip("?").strip()
+
+
+def _normalize_question(title: str) -> str:
+    """'Bagaimana X bekerja?' / 'Bagaimana cara kerja X' -> 'Cara Kerja X' (bukan dibuang)."""
+    m = _QUESTION_CARA_KERJA.match(title)
+    if m:
+        return f"Cara Kerja {m.group(1).strip()}"
+    m = _QUESTION_BEKERJA.match(title)
+    if m:
+        return f"Cara Kerja {m.group(1).strip()}"
+    return title
+
+
+def _reject_reason(raw_title: str, title: str):
+    """Kembalikan alasan penolakan (str) atau None jika judul layak."""
+    t = title.lower()
+
+    if _LISTICLE_START.match(raw_title) or _LISTICLE_MID.search(raw_title):
+        return "listicle"
+    if len(t) < 3:  # judul entitas Wikipedia bisa pendek (Radar, GPS)
+        return "terlalu pendek"
+    if t.endswith("..."):
+        return "terpotong"
+    if t.startswith(_BAD_START):
+        return "awalan terlarang"
+    m = _BAD_WORDS.search(t)
+    if m:
+        return f"kata terlarang '{m.group(0)}'"
+    return None
+
+
+# ==========================================
+# GERBANG KUALITAS & DOMAIN TERLARANG
+# ==========================================
+# Aksara non-Latin (Jepang, Mandarin, Korea, Arab, Kiril) -> bukan sumber untuk akun ini.
+_NON_LATIN = re.compile(
+    r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0600-\u06ff\u0400-\u04ff]"
+)
+_DOC_WORDS = re.compile(
+    r"\b(?:ppt|pptx|pdf|docx?|download|unduh|slideshare|slideserve)\b", re.IGNORECASE
+)
+
+# Domain yang hampir selalu menghasilkan sampah (slide, medsos, toko, wiki fiksi, dll).
+BLOCKED_DOMAINS = (
+    "slideserve.com",
+    "slideshare.net",
+    "scribd.com",
+    "pdfcoffee.com",
+    "academia.edu",
+    "adobe.com",
+    "fileinfo.com",
+    "youtube.com",
+    "youtu.be",
+    "tiktok.com",
+    "facebook.com",
+    "instagram.com",
+    "pinterest.",
+    "quora.com",
+    "reddit.com",
+    "twitter.com",
+    "play.google.com",
+    "apps.apple.com",
+    "tokopedia.com",
+    "shopee.",
+    "lazada.",
+    "olx.co.id",
+    "fandom.com",
+    "grokipedia.com",
+)
+
+
+# ---- Format konten teknologi (agar 1 pekan tidak seragam "Cara Kerja ...") ----
+TECH_FORMATS = {
+    "cara_kerja": (
+        "fenomena fisik mengejutkan atau mekanisme tersembunyi pada benda rumah/kendaraan yang mudah divisualisasikan dengan analogi",
+        "Cara Rice Cooker Tahu Nasi Sudah Matang dan Otomatis Pindah ke Mode Hangat",
+    ),
+    "asal_usul": (
+        "kisah penemuan tak terduga benda harian yang punya visual jelas dan dramatis",
+        "Kisah Penemuan Microwave dari Batang Cokelat yang Meleleh di Saku",
+    ),
+    "insiden": (
+        "celah keamanan teknis atau kegagalan nyata tanpa korban jiwa, termasuk ancaman fisik/digital konseptual TANPA tutorial menu aplikasi",
+        "Cara Alat Skimming di Mulut Mesin ATM Membaca Data Kartu Debit",
+    ),
+    "proses_produksi": (
+        "bagaimana sifat fisik unik benda harian dibuat sehingga tahan panas, gores, atau sulit dipalsukan",
+        "Bagaimana Kaca Depan Mobil Dibuat Retak Sarang Laba-Laba Bukan Pecah Berkeping",
+    ),
+    "alasan_desain": (
+        "alasan fisika atau keamanan tersembunyi di balik bentuk benda harian yang sering membuat penasaran",
+        "Alasan Ada Lubang Kecil di Ujung Colokan Steker Listrik",
+    ),
+    "mitos_fakta": (
+        "meluruskan salah kaprah dan risiko nyata kebiasaan memakai listrik rumah, AC, kulkas, stopkontak, kendaraan, atau baterai",
+        "Mitos dan Fakta Mematikan AC Sebentar-Sebentar Justru Bikin Listrik Lebih Boros",
+    ),
+    "beda_teknologi": (
+        "perbandingan dua jenis alat/spesifikasi harian yang berdampak ke tagihan listrik, umur barang, atau keamanan",
+        "Beda AC Inverter dan AC Standar dalam Mengatur Dingin dan Tagihan Listrik",
+    ),
+    "teknologi_usang": (
+        "nasib benda populer yang ditinggalkan karena alasan teknis, kepraktisan, atau celah keamanan",
+        "Nasib Kartu Gesek Magnetik yang Digantikan Chip Demi Keamanan Transaksi",
+    ),
+    "fakta_ekstrem": (
+        "kecepatan, gaya fisik, atau kemampuan tak terlihat pada alat harian yang mengejutkan",
+        "Kecepatan Sensor Pintu Lift Menahan Pintu Sebelum Menjepit Penumpang",
+    ),
+    "wawasan_ekstra": (
+        "mekanisme tak terlihat berskala besar (kabel bawah laut, pesawat, MRI, radar cuaca, kapal selam, deteksi gempa) yang visual dan mudah dibayangkan awam",
+        "Bagaimana Kabel Internet Bawah Laut Menghubungkan Antarbenua di Dasar Samudra",
+    ),
+}
+MAX_CARA_KERJA = int(
+    os.environ.get("MAX_CARA_KERJA", "2")
+)  # maks. judul 'cara kerja' per pekan
+MAX_PER_FORMAT = int(
+    os.environ.get("MAX_PER_FORMAT", "2")
+)  # maks. per format lain per pekan
+MAX_HP_TOPICS = int(
+    os.environ.get("MAX_HP_TOPICS", "2")
+)  # maks. topik seputar HP/smartphone per pekan
+MAX_WAWASAN_EKSTRA = int(
+    os.environ.get("MAX_WAWASAN_EKSTRA", "1")
+)  # tepat 1 hari wawasan luar keseharian
+
+_HP_TOPIC_RE = re.compile(
+    r"\b(?:hp|handphone|smartphone|ponsel|iphone|android|whatsapp|layar sentuh|"
+    r"powerbank|power bank|charger|kabel data|tws|earphone|aplikasi|google maps|"
+    r"notch|kamera depan|fast charging|baterai hp|sinyal hp|kuota|"
+    r"kartu sim|sim card|pelindung layar|tempered glass|gadget)\b",
+    re.IGNORECASE,
+)
+
+
+_FORMAT_PREFIX = (
+    ("kisah penemuan", "asal_usul"),
+    ("kisah ", "asal_usul"),
+    ("asal usul", "asal_usul"),
+    ("asal-usul", "asal_usul"),
+    ("sejarah", "asal_usul"),
+    ("insiden", "insiden"),
+    ("bencana", "insiden"),
+    ("kegagalan", "insiden"),
+    ("alasan", "alasan_desain"),
+    ("bagaimana", "proses_produksi"),
+    ("mitos", "mitos_fakta"),
+    ("beda ", "beda_teknologi"),
+    ("perbedaan", "beda_teknologi"),
+    ("nasib", "teknologi_usang"),
+    ("presisi", "fakta_ekstrem"),
+    ("seberapa", "fakta_ekstrem"),
+)
+
+
+def _infer_format(judul: str, claimed: str = "") -> str:
+    """Format ditentukan dari judul (bukan dari klaim Gemini) untuk 'cara kerja'."""
+    t = (judul or "").lower().strip()
+    if (claimed or "").strip().lower() == "wawasan_ekstra":
+        return "wawasan_ekstra"
+    if t.startswith("cara kerja") or re.match(r"^bagaimana .+ (bekerja|berfungsi)$", t):
+        return "cara_kerja"
+    for prefix, fmt in _FORMAT_PREFIX:
+        if t.startswith(prefix):
+            return fmt
+    c = (claimed or "").strip().lower()
+    return c if c in TECH_FORMATS else "lainnya"
+
+
+def _as_list(parsed):
+    """Gemini kadang membungkus array dalam objek ({"subjek": [...]}); ambil listnya."""
+    if isinstance(parsed, list):
+        return parsed
+    if isinstance(parsed, dict):
+        for v in parsed.values():
+            if isinstance(v, list):
+                return v
+    return None
+
+
+def _bad_domain(url: str) -> bool:
+    try:
+        host = urlparse(url or "").netloc.lower()
+    except Exception:
+        return False
+    return any(d in host for d in BLOCKED_DOMAINS)
+
+
+_URBAN_STOP_RE = re.compile(
+    r"\b(?:natal|christmas|xmas|tahun baru|lebaran|ramadan|idul fitri|wisata|destinasi|paket tour|"
+    r"pembunuhan|pemerkosaan|perampokan|kartel|mafia|kriminal)\b",
+    re.IGNORECASE,
+)
+
+_TECH_STOP_RE = re.compile(
+    r"\b(?:saklar|panci|router|wifi|struk|whatsapp|aplikasi|android|iphone|tips hp|"
+    r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas)\b",
+    re.IGNORECASE,
+)
+
+def _quality_gate(title: str):
+    """Gerbang akhir untuk judul yang akan DIPAKAI. Return alasan penolakan atau None."""
+    t = (title or "").strip()
+    if _NON_LATIN.search(t):
+        return "bukan aksara Latin"
+    if len(t.split()) < 3:
+        return "terlalu pendek (<3 kata)"
+    if len(t) > 120:
+        return "terlalu panjang"
+    if _DOC_WORDS.search(t):
+        return "judul dokumen/file"
+    return _reject_reason(t, t)
+
+
+def _pool_extra_reject(raw_title: str, title: str, url: str):
+    """Penolakan tambahan untuk kandidat hasil pencarian web (putaran cadangan)."""
+    if _bad_domain(url):
+        return "domain terlarang"
+    if _NON_LATIN.search(raw_title):
+        return "bukan aksara Latin"
+    if _DOC_WORDS.search(raw_title):
+        return "judul dokumen/file"
+    if re.fullmatch(r"[A-Z]{2,5}", title.strip()):
+        return "singkatan tunggal"
+    return None
+
+
+# ==========================================
+# FILTER ISI (TRANSKRIP KULIAH, DLL)
+# ==========================================
+_JUNK_MARKERS = (
+    "fakultas",
+    "mata kuliah",
+    "dosen pengampu",
+    "assalamualaikum",
+    "halo teman",
+    "subscribe",
+    "[musik]",
+    "[music]",
+    "sks ",
+    "pertemuan ke",
+)
+_JUNK_STRONG = ("mata kuliah", "dosen pengampu", "assalamualaikum")
+_NIM = re.compile(r"\bnim\b", re.IGNORECASE)
+
+
+def _is_junk_content(text: str) -> bool:
+    t = (text or "").lower()
+    if len(t) < 200:
+        return True
+    if any(m in t for m in _JUNK_STRONG):
+        return True
+    hits = sum(m in t for m in _JUNK_MARKERS) + (1 if _NIM.search(t) else 0)
+    return hits >= 2
+
+
+# ==========================================
+# DEDUPLIKASI & TERJEMAHAN
+# ==========================================
+_GENERIC = {
+    "cara",
+    "kerja",
+    "kerjanya",
+    "bagaimana",
+    "apa",
+    "itu",
+    "yang",
+    "dan",
+    "di",
+    "ke",
+    "dari",
+    "untuk",
+    "dengan",
+    "pada",
+    "sistem",
+    "prinsip",
+    "penjelasan",
+    "lengkap",
+    "sederhana",
+    "mudah",
+    "fungsi",
+    "video",
+    "animasi",
+    "kasus",
+    "misteri",
+    "kisah",
+    "cerita",
+    "nyata",
+    "belum",
+    "terpecahkan",
+    "terungkap",
+    # kata templat judul (bukan penanda subjek)
+    "asal",
+    "usul",
+    "legenda",
+    "jejak",
+    "rahasia",
+    "fakta",
+    "balik",
+    "proses",
+    "mekanisme",
+    "tentang",
+    "aura",
+}
+
+
+def _is_indonesian(text: str) -> bool:
+    """Deteksi kasar apakah teks berbahasa Indonesia."""
+    id_words = {"dan", "yang", "untuk", "dengan", "dari", "ini", "itu", "cara"}
+    t = text.lower()
+    return any(f" {w} " in f" {t} " for w in id_words)
+
+
+def _translate_to_id(text: str) -> str:
+    """Terjemahkan judul ke Indonesia via Gemini."""
+    client = _get_client()
+    if not client:
+        return text
+    try:
+        _throttle()
+        res = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=f"Terjemahkan judul ini ke bahasa Indonesia yang natural, tanpa tanda kutip: {text}",
+        )
+        return res.text.strip().replace('"', "")
+    except Exception:
+        return text
+
+
+def _tokens(title: str) -> set:
+    t = unicodedata.normalize("NFKD", title or "").lower()
+    t = re.sub(r"[^a-z0-9\s]", " ", t)
+    return {w for w in t.split() if w not in _GENERIC and (len(w) > 1 or w.isdigit())}
+
+
+def _is_duplicate(
+    title: str, url: str, existing: list, thr: float = DUP_THRESHOLD
+) -> bool:
+    """Cek duplikat berdasarkan URL dan kemiripan judul."""
+    # 1. Cek URL
+    if url:
+        norm_url = _norm_url(url)
+        for old in existing:
+            if (
+                isinstance(old, dict)
+                and old.get("url")
+                and _norm_url(old["url"]) == norm_url
+            ):
+                return True
+
+    # 2. Cek kemiripan judul
+    a = _tokens(title)
+    if not a:
+        return False
+    for old in existing:
+        old_title = old["topik"] if isinstance(old, dict) else old
+        b = _tokens(old_title)
+        if not b:
+            continue
+        inter = len(a & b)
+        if not inter:
+            continue
+        jaccard = inter / len(a | b)
+        containment = inter / min(len(a), len(b))
+        # >=3 kata sama hanya dihitung duplikat bila meliputi separuh+ judul terpendek
+        # (tanpa syarat ini, judul panjang yang berbagi 3 kata umum salah ditolak)
+        if inter >= 3 and containment >= 0.5:
+            return True
+        if jaccard >= thr or (min(len(a), len(b)) >= 2 and containment >= 0.8):
+            return True
+    return False
+
+
+def _norm_url(url: str) -> str:
+    try:
+        p = urlparse(url or "")
+        return f"{p.netloc.lower()}{p.path.rstrip('/')}"
+    except Exception:
+        return url or ""
+
+
+# ==========================================
+# TAVILY
+# ==========================================
+def _get_tavily():
+    key = os.environ.get("TAVILY_API_KEY")
+    return TavilyClient(api_key=key) if key else None
+
+
+def _search_linkup(query: str, domains, max_results: int, depth: str = "standard"):
+    """Membungkus Linkup agar format responsnya sama dengan Tavily.
+
+    domains=None -> tanpa pembatasan domain (hanya blocklist yang berlaku).
+    Judul TIDAK lagi diterjemahkan per hasil (memboroskan kuota Gemini); Gemini
+    sudah menulis ulang judul final pada tahap seleksi.
+    """
+    if not linkup_client:
+        raise ValueError("LINKUP_API_KEY tidak diset.")
+
+    linkup_depth = "deep" if depth in ("advanced", "deep") else "standard"
+
+    kwargs = {
+        "query": query,
+        "depth": linkup_depth,
+        "output_type": "searchResults",
+    }
+    if domains:
+        kwargs["include_domains"] = list(domains)
+
+    try:
+        response = linkup_client.search(**kwargs)
+    except TypeError:
+        # SDK lama tanpa include_domains: ulangi tanpa itu (hasil disaring manual di bawah).
+        kwargs.pop("include_domains", None)
+        response = linkup_client.search(**kwargs)
+
+    results = []
+    for r in response.results:
+        url = r.url or ""
+        if _bad_domain(url):
+            continue
+        if domains and not any(d in urlparse(url).netloc.lower() for d in domains):
+            continue  # pastikan whitelist berlaku walau SDK mengabaikannya
+        results.append(
+            {
+                "title": r.name,
+                "url": url,
+                "content": r.content,
+                "score": 1.0,  # Linkup tidak memberi skor
+            }
+        )
+    return {"results": results[:max_results]}
+
+
+def _tavily_search(client, **kwargs):
+    """Wrapper: jika versi SDK belum mendukung chunks_per_source, ulangi tanpa itu."""
+    try:
+        return client.search(**kwargs)
+    except TypeError:
+        kwargs.pop("chunks_per_source", None)
+        return client.search(**kwargs)
+
+
+def _collect_pool(
+    tavily_client,
+    queries: list,
+    domains: list,
+    blocked_titles: list,
+    past_entities: list,
+    seen_urls: set,
+    min_score: float,
+    depth: str,
+    max_results: int,
+    pool_target: int,
+) -> list:
+    """Kumpulkan pool kandidat yang lolos filter judul/isi/skor + dedup.
+
+    seen_urls dibagi antar putaran: URL yang sudah masuk pool (dan diseleksi Gemini)
+    tidak dievaluasi ulang. URL yang ditolak karena skor boleh dicoba lagi di
+    putaran yang lebih longgar.
+    """
+    pool = []
+    rejected = {}
+
+    qs = queries[:]
+    random.shuffle(qs)
+
+    for q in qs:
+        if len(pool) >= pool_target:
+            break
+        print(f"   📡 Query: '{q}' ({depth})")
+        try:
+            # PRIORITAS 1: LINKUP
+            if linkup_client:
+                try:
+                    res = _search_linkup(q, domains, max_results, depth=depth)
+                except Exception as e_linkup:
+                    print(
+                        f"      ⚠️ Linkup gagal, beralih ke Tavily: {str(e_linkup)[:80]}"
+                    )
+                    res = _tavily_search(
+                        tavily_client,
+                        query=q,
+                        include_domains=domains,
+                        max_results=max_results,
+                        search_depth=depth,
+                        topic="general",
+                    )
+            else:
+                # FALLBACK: TAVILY (jika Linkup tidak diset)
+                res = _tavily_search(
+                    tavily_client,
+                    query=q,
+                    include_domains=domains,
+                    max_results=max_results,
+                    search_depth=depth,
+                    topic="general",
+                )
+        except Exception as e:
+            print(f"      ⚠️ Gagal query '{q}': {e}")
+            continue
+
+        for r in res.get("results", []):
+            if len(pool) >= pool_target:
+                break
+
+            raw_title = (r.get("title") or "").strip()
+            url = r.get("url", "")
+            content = r.get("content", "") or ""
+            score = r.get("score") or 0.0
+
+            if _norm_url(url) in seen_urls:
+                continue
+
+            title = _normalize_question(_clean_title(raw_title))
+
+            reason = _pool_extra_reject(raw_title, title, url) or _reject_reason(
+                raw_title, title
+            )
+            if not reason and score < min_score:
+                reason = f"skor rendah ({score:.2f})"
+            if not reason and _is_junk_content(content):
+                reason = "isi sampah/transkrip"
+            if not reason and _is_duplicate(title, url, blocked_titles):
+                reason = "mirip riwayat/terpilih"
+            if not reason and _is_duplicate(title, url, pool):
+                reason = "mirip kandidat lain"
+            if not reason and _is_duplicate(title, url, past_entities):
+                reason = "mirip entitas riwayat"
+
+            if reason:
+                rejected[reason] = rejected.get(reason, 0) + 1
+                print(f"      🚫 {title[:45]!r} -> {reason}")
+                continue
+
+            seen_urls.add(_norm_url(url))
+            pool.append(
+                {
+                    "topik": title,
+                    "fakta_awal": content,
+                    "sumber_awal": url,
+                    "score": score,
+                    "domain": urlparse(url).netloc.replace("www.", ""),
+                }
+            )
+            print(f"      ✅ Pool [{len(pool)}]: {title[:55]}")
+
+    if rejected:
+        print(f"   📊 Ringkasan penolakan: {rejected}")
+    return pool
+
+
+# ==========================================
+# SELEKSI TOPIK (GEMINI)
+# ==========================================
+def _clean_generated_title(title: str) -> str:
+    title = re.sub(r"[\"“”]", "", title or "")
+    title = re.sub(r"\s+", " ", title).strip()
+    if not (8 <= len(title) <= 100):
+        return ""
+    if _reject_reason(title, title):
+        return ""
+    return title
+
+
+def _select_topics(
+    brand_name, persona, engine_name, pool, memory_labels, max_pick
+) -> list:
+    """
+    Putaran cadangan (pencarian web): Gemini memilih & menormalkan judul dari pool.
+    Mengembalikan USULAN (belum diterima); penerimaan dilakukan _screen_and_accept.
+    Tidak ada fallback 'ambil judul mentah': bila Gemini gagal, putaran ini kosong
+    dan sistem lanjut ke bank cadangan / notifikasi, bukan menyimpan sampah.
+    """
+    if max_pick <= 0 or not pool:
+        return []
+
+    if engine_name == "urban_stories":
+        kriteria = (
+            "KASUS MISTERI NYATA yang spesifik (ada nama tempat, kejadian, atau tahun) "
+            "dengan teka-teki belum terpecahkan, orang/kapal hilang, fenomena janggal/supranatural, "
+            "atau legenda urban kelam. TOLAK keras sejarah bangunan, jembatan, stasiun, atau tokoh biasa "
+            "yang tidak memiliki unsur misteri/kejanggalan tak terjelaskan."
+        )
+        gaya_judul = "judul cerita misteri yang menegangkan, menyebut kasus/tempat-nya"
+    else:
+        kriteria = (
+            "TOPIK TEKNOLOGI YANG SPESIFIK dan edukatif: satu benda/mekanisme/penemuan "
+            "tertentu. VARIASIKAN sudutnya (cara kerja, kisah penemuan, insiden rekayasa, "
+            "proses produksi, alasan desain, mitos & fakta, beda dua teknologi, teknologi "
+            "yang ditinggalkan, fakta ekstrem); jangan semuanya 'cara kerja'. "
+            "HANYA teknologi sehari-hari (gadget, elektronik, komputer/internet, kendaraan sisi teknis, "
+            "peralatan rumah); BUKAN bangunan/material, bencana industri, kimia, pertanian, bisnis. "
+            "Bukan berita bisnis, bukan promosi, bukan materi umum/slide."
+        )
+        gaya_judul = "judul pernyataan yang menarik (bukan pertanyaan, tanpa kata 'vs'); maks 80 karakter"
+
+    lines = []
+    for i, c in enumerate(pool):
+        snip = re.sub(r"\s+", " ", c["fakta_awal"])[:160]
+        lines.append(f"{i + 1}. [{c['domain']}] {c['topik']} :: {snip}")
+    daftar = "\n".join(lines)
+    riwayat = "\n".join(f"- {t}" for t in memory_labels[:MEMORY_PROMPT_MAX])
+
+    prompt = f"""Kamu editor konten akun "{brand_name}".
+Persona: {persona}
+
+RIWAYAT SUBJEK YANG SUDAH PERNAH DIBAHAS (jangan pilih yang sama ATAU sekeluarga dengannya):
+{riwayat}
+
+Kandidat (format: nomor. [domain] judul :: cuplikan isi):
+{daftar}
+
+TUGAS: pilih sampai {max_pick} kandidat TERBAIK (urut dari terbaik) yang membahas {kriteria}
+
+TOLAK:
+- Subjek yang sama/sekeluarga dengan riwayat di atas.
+- Listicle/kumpulan, definisi umum, panduan, tips, materi kuliah/slide/transkrip.
+- Bisnis/keuangan/politik/tokoh/CEO/selebriti/karier, review/promosi produk.
+- Dua kandidat yang sekeluarga: pilih satu saja.
+
+Untuk tiap kandidat terpilih, isi:
+- "no": nomor kandidat
+- "entitas": objek/kasus inti, 1-4 kata huruf kecil, tanpa kata "cara kerja"/"kasus" (contoh: "mesin 4 tak", "mh370")
+- "keluarga": kelompok besar subjek, 1-3 kata huruf kecil (contoh: "pembangkit listrik", "kapal hilang")
+- "wilayah": {"'asia_tenggara' atau 'global' (sesuai lokasi kejadian)" if engine_name == "urban_stories" else "'-'"}
+- "negara": {"nama negara asal kasus (contoh: 'Malaysia', 'Jepang')" if engine_name == "urban_stories" else "'-'"}
+- "format": salah satu dari {", ".join(TECH_FORMATS) if engine_name != "urban_stories" else "-"} (kosongkan "-" jika bukan topik teknologi)
+- "judul": {gaya_judul}; Bahasa Indonesia; tanpa tanda kutip, tanpa angka di awal, tanpa kata tanya; HANYA berdasarkan cuplikan.
+
+Kembalikan HANYA JSON array. Contoh:
+[{{"no": 3, "entitas": "mesin 4 tak", "keluarga": "mesin pembakaran", "wilayah": "-", "negara": "-", "format": "cara_kerja", "judul": "Cara Kerja Mesin 4 Tak"}}]"""
+
+    parsed = _as_list(_call_gemini_json(prompt))
+    if parsed is None:
+        print(
+            "   ⚠️ Gemini gagal menyeleksi pool; putaran web dilewati (tanpa fallback mentah)."
+        )
+        return []
+
+    proposals, used = [], set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        no = item.get("no")
+        if not isinstance(no, int) or not (1 <= no <= len(pool)) or no in used:
+            continue
+        used.add(no)
+        judul = _clean_generated_title(str(item.get("judul") or ""))
+        entitas = str(item.get("entitas") or "").strip().lower()
+        if not judul or not entitas:
+            continue
+        negara = (
+            str(item.get("negara") or "").strip()
+            if engine_name == "urban_stories"
+            else ""
+        )
+        wilayah = (
+            _infer_story_region(
+                judul, entitas, negara, str(item.get("wilayah") or "")
+            )
+            if engine_name == "urban_stories"
+            else ""
+        )
+        proposals.append(
+            {
+                "cand": pool[no - 1],
+                "judul": judul,
+                "entitas": entitas,
+                "keluarga": str(item.get("keluarga") or "").strip().lower(),
+                "wilayah": wilayah,
+                "negara": negara,
+                "format": (
+                    ""
+                    if engine_name == "urban_stories"
+                    else _infer_format(judul, str(item.get("format") or ""))
+                ),
+                "query": judul,
+                "restrict": True,
+            }
+        )
+    return proposals
+
+
+# ==========================================
+# FAKTA & RINGKASAN
+# ==========================================
+def _gather_facts(tavily_client, topik: str, cand: dict, domains: list):
+    """Kumpulkan teks sumber: cuplikan kandidat + pencarian mendalam (tersaring)."""
+    texts = [cand["fakta_awal"]] if cand.get("fakta_awal") else []
+    urls = [cand["sumber_awal"]] if cand.get("sumber_awal") else []
+    seen = {_norm_url(cand["sumber_awal"])} if cand.get("sumber_awal") else set()
+
+    deep = {"results": []}  # Inisialisasi default
+
+    try:
+        if linkup_client:
+            try:
+                deep = _search_linkup(topik, domains, max_results=4, depth="deep")
+            except Exception as e_linkup:
+                print(
+                    f"      ⚠️ Linkup deep gagal, beralih ke Tavily: {str(e_linkup)[:80]}"
+                )
+                deep = _tavily_search(
+                    tavily_client,
+                    query=topik,
+                    include_domains=domains,
+                    max_results=4,
+                    search_depth="advanced",
+                    chunks_per_source=3,
+                    topic="general",
+                )
+        else:
+            deep = _tavily_search(
+                tavily_client,
+                query=topik,
+                include_domains=domains,
+                max_results=4,
+                search_depth="advanced",
+                chunks_per_source=3,
+                topic="general",
+            )
+    except Exception as e:
+        print(f"      ⚠️ Pencarian mendalam gagal, pakai cuplikan awal: {e}")
+
+    # PERBAIKAN FATAL: Masukkan hasil deep search ke dalam list texts dan urls
+    for r in deep.get("results", []):
+        content = r.get("content", "")
+        url = r.get("url", "")
+        if (
+            content
+            and (r.get("score") or 0) >= MIN_SCORE
+            and not _is_junk_content(content)
+            and not _bad_domain(url)
+        ):
+            if _norm_url(url) not in seen:
+                seen.add(_norm_url(url))
+                texts.append(content)
+                urls.append(url)
+
+    return texts, urls
+
+
+def _summarize_with_gemini(topik: str, raw_texts: list) -> list:
+    """Ringkas jadi poin fakta + ringkasan naratif (JSONB list of str)."""
+    combined = "\n\n---\n\n".join(t for t in raw_texts if t)[:8000]
+    prompt = f"""Rangkum teks berikut jadi bahan konten.
+Topik: {topik}
+
+TEKS:
+{combined}
+
+OUTPUT: JSON array string. ["Poin 1", "Poin 2", "Poin 3", "Ringkasan naratif 2 paragraf..."]
+- 3-5 poin fakta kunci (angka, nama, tempat).
+- Item terakhir: ringkasan naratif (min 100 kata).
+- Bahasa Indonesia.
+- Gunakan HANYA informasi dari TEKS; jangan mengarang fakta."""
+
+    for _ in range(2):
+        facts = _call_gemini_json(prompt)
+        if isinstance(facts, list) and len(facts) >= 2:
+            return [str(f).strip() for f in facts if str(f).strip()]
+    return [" ".join(raw_texts)[:2000]]
+
+
+# ==========================================
+# UTIL
+# ==========================================
+def get_start_date() -> date:
+    """Tanggal mulai rencana.
+
+    Prioritas: PLAN_START_DATE=YYYY-MM-DD  >  PLAN_MODE=this_week (hari ini)  >  Senin depan.
+    Memakai zona waktu lokal (db.today_local), bukan UTC GitHub Actions.
+    """
+    explicit = os.environ.get("PLAN_START_DATE", "").strip()
+    if explicit:
+        return date.fromisoformat(explicit)
+    today = db.today_local()
+    mode = os.environ.get("PLAN_MODE", "next_week").strip()
+    if mode == "this_week":
+        return today
+    return today + timedelta(days=(7 - today.weekday()))
+
+
+# ==========================================
+# AREA IDEASI (rotasi acak tiap run -> variasi sumber topik)
+# ==========================================
+TECH_AREAS = [
+    # Pilar 1: Fenomena & eksperimen rumah tangga (gaya kejutan fisika sehari-hari)
+    "fenomena fisika di dapur dan air/es (es batu bening vs keruh, piring panas di microwave, termos, gelas kaca retak air panas, kondensasi gelas dingin)",
+    "fenomena alat pendingin dan panas rumah (pintu kulkas susah ditarik lagi, bagian belakang kulkas panas, setrika otomatis, cermin berembun)",
+    "reaksi fisik benda elektronik kecil (layar sentuh hanya merespons jari, magnet kulkas, korek gas pemantik, baterai remote tahan lama)",
+    # Pilar 2: Salah kaprah, risiko & awet alat harian (mesin Save & komentar)
+    "risiko listrik rumah tangga dan tagihan (stopkontak ditumpuk meleleh, steker kaki tiga grounding, MCB jeglek, meteran token PLN, lampu LED)",
+    "kebiasaan salah pakai AC, kulkas, dan mesin cuci (kulkas mepet tembok, mematikan AC sebentar-sebentar, kulkas miring baru dinyalakan)",
+    "risiko panas pada charger, kabel data, baterai lithium, dan powerbank (ngecas di atas kasur, kabel tipis murahan, baterai kembung)",
+    "keselamatan dan kebiasaan kendaraan harian (rem ABS, alur ban hujan, kaca film, kunci keyless, airbag dan sabuk pengaman)",
+    # Pilar 3: Mekanisme tak terlihat pada benda akrab & fasilitas nyata
+    "keamanan fisik dan sensor fasilitas umum (kaca depan mobil laminasi, sensor pintu lift, alarm asap, pengaman uang kertas)",
+    "pembayaran dan kartu pintar dari sisi mekanisme fisik (kartu e-money tanpa baterai, chip kartu vs pita magnetik, pemindai barcode)",
+    "sinyal dan pendinginan di rumah/kerja (posisi router WiFi, fiber optik, kipas laptop kencang, peredam suara ruangan)",
+    # Pilar 4: Keamanan digital konseptual TANPA tutorial UI/menu aplikasi (maks 1/pekan)
+    "ancaman keamanan fisik-digital konseptual tanpa klik menu HP (skimming mulut ATM, juice jacking colokan USB umum, WiFi publik tanpa enkripsi, pembacaan kartu tap jarak dekat)",
+]
+
+# Area khusus untuk 1 slot 'wawasan_ekstra' per pekan (di luar keseharian, tetap awam & menarik)
+TECH_WONDER_AREAS = [
+    "penerbangan sipil (cara pesawat terbang menembus awan tebal, autopilot, kotak hitam)",
+    "transportasi masa depan (kereta cepat magnetik maglev, terowongan bawah laut)",
+    "teknologi medis modern (cara pemindai MRI melihat isi tubuh tanpa operasi, mesin USG)",
+    "infrastruktur internet global (kabel internet bawah laut antarbenua, pusat data raksasa)",
+    "teknologi kebencanaan dan cuaca (sistem peringatan dini gempa, radar cuaca, pemecah ombak)",
+    "teknologi kelautan (cara kapal selam menyelam dan muncul lagi, sonar pemeta dasar laut)",
+    "robotik modern yang mudah dibayangkan awam (robot gudang paket otomatis, drone pemeta lahan)",
+    "energi skala besar (cara bendungan PLTA dan panel surya raksasa memasok listrik kota)",
+]
+
+URBAN_AREAS = [
+    "mitos hantu, pesugihan, dan legenda urban Jawa",
+    "legenda urban dan misteri hutan Sumatera dan Kalimantan",
+    "legenda urban Sulawesi, Bali, Papua, dan Nusa Tenggara",
+    "kasus penampakan dan kejadian angker terdokumentasi di Indonesia",
+    "kasus orang hilang misterius tanpa jejak",
+    "kapal hantu dan pesawat hilang misterius",
+    "pembunuhan dan kejahatan belum terpecahkan (unsolved crime)",
+    "desa, pulau, atau gedung terbengkalai karena kejadian misterius",
+    "fenomena suara, sinyal radio, atau cahaya misterius tak terjelaskan",
+    "makhluk legenda (cryptid) dan penampakan aneh",
+    "legenda urban Jepang, Korea, dan Asia Timur",
+    "legenda urban dan kisah horor nyata Eropa",
+    "legenda urban dan kasus hilang misterius Amerika",
+    "kematian janggal dan misterius yang belum terpecahkan",
+    "artefak terkutuk, naskah, dan kode sandi belum terpecahkan",
+    "pendaki gunung atau ekspedisi yang hilang misterius",
+    "kejadian supranatural dan poltergeist yang terdokumentasi saksi",
+    "fenomena massal aneh dan histeria misterius",
+]
+
+TECH_SCOPE = (
     "ide video Reels akun Bapak Gaptek, niche 'Teknologi Yang Terlihat Mustahil' untuk orang awam Indonesia.\n"
     "SYARAT WAJIB SETIAP IDE:\n"
     "- Objek: MESIN / KENDARAAN / ALAT BERAT / teknologi fisik nyata.\n"
