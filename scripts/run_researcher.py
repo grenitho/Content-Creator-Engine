@@ -526,11 +526,12 @@ _URBAN_STOP_RE = re.compile(
 _TECH_STOP_RE = re.compile(
     r"\b(?:saklar|panci|router|wifi|struk|whatsapp|aplikasi|android|iphone|tips hp|"
     r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas|"
-    r"radar|satelit cuaca|korek api)\b",
+    r"radar|satelit cuaca|korek api|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki)\b",
     re.IGNORECASE,
 )
 _TECH_TEXTBOOK_RE = re.compile(
-    r"^(?:beda|perbedaan|cara kerja|fungsi|pengertian|penjelasan|mendeteksi|mengapa)\b",
+    r"(?:^(?:bagaimana|kenapa|alasan|cara kerja|sistem|fungsi|beda|perbedaan|pengertian|penjelasan|mendeteksi|mengapa)\b"
+    r"|\b(?:cara kerja|sistem|fungsi)\b)",
     re.IGNORECASE,
 )
 
@@ -1186,7 +1187,11 @@ TECH_SCOPE = (
     "- Susun 10 kandidat dulu, lalu buang yang gampang ditebak dalam 1 detik, klise, atau tidak memicu 'kok bisa?' / 'bahaya ya?'.\n"
     "- Jika ada ide lemah tapi bisa diselamatkan dengan mengubah sudut pandangnya menjadi PARADOKS atau BAHAYA, perbaiki judulnya (jangan dibuang mentah-mentah).\n"
     "- Sisakan dan urutkan hanya 7 ide terkuat dari potensi views tertinggi ke terendah.\n"
-    "- Format judul: PARADOKS + BENDA, maksimal 7 kata."
+    "LABEL KATEGORI WAJIB (bukan info_teknologi): gunakan 'paradoks_mesin' atau 'bahaya_biaya'.\n"
+    "LARANGAN KATA DI JUDUL: DILARANG memakai kata 'Bagaimana', 'Kenapa', 'Alasan', 'Cara Kerja', 'Sistem', 'Fungsi'.\n"
+    "LARANGAN BENDA KECIL / STAKES NOL: tolak jarum bensin, rem sepeda, gerigi anak kunci, saklar, atau trivia tanpa risiko besar.\n"
+    "TES BERHENTI SCROLL (WAJIB): Sebelum memilih ide, tanya: 'Apakah orang awam yang tidak peduli teknologi akan berhenti scroll karena judul ini?' Jika TIDAK, buang.\n"
+    "- Format judul: [PARADOKS / BAHAYA] + [BENDA], maksimal 7 kata (contoh benar: BAN PESAWAT TIDAK MELEDAK SAAT MENDARAT)."
 )
 # Kata yang hampir pasti menandakan topik bencana/tragedi (bukan nada akun teknologi).
 _TECH_OFFTOPIC = re.compile(
@@ -2113,10 +2118,11 @@ def _polish_and_rank_tech_ideas(ideas: list) -> list:
     prompt = (
         "Kamu editor Reels akun 'Bapak Gaptek' (niche: Teknologi Yang Terlihat Mustahil).\n"
         "Untuk setiap ide berikut:\n"
-        "1. Tulis ulang 'judul_baru': maksimal 7 kata, bahasa Indonesia jalanan yang bikin klik, "
-        "WAJIB bersudut PARADOKS atau BAHAYA/BIAYA. DILARANG mulai dengan 'Beda', 'Cara Kerja', 'Fungsi', 'Mengapa', atau istilah teknis rumit.\n"
-        "2. Beri 'skor' (1-10): makin tinggi bila punya PARADOKS + BAHAYA/BIAYA + dekat dengan orang awam Indonesia.\n"
-        "3. Tulis 'jenis': PARADOKS atau BAHAYA.\n"
+        "1. Tulis ulang 'judul_baru': HURUF KAPITAL, maksimal 7 kata, format [PARADOKS / BAHAYA] + [BENDA]. "
+        "DILARANG KERAS memakai kata 'Bagaimana', 'Kenapa', 'Alasan', 'Cara Kerja', 'Sistem', 'Fungsi', 'Beda', 'Mengapa'. "
+        "Contoh benar: 'HELIKOPTER TIDAK BISA TERBANG LURUS', 'JEMBATAN INI SENGAJA DIBUAT GOYANG', 'EKSKAVATOR INI ANGKAT 10 TON PAKAI OLI'.\n"
+        "2. Beri 'skor' (1-10): tanya 'Apakah orang awam yang tidak peduli teknologi akan berhenti scroll karena judul ini?' Jika tidak, beri skor <= 3.\n"
+        "3. Tulis 'jenis': 'paradoks_mesin' atau 'bahaya_biaya'.\n"
         "Balas HANYA JSON array dengan format: "
         '[{"idx":0,"judul_baru":"...","skor":9,"jenis":"PARADOKS"}]\n\n'
         f"DAFTAR IDE:\n{json.dumps(payload, ensure_ascii=False)}"
@@ -2140,6 +2146,9 @@ def _polish_and_rank_tech_ideas(ideas: list) -> list:
             judul_baru = str(r.get("judul_baru") or "").strip()
             if judul_baru and len(judul_baru.split()) <= 9:
                 idea["topik_kasar"] = judul_baru
+            jenis_baru = str(r.get("jenis") or "").strip().lower()
+            if jenis_baru in ("paradoks_mesin", "bahaya_biaya"):
+                idea["_bg_label"] = jenis_baru
             try:
                 idea["_bg_score"] = float(r.get("skor", 5))
             except (TypeError, ValueError):
@@ -2429,7 +2438,7 @@ def main():
                 )
                 print(
                     f"      {idea['tanggal_rencana']} ({hari_lbl}) {reg_lbl}{idea['topik_kasar']}"
-                    f"   <{idea['entitas']} | {idea['keluarga'] or '-'} | {idea['kategori']}>"
+                    f"   <{idea['entitas']} | {idea['keluarga'] or '-'} | {idea.get('_bg_label') or idea['kategori']}>"
                 )
             if bank_used:
                 print(f"      (dari bank cadangan: {bank_used})")
