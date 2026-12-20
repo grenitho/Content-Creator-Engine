@@ -968,10 +968,12 @@ GAYA PENULISAN (WAJIB; mengalahkan bagian KARAKTER BRAND yang menyuruh bicara se
         )
     else:
         miniblog_guide = (
-            "- CAPTION / MINIBLOG (`caption_isi`, maks 650 karakter, tanpa hashtag):\n"
-            "  * Kalimat 1: Hook tajam yang langsung memuat `kata_kunci_seo[0]` secara alami (bukan definisi kaku).\n"
-            "  * Kalimat 2-4: Rangkai cerita ringkas/intinya dengan ritme mengalir (jangan menyalin mentah teks slide) sehingga enak dibaca sebagai miniblog mandiri.\n"
-            "  * Jembatani mulus ke `ajakan_caption`.\n"
+            "- CAPTION TIKTOK / REELS (`caption_isi`, WAJIB 3 baris pendek, JANGAN ceritakan isi video):\n"
+            "  * Baris 1 (HOOK ULANG, beda dari hook video): 1 kalimat lokal/pengalaman yang bikin penasaran.\n"
+            "  * Baris 2 (PADAHAL): diawali 'Padahal, ...' berisi 1 kejanggalan inti dari fakta riset.\n"
+            "  * Jangan pakai 'Follow untuk info lainnya', 'Semoga bermanfaat', atau bahasa buku pelajaran.\n"
+            "- `ajakan_caption`: 1 pertanyaan debat tanpa benar/salah + ajakan komen (mis. 'Kamu tim A atau tim B? Coba komen!').\n"
+            "- `hashtag_topik`: MAKSIMAL 3 hashtag spesifik (tanpa #), contoh: ['bapakgaptek', 'otomotif', 'remblong'].\n"
         )
 
     tech_title_rules = (
@@ -1214,20 +1216,20 @@ RUMUS X WAJIB (H - F - K - T, 5-6 tweet, 1-2 kalimat pendek per tweet):
 {"- Murni informatif/objektif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
 """
     else:
-        thread_tone = "Nada teman yang cerdas dan membumi dalam menjelaskan teknologi dengan analogi sehari-hari."
-        thread_prompt = f"""Buat thread Twitter/X 6-8 tweet yang kuat untuk topik: {day.judul_cover}
-Kata kunci SEO utama (WAJIB muncul alami di TWEET 1): "{seo_utama}"
-Fakta:
-{chr(10).join(f"- {f}" for f in fakta_inti)}
+        thread_prompt = f"""Buat utas X (Twitter) TEPAT 5 POST untuk topik: {day.judul_cover}
+Kata kunci SEO utama (WAJIB muncul alami di POST 1): "{seo_utama}"
+FAKTA RISET:\n{fakta_str}\n\n
+STRUKTUR WAJIB 5 POST (1 ide per post, maksimal 2 kalimat pendek, MAKSIMAL 260 karakter per post):
+- Post 1 (Hook): 1 kalimat paradoks + 1 kalimat yang bikin orang klik baca lanjut. Dilarang 'Thread tentang...', 'Tahukah kamu...', atau 'Pada tahun...'.
+- Post 2 (Benda + Angka): sebutkan bendanya secara spesifik + 1 angka nyata dari fakta riset.
+- Post 3 (Kejadian): 1 kejadian konkret saja (siapa + apa yang terjadi).
+- Post 4 (Padahal...): WAJIB diawali kata 'Padahal,' yang membalik logika awam.
+- Post 5 (Penutup + Pertanyaan Debat): 1 pertanyaan yang tidak ada benar/salah + ajak cerita di komentar.
 
-STRUKTUR ALUR THREAD (WAJIB):
-- Tweet 1 (Scroll-Stopping Hook): Langsung lempar kontradiksi, fakta mengejutkan, atau adegan awal paling memikat + sisipkan "{seo_utama}". DILARANG menulis "A thread", "Utas", atau "Simak penjelasan berikut".
-- Tweet 2-3 (Setup & Eskalasi): Bangun konteks atau kesalahpahaman umum yang bikin pembaca penasaran kelanjutannya.
-- Tweet 4-6 (Klimaks / Penjelasan Inti): Uraikan mekanisme atau kronologi puncak dari fakta di atas dengan kalimat pendek bertenaga (1 gagasan per tweet, 130-240 karakter). Jangan menyalin mentah teks slide.
-- Tweet Terakhir (Penutup): Rangkuman tajam 1 kalimat + pertanyaan terbuka yang memancing balasan diskusi (tanpa kata "follow", "like", atau "retweet").
-- {thread_tone}
-{"- Murni informatif/objektif: DILARANG kata ganti orang pertama (saya/aku/gue/kami) dan cerita pengalaman pribadi." + chr(10) if profile.get("no_first_person") else ""}Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
-"""
+ATURAN KERAS:
+- Gaya ngobrol bapak-bapak warung kopi, bukan bahasa buku.
+- TANPA hashtag (#), TANPA 'Follow saya', TANPA 'Semoga bermanfaat'.
+- Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets) dengan tepat 5 item."""
     tweets = []
     for attempt in range(3):
         try:
@@ -1267,20 +1269,17 @@ STRUKTUR ALUR THREAD (WAJIB):
 
     threads_posts = []
     if is_story:
-        threads_prompt = f"""Buat utas THREADS 6-8 post yang mengalir seperti cerita teman untuk topik: {day.judul_cover}
-Kata kunci SEO utama (WAJIB muncul alami di POST 1): "{seo_utama}"
-Fakta:
-{chr(10).join(f"- {f}" for f in fakta_inti)}
+        threads_prompt = f"""Buat utas THREADS TEPAT 5 POST (cerita teks, 1 ide per post) untuk topik: {day.judul_cover}
+FAKTA RISET:\n{fakta_str}\n\nSTRUKTUR WAJIB 5 POST (maksimal 2 kalimat pendek per post):
+- Post 1 (Hook berdiri sendiri): 1 kalimat paradoks + 1 kalimat pemicu klik 'Lihat lainnya'.
+- Post 2 (Benda + Angka): sebutkan benda spesifik + 1 angka dari fakta riset.
+- Post 3 (Kejadian): 1 kejadian nyata yang dekat dengan keseharian.
+- Post 4 (Padahal...): WAJIB diawali kata 'Padahal,' yang membalik logika awam.
+- Post 5 (Penutup + Pertanyaan Debat): 1 pertanyaan debat (tim A atau tim B) untuk memancing komentar.
 
-RUMUS THREADS WAJIB (H - P - B - J - T, 6-8 post, 2-3 kalimat mengalir per post):
-- Post 1 (H - HOOK, 1-2 kalimat saja): pernyataan yang tidak masuk akal + sisipkan "{seo_utama}". Jangan langsung cerita dan DILARANG mulai dengan "Pada tahun...".
-- Post 2 (P - PENGANTAR TEMPAT, 2-3 kalimat): kenalkan nama tempat spesifik dan alasan warga/orang takut atau menyebut tempat itu.
-- Post 3-5 (B - BADAN CERITA, 1 kejadian per post): pecah cerita jadi 3 post pendek yang mengalir seperti ngobrol. Setiap post diakhiri kalimat gantung agar pembaca klik "lihat selengkapnya".
-- Post 6 (J - KEJANGGALAN): gunakan kontras "Anehnya..." / "Padahal..." yang membuat pembaca ingin membalas.
-- Post Terakhir (T - PENUTUP + PERTANYAAN): WAJIB tutup dengan pertanyaan terbuka gaya obrolan ("Menurutmu...?", "Pernah dengar cerita serupa di daerahmu?").
-\1\n- Post 1 berfungsi sebagai caption/hook: DILARANG memakai hashtag di seluruh post Threads.
-Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
-"""
+ATURAN KERAS:
+- TANPA hashtag (#), TANPA 'Follow saya', TANPA 'Semoga bermanfaat'.
+- Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets) dengan tepat 5 item."""
         for attempt in range(3):
             try:
                 res_text = _call_gemini_with_rotation(
@@ -1319,7 +1318,7 @@ Kembalikan JSON ThreadResult (istilah_dijelaskan, tweets).
         _clean_tags.append("ArsipUrban")
         tags = "#" + " #".join(_clean_tags)
     else:
-        tags = "#" + " #".join(day.hashtag_topik) if day.hashtag_topik else ""
+        tags = "#" + " #".join(day.hashtag_topik[:3]) if day.hashtag_topik else ""
     closing_line = (
         (day.ajakan_caption or "").strip()
         if profile.get("closing") in ("interactive", "story_reflection")
