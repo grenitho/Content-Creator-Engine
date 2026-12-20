@@ -1483,7 +1483,10 @@ class _Accepter:
             return "judul mirip riwayat/terpilih"
         fmt = p.get("format", "")
         if fmt and _TECH_OFFTOPIC.search(judul):
-            return "di luar lingkup teknologi (bencana/tragedi)"
+            if re.search(r"\b(bor|crane|derek|bendungan|jembatan|kapal|pesawat|helikopter|truk|kereta|ekskavator|hidrolik|turbin|lift|tangki|mesin)\b", f"{judul} {ent}", re.I):
+                pass
+            else:
+                return "di luar lingkup teknologi (bencana/tragedi)"
         if fmt:
             # Batasi topik seputar HP/smartphone agar tidak mendominasi pekan ini
             if _HP_TOPIC_RE.search(f"{judul} {ent}"):
@@ -1519,8 +1522,8 @@ class _Accepter:
         negara = (p.get("negara") or "").strip()
         if not wilayah and _TECH_STOP_RE.search(f"{judul} {ent}"):
             return "topik bapakgaptek terlarang (trivia/tips hp/radar/kriminal/viral)"
-        if not wilayah and _TECH_TEXTBOOK_RE.search(judul.strip()):
-            return "judul gaya buku pelajaran (wajib sudut PARADOKS atau BAHAYA)"
+        # _TECH_TEXTBOOK_RE dipindahkan ke setelah pemoles judul agar ide mesin bagus tidak gugur prematur
+        pass
         if wilayah:
             if _URBAN_STOP_RE.search(f"{judul} {ent}"):
                 return "topik urban terlarang (musiman/wisata/kriminal)"
@@ -2256,6 +2259,8 @@ def _polish_and_rank_tech_ideas(ideas: list) -> list:
             judul_baru = str(r.get("judul_baru") or "").strip()
             if judul_baru and len(judul_baru.split()) <= 9:
                 idea["topik_kasar"] = judul_baru
+            if _TECH_TEXTBOOK_RE.search(idea.get("topik_kasar", "").strip()):
+                idea["_bg_score"] = 1
             jenis_baru = str(r.get("jenis") or "").strip().lower()
             if jenis_baru in ("paradoks_mesin", "bahaya_biaya"):
                 idea["_bg_label"] = jenis_baru
