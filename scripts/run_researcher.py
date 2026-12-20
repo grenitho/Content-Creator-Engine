@@ -2464,7 +2464,9 @@ def main():
                     for i in ideas
                 ]
             try:
-                db.supabase.table("content_ideas").insert(rows).execute()
+                # Bersihkan key internal (_bg_label, _bg_score, dll.) sebelum insert ke Supabase
+                _payload_db = [{k: v for k, v in _r.items() if not k.startswith('_')} for _r in rows] if isinstance(rows, list) else {k: v for k, v in rows.items() if not k.startswith('_')}
+                db.supabase.table("content_ideas").insert(_payload_db).execute()
             except Exception as e_ins:
                 if _COLS_OK and ("entitas" in str(e_ins) or "keluarga" in str(e_ins)):
                     rows = [
