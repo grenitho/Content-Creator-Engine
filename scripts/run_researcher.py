@@ -2175,7 +2175,7 @@ def _filter_bank_permanently(bank: list, brand_id: str) -> list:
         is_dup = False
         if bt:
             for pt in past_toks:
-                if len(bt & pt) >= 3 or (len(bt) >= 2 and len(bt & pt) / len(bt) >= 0.6):
+                if len(bt & pt) >= 2 or (len(bt) >= 2 and len(bt & pt) / len(bt) >= 0.5):
                     is_dup = True
                     break
         if is_dup:
@@ -2188,7 +2188,7 @@ def _filter_bank_permanently(bank: list, brand_id: str) -> list:
 
     # Lapis 2: 1 panggilan Gemini untuk cek duplikat semantik (objek / mekanisme sama meski beda diksi)
     payload_bank = [{"idx": i, "judul": j} for i, j in enumerate(stage1)]
-    sample_past = past_titles[-150:]
+    sample_past = past_titles
     prompt = (
         "Kamu auditor duplikat konten. Bandingkan setiap kandidat BANK dengan daftar RIWAYAT.\n"
         "Tandai sebagai DUPLIKAT jika objek fisik atau inti mekanisme sains/teknologinya sama "
@@ -2203,6 +2203,11 @@ def _filter_bank_permanently(bank: list, brand_id: str) -> list:
         if isinstance(out, str):
             m = re.search(r"\[.*?\]", out, flags=re.DOTALL)
             out = json.loads(m.group(0)) if m else []
+        if isinstance(out, dict):
+            for _v in out.values():
+                if isinstance(_v, list):
+                    out = _v
+                    break
         dup_idxs = {int(x) for x in out if str(x).isdigit()} if isinstance(out, list) else set()
         if dup_idxs:
             kept = []
