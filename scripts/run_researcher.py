@@ -161,7 +161,6 @@ TECH_EMERGENCY_BANK = [
     "Ban Pesawat Ratusan Ton Mendarat Keras Tanpa Langsung Meledak",
     "Kapal Induk Melempar Jet Tempur Dalam Dua Detik",
     # BAHAYA / BIAYA: salah pakai bikin rugi uang / rusak / celaka
-    "Ngecas HP Di Mobil Sering Bikin Aki Soak",
     "Rem Blong Di Turunan Panjang Akibat Panas Berlebih",
     "Isi Bensin Terlalu Penuh Justru Merusak Sistem Uap",
     "Memaksa Mesin Terobos Banjir Bikin Stang Piston Bengkok",
@@ -526,7 +525,7 @@ _URBAN_STOP_RE = re.compile(
 _TECH_STOP_RE = re.compile(
     r"\b(?:saklar|panci|router|wifi|struk|whatsapp|aplikasi|android|iphone|tips hp|"
     r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas|"
-    r"radar|satelit cuaca|korek api|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki|palang parkir)\b",
+    r"radar|satelit cuaca|korek api|pemantik|piezo|kompor|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki|palang parkir)\b",
     re.IGNORECASE,
 )
 _TECH_TEXTBOOK_RE = re.compile(
