@@ -1510,7 +1510,7 @@ class _Accepter:
                     if harian_count >= (NUM_DAYS - MAX_WAWASAN_EKSTRA) + 1:
                         return "slot teknologi keseharian sudah penuh (sisakan 1 hari untuk wawasan_ekstra)"
 
-                cap = MAX_CARA_KERJA if fmt == "cara_kerja" else MAX_PER_FORMAT
+                cap = 7 if fmt == "lainnya" else (MAX_CARA_KERJA if fmt == "cara_kerja" else MAX_PER_FORMAT)
                 if sum(1 for c in self.chosen if c.get("format") == fmt) >= cap:
                     return f"format '{fmt}' sudah penuh pekan ini"
         wilayah = p.get("wilayah", "")
@@ -2127,15 +2127,13 @@ def _polish_and_rank_tech_ideas(ideas: list) -> list:
         f"DAFTAR IDE:\n{json.dumps(payload, ensure_ascii=False)}"
     )
     try:
-        raw = _ask_gemini(prompt) if "_ask_gemini" in globals() else None
-        if raw is None:
-            from src.gemini_client import generate_text
-            raw = generate_text(prompt)
-        m = re.search(r"\[.*\]", str(raw), flags=re.DOTALL)
-        if not m:
+        ranked = _call_gemini_json(prompt)
+        if isinstance(ranked, str):
+            m = re.search(r"\[.*\]", ranked, flags=re.DOTALL)
+            ranked = json.loads(m.group(0)) if m else []
+        if not isinstance(ranked, list) or not ranked:
             print("   ?? Pemoles judul Bapak Gaptek: JSON tidak ditemukan, pakai urutan asli.")
             return ideas
-        ranked = json.loads(m.group(0))
         by_idx = {int(r["idx"]): r for r in ranked if isinstance(r, dict) and "idx" in r}
         for idx, idea in enumerate(ideas):
             r = by_idx.get(idx)
