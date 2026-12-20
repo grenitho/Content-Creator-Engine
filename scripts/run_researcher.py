@@ -1379,6 +1379,8 @@ def _load_memory(brand_id: str, replace_from: str) -> dict:
     Ide 'pending' pada jendela yang akan digantikan run ini dikecualikan (akan dihapus).
     Gagal membaca = exception (lebih baik berhenti daripada meriset tanpa ingatan).
     """
+    global _ACTIVE_BANK_BRAND_ID
+    _ACTIVE_BANK_BRAND_ID = brand_id
     global _COLS_OK
     sb = db.supabase
     since = (db.today_local() - timedelta(days=MEMORY_DAYS)).isoformat()
@@ -2042,6 +2044,7 @@ def _discover_topics(
     # ---- Putaran 3: bank cadangan
     if len(acc.chosen) < NUM_DAYS and USE_EMERGENCY_BANK:
         bank = list(URBAN_EMERGENCY_BANK if is_urban else TECH_EMERGENCY_BANK)
+        bank = _filter_bank_permanently(bank, _ACTIVE_BANK_BRAND_ID)
         random.shuffle(bank)
         print(
             f"   🛟 Masih kurang {NUM_DAYS - len(acc.chosen)}; memakai bank cadangan."
@@ -2099,6 +2102,116 @@ def _plan_dates(brand_id: str, start_date: date) -> tuple:
     )
     taken = {str(r["tanggal_rencana"]) for r in rows}
     return window, [d for d in window if d not in taken]
+
+
+_ACTIVE_BANK_BRAND_ID = ""
+_ALL_PAST_TITLES_CACHE = {}
+
+
+def _load_all_past_titles(brand_id: str) -> list:
+    """Ambil SELURUH judul riwayat (content_ideas + content_history) tanpa batas 90 hari."""
+    if not brand_id:
+        return []
+    if brand_id in _ALL_PAST_TITLES_CACHE:
+        return _ALL_PAST_TITLES_CACHE[brand_id]
+    titles = []
+    seen = set()
+    try:
+        r1 = (
+            db.supabase.table("content_ideas")
+            .select("topik_kasar")
+            .eq("brand_id", brand_id)
+            .execute()
+            .data
+            or []
+        )
+        for row in r1:
+            t = str(row.get("topik_kasar") or "").strip()
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                titles.append(t)
+    except Exception as e:
+        print(f"   ?? Gagal memuat seluruh content_ideas untuk dedup bank ({e}).")
+    try:
+        r2 = (
+            db.supabase.table("content_history")
+            .select("topik")
+            .eq("brand_id", brand_id)
+            .execute()
+            .data
+            or []
+        )
+        for row in r2:
+            t = str(row.get("topik") or "").strip()
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                titles.append(t)
+    except Exception as e:
+        print(f"   ?? Gagal memuat seluruh content_history untuk dedup bank ({e}).")
+    _ALL_PAST_TITLES_CACHE[brand_id] = titles
+    return titles
+
+
+def _filter_bank_permanently(bank: list, brand_id: str) -> list:
+    """Saring bank cadangan secara permanen terhadap SELURUH riwayat DB (token + semantik Gemini)."""
+    if not bank or not brand_id:
+        return bank
+    past_titles = _load_all_past_titles(brand_id)
+    if not past_titles:
+        return bank
+
+    # Lapis 1: filter irisan kata kunci sederhana (nol biaya API)
+    stop_w = {"yang", "dan", "di", "ke", "dari", "untuk", "ini", "itu", "pada", "saat", "tanpa", "pakai", "hanya", "bisa", "dengan", "tidak", "justru", "bikin"}
+    def _toks(s: str) -> set:
+        return {w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) >= 4 and w not in stop_w}
+
+    past_toks = [_toks(t) for t in past_titles]
+    stage1 = []
+    for judul in bank:
+        bt = _toks(judul)
+        is_dup = False
+        if bt:
+            for pt in past_toks:
+                if len(bt & pt) >= 3 or (len(bt) >= 2 and len(bt & pt) / len(bt) >= 0.6):
+                    is_dup = True
+                    break
+        if is_dup:
+            print(f"      ?? Bank di-skip (riwayat token): {judul}")
+        else:
+            stage1.append(judul)
+
+    if not stage1:
+        return []
+
+    # Lapis 2: 1 panggilan Gemini untuk cek duplikat semantik (objek / mekanisme sama meski beda diksi)
+    payload_bank = [{"idx": i, "judul": j} for i, j in enumerate(stage1)]
+    sample_past = past_titles[-150:]
+    prompt = (
+        "Kamu auditor duplikat konten. Bandingkan setiap kandidat BANK dengan daftar RIWAYAT.\n"
+        "Tandai sebagai DUPLIKAT jika objek fisik atau inti mekanisme sains/teknologinya sama "
+        "(contoh: 'Kapal Selam Ribuan Ton' == 'Kapal Selam Naik Turun'; 'Kereta Maglev' == 'Kereta Cepat Melayang'; 'Pemantik Kompor' == 'Pemantik Api Piezo'), "
+        "meskipun judulnya ditulis berbeda.\n"
+        "Balas HANYA JSON array berisi indeks angka kandidat yang DUPLIKAT, contoh: [0, 3]. Jika tidak ada, balas [].\n\n"
+        f"KANDIDAT BANK:\n{json.dumps(payload_bank, ensure_ascii=False)}\n\n"
+        f"RIWAYAT:\n{json.dumps(sample_past, ensure_ascii=False)}"
+    )
+    try:
+        out = _call_gemini_json(prompt)
+        if isinstance(out, str):
+            m = re.search(r"\[.*?\]", out, flags=re.DOTALL)
+            out = json.loads(m.group(0)) if m else []
+        dup_idxs = {int(x) for x in out if str(x).isdigit()} if isinstance(out, list) else set()
+        if dup_idxs:
+            kept = []
+            for i, j in enumerate(stage1):
+                if i in dup_idxs:
+                    print(f"      ?? Bank di-skip (duplikat semantik): {j}")
+                else:
+                    kept.append(j)
+            return kept
+    except Exception as e:
+        print(f"   ?? Cek duplikat semantik bank dilewati ({e}).")
+    return stage1
 
 
 def _polish_and_rank_tech_ideas(ideas: list) -> list:
