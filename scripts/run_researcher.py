@@ -525,7 +525,7 @@ _URBAN_STOP_RE = re.compile(
 _TECH_STOP_RE = re.compile(
     r"\b(?:saklar|panci|router|wifi|struk|whatsapp|aplikasi|android|iphone|tips hp|"
     r"kriminal|pembunuhan|perampokan|viral|kecelakaan lalu lintas|"
-    r"radar|satelit cuaca|korek api|pemantik|piezo|kompor|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki|palang parkir)\b",
+    r"radar|satelit cuaca|korek api|pemantik|piezo|kompor|jarum bensin|rem sepeda|gerigi kunci|anak kunci|pelampung tangki|palang parkir|piston|klep|noken as|bearing|bushing|ring piston|karburator|injektor)\b",
     re.IGNORECASE,
 )
 _TECH_TEXTBOOK_RE = re.compile(
@@ -1189,6 +1189,7 @@ TECH_SCOPE = (
     "LABEL KATEGORI WAJIB (bukan info_teknologi): gunakan 'paradoks_mesin' atau 'bahaya_biaya'.\n"
     "LARANGAN KATA DI JUDUL: DILARANG diawali kata 'CARA', 'ISI', 'BAHAYA', 'BAGAIMANA', 'KENAPA', 'ALASAN', dan DILARANG memakai 'Cara Kerja', 'Sistem', 'Fungsi'.\n"
     "LARANGAN BENDA KECIL / STAKES NOL: tolak jarum bensin, rem sepeda, gerigi anak kunci, saklar, atau trivia tanpa risiko besar.\n"
+    "ATURAN VISUAL / TES KAMERA (WAJIB): Objek utama HARUS terlihat mata telanjang dan bisa difoto utuh dari jauh (jembatan, crane, truk, kapal, pesawat, bendungan, kereta, rem luar). DILARANG topik tentang detail kecil di dalam mesin yang harus dibongkar dulu baru terlihat (piston, klep, gerigi, kristal, bearing, bushing, noken as).\n"
     "TES BERHENTI SCROLL (WAJIB): Sebelum memilih ide, tanya: 'Apakah orang awam yang tidak peduli teknologi akan berhenti scroll karena judul ini?' Jika TIDAK, buang.\n"
     "- Format judul: [BENDA] + [PARADOKS / BAHAYANYA], maksimal 7 kata (contoh benar: JANGKAR INI MENAHAN KAPAL 100.000 TON; contoh salah: CARA JANGKAR MENAHAN KAPAL)."
 )
