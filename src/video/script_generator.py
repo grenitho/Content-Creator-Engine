@@ -814,9 +814,15 @@ def _words_to_number(tokens):
         elif t == "puluh":
             current = (current if current > 0 else 1) * 10
             used += 1
+        elif t == "seratus":
+            total += 100
+            used += 1
         elif t == "ratus":
             total += (current if current > 0 else 1) * 100
             current = 0
+            used += 1
+        elif t == "seribu":
+            total += 1000
             used += 1
         elif t == "ribu":
             total = (total + (current if current > 0 else 1)) * 1000
@@ -838,7 +844,7 @@ def normalize_digits_in_text(text: str) -> str:
     parts = _re_num.split(r"(\W+)", text)
     out = []
     i = 0
-    num_words = set(_UNIT_MAP.keys()) | {"belas", "puluh", "ratus", "ribu"}
+    num_words = set(_UNIT_MAP.keys()) | {"belas", "puluh", "ratus", "seratus", "ribu", "seribu"}
     while i < len(parts):
         tok = parts[i]
         if tok.lower() in num_words:

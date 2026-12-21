@@ -1327,20 +1327,28 @@ ATURAN KERAS:
     )
     if not closing_line:
         closing_line = tagline
-    caption_final = f"{day.caption_isi.strip()}\n\n{closing_line}\n\n{tags}"
+    # Pastikan semua angka ejaan otomatis jadi digit di slide, caption, X, dan Threads
+    try:
+        from src.video.script_generator import normalize_digits_in_text as _norm_dig
+    except Exception:
+        _norm_dig = lambda _t: _t
+    caption_final = _norm_dig(f"{day.caption_isi.strip()}\n\n{closing_line}\n\n{tags}")
+    slide_texts_final = [day.judul_cover] + [_norm_dig(s) for s in day.slide_texts]
+    tweets_final = [_norm_dig(t) for t in tweets]
+    threads_final = [_norm_dig(t) for t in threads_posts] if threads_posts else []
 
     return {
         "tanggal": day.tanggal,
         "topik": day.judul_cover,
         "caption": caption_final,
-        "slide_texts": [day.judul_cover] + day.slide_texts,
+        "slide_texts": slide_texts_final,
         "image_prompts": image_prompts,
         "photo_queries": photo_queries,
         "thread_script": (
-            "\n\n".join(f"[TWEET {i}] {t}" for i, t in enumerate(tweets, 1))
+            "\n\n".join(f"[TWEET {i}] {t}" for i, t in enumerate(tweets_final, 1))
             + (
-                "\n\n" + "\n\n".join(f"[THREADS {i}] {t}" for i, t in enumerate(threads_posts, 1))
-                if threads_posts
+                "\n\n" + "\n\n".join(f"[THREADS {i}] {t}" for i, t in enumerate(threads_final, 1))
+                if threads_final
                 else ""
             )
         ),
