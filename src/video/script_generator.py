@@ -725,9 +725,9 @@ Buat naskah video sesuai skema JSON VideoScript. {("Khusus Bapak Gaptek: tulis 6
 
             script = video_schema.VideoScript.model_validate_json(response.text)
 
-            if not (7 <= len(script.scenes) <= 10):
+            if not (5 <= len(script.scenes) <= 10):
                 print(
-                    f"   Peringatan: Jumlah adegan ({len(script.scenes)}) di luar batas 7-10. Retry..."
+                    f"   Peringatan: Jumlah adegan ({len(script.scenes)}) di luar batas 5-10. Retry..."
                 )
                 continue
 
