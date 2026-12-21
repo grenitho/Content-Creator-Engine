@@ -1198,6 +1198,7 @@ Setiap adegan 15-35 kata bahasa Inggris.
     # TAHAP 3: THREAD / MINIBLOG X (Dengan Retry & Fallback)
     # ==========================================
     seo_utama = day.kata_kunci_seo[0] if day.kata_kunci_seo else day.judul_cover
+    fakta_str = "\n".join(f"- {_f}" for _f in (fakta_inti[:10] if "fakta_inti" in locals() and fakta_inti else (day.slide_texts or [])))
     if is_story:
         thread_prompt = f"""Buat thread Twitter/X 5-6 tweet yang CEPAT, KERAS, dan MENAMPAR untuk topik: {day.judul_cover}
 Kata kunci SEO utama (WAJIB muncul alami di TWEET 1): "{seo_utama}"
