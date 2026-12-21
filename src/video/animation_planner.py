@@ -144,6 +144,8 @@ class CustomStoryboard(BaseModel):
     scenes: List[CustomSceneDesign]
 
 
+_PLANNER_KEY_IDX = 0
+
 def _get_api_keys() -> List[str]:
     keys = [
         os.environ.get("GEMINI_API_KEY"),
@@ -425,8 +427,13 @@ def plan_motion_for_script(script_dict: Dict[str, Any], topik: str = "") -> Dict
     num_scenes = len(scenes)
     anim_names = [f"sc_{i + 1}" for i in range(num_scenes)]
 
+    global _PLANNER_KEY_IDX
+    n_keys = len(api_keys)
+    start_idx = _PLANNER_KEY_IDX % n_keys
+    _PLANNER_KEY_IDX = (start_idx + 1) % n_keys
+    rotated_keys = api_keys[start_idx:] + api_keys[:start_idx]
     last_exc = None
-    for key in api_keys:
+    for key in rotated_keys:
         client = genai.Client(api_key=key)
         fast_m = _fast_models(client, key)
         dir_m = _director_models(client, key)

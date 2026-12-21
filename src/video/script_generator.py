@@ -10,7 +10,9 @@ from . import schema as video_schema
 
 api_key = os.environ.get("GEMINI_API_KEY")
 api_key_2 = os.environ.get("GEMINI_API_KEY_2")
-_api_keys = [k for k in (api_key, api_key_2) if k]
+api_key_3 = os.environ.get("GEMINI_API_KEY_3")
+api_key_4 = os.environ.get("GEMINI_API_KEY_4")
+_api_keys = [k for k in (api_key, api_key_2, api_key_3, api_key_4) if k]
 _current_key_idx = 0
 
 if not _api_keys:
