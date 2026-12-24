@@ -1077,10 +1077,30 @@ def _gather_facts(tavily_client, topik: str, cand: dict, domains: list):
     return texts, urls
 
 
-def _summarize_with_gemini(topik: str, raw_texts: list) -> list:
+def _summarize_with_gemini(topik: str, raw_texts: list, is_urban: bool = False) -> list:
     """Ringkas jadi poin fakta + ringkasan naratif (JSONB list of str)."""
     combined = "\n\n---\n\n".join(t for t in raw_texts if t)[:8000]
-    prompt = f"""Rangkum teks berikut jadi bahan konten.
+    if is_urban:
+        prompt = f"""Rangkum teks berikut khusus untuk bahan cerita misteri / urban legend akun Urban Stories.
+Topik: {topik}
+
+TEKS:
+{combined}
+
+ATURAN PENYARINGAN WAJIB:
+1. HANYA ambil fakta yang berkaitan dengan MISTERI, ANOMALI, KEJADIAN JANGGAL, KESAKSIAN, atau KASUS BELUM TERPECAHKAN.
+2. BUANG fakta administratif/infrastruktur kering (tarif tol, pelebaran lajur, proposal perusahaan, statistik konstruksi, biodata umum).
+3. Susun poin secara KRONOLOGIS (asal-usul -> kejadian utama -> kejanggalan/bukti yang tersisa).
+4. Jika TEKS di atas ternyata HANYA berisi sejarah/infrastruktur biasa tanpa unsur misteri/anomali yang nyata, kembalikan TEPAT: ["SKIP_NO_MYSTERY"].
+5. Tulis semua angka/tahun dalam bentuk DIGIT (mis. 1990, 6 lajur, 3 kali).
+
+OUTPUT: JSON array string. ["Poin 1", "Poin 2", "Poin 3", "Ringkasan naratif kronologis 2 paragraf..."]
+- 3-5 poin fakta misteri kunci (kronologi, nama, tempat, kejanggalan).
+- Item terakhir: ringkasan naratif kronologis (min 100 kata).
+- Bahasa Indonesia.
+- Gunakan HANYA informasi dari TEKS; jangan mengarang fakta."""
+    else:
+        prompt = f"""Rangkum teks berikut jadi bahan konten.
 Topik: {topik}
 
 TEKS:
@@ -1094,9 +1114,11 @@ OUTPUT: JSON array string. ["Poin 1", "Poin 2", "Poin 3", "Ringkasan naratif 2 p
 
     for _ in range(2):
         facts = _call_gemini_json(prompt)
+        if isinstance(facts, list) and len(facts) == 1 and str(facts[0]).strip().upper() == "SKIP_NO_MYSTERY":
+            return []
         if isinstance(facts, list) and len(facts) >= 2:
             return [str(f).strip() for f in facts if str(f).strip()]
-    return [" ".join(raw_texts)[:2000]]
+    return [] if is_urban else [" ".join(raw_texts)[:2000]]
 
 
 # ==========================================
@@ -2458,7 +2480,12 @@ def main():
                             print("      \u23ed\ufe0f Tidak ditemukan penanda lokasi Asia Tenggara pada sumber, dilewati.")
                             continue
 
-                    fakta_inti = _summarize_with_gemini(topik, raw_texts)
+                    fakta_inti = _summarize_with_gemini(
+                        topik, raw_texts, is_urban=(engine_name == "urban_stories")
+                    )
+                    if engine_name == "urban_stories" and not fakta_inti:
+                        print("      ?? Sumber tidak memuat unsur misteri/anomali nyata, topik dilewati.")
+                        continue
                     idea = {
                         "brand_id": brand_id,
                         "tanggal_rencana": None,
