@@ -916,13 +916,17 @@ def generate_script_from_facts(
     )
     if is_story:
         arc_lines = (
-            f"- POLA ALUR CAROUSEL URBAN STORIES - RUMUS H-T-K-J-P ({arc['name']}, 5-8 slide, ideal 6-7 agar lega dibaca):\n"
-            f"  * Slide 1 (H - Hook): {arc['hook']}. Pakai salah satu pola: Pertanyaan Menakutkan + Tempat, Larangan, atau Fakta Mustahil. DILARANG mulai dengan tahun (mis. 'Pada tahun 1970...').\n"
-            "  * Slide 2 (T - Tempat): sebutkan lokasi spesifik dan detail nyata dari DATA FAKTA (nama tempat, kota/negara, bagian bangunan/jalur). Bila ada tahun penting, taruh di sini.\n"
-            "  * Slide K (Kejadian, boleh 1-2 slide): ceritakan SATU kejadian saja (Siapa + Ngapain + Apa yang terjadi). Pecah ke 2 slide bila kalimatnya panjang agar teks tetap besar dan lega.\n"
-            "  * Slide J (Kejanggalan, boleh 1-2 slide): pakai kontras 'Padahal...', 'Tapi...', atau 'Anehnya...' untuk menunjukkan kenapa kejadian itu tidak masuk akal.\n"
-            "  * Slide Terakhir (P - Penutup Menggantung): JANGAN beri kesimpulan dan JANGAN jelaskan misterinya tuntas. Tutup dengan 1 pertanyaan terbuka yang memicu komentar.\n"
-            "- 3 LARANGAN KERAS: (1) Jangan mulai Slide 1 dengan tahun. (2) Jangan jelaskan semuanya (biarkan 1 misteri menggantung). (3) 1 carousel = 1 tempat = 1 misteri.\n"
+            f"- POLA ALUR CAROUSEL URBAN STORIES - RUMUS H-T-K-J-P ({arc['name']}, 5-8 slide, ideal 6-7 agar alur utuh dan lega dibaca):\n"
+            f"  * Slide 1 (H - Hook + Anomali Inti): {arc['hook']}. Langsung lempar kejadian/kejanggalan utama yang relevan dengan judul_cover (bukan pertanyaan geografis kabur). DILARANG mulai dengan tahun.\n"
+            "  * Slide 2 (T - Tempat & Konteks Nyambung): sebutkan lokasi spesifik + latar singkat dari DATA FAKTA. WAJIB: jangan menyebut 'sejarah kelam' atau janji cerita lain kecuali langsung dijelaskan di slide berikutnya.\n"
+            "  * Slide K (Kejadian Berurutan, 1-2 slide): ceritakan SATU kejadian dengan kronologi JELAS (sebelum -> saat kejadian -> sesudah). DILARANG melompat mundur (mis. sudah bilang 'ditemukan tewas' lalu slide berikutnya baru bilang 'mengaku...').\n"
+            "  * Slide J (Kejanggalan, 1-2 slide): pakai kontras 'Padahal...', 'Tapi...', atau 'Anehnya...' untuk menonjolkan bukti yang tidak masuk akal dari kejadian di atas.\n"
+            "  * Slide Terakhir (P - Penutup Menggantung): sambungkan kembali ke anomali inti/judul_cover lalu tutup dengan 1 pertanyaan terbuka yang spesifik. DILARANG kalimat tempelan kosong seperti 'dokumen teknis menyimpan rapat seluruh aktivitas'.\n"
+            "- ATURAN KUALITAS CERITA (WAJIB):\n"
+            "  1. DILARANG mengisi slide dengan data administratif/infrastruktur kering (tarif tol, pelebaran lajur, struktur perusahaan, proposal jalan) yang tidak berkaitan langsung dengan misteri.\n"
+            "  2. Setiap slide harus mengalir logis dari slide sebelumnya seperti cerita bersambung (1 carousel = 1 tempat = 1 misteri).\n"
+            "  3. Tulis semua angka/tahun dalam bentuk DIGIT (mis. 1990, 6 lajur, 3 kali) dan cek ejaan Indonesia agar bebas salah ketik.\n"
+            "  4. Unsur utama di judul_cover (mis. 'bisikan', 'penampakan', 'jejak') wajib sudah muncul di bagian kejadian, bukan baru disebut di slide penutup.\n"
         )
     else:
         arc_lines = (
